@@ -286,6 +286,31 @@ def test_guard_keeps_letter_touching_outline_from_inside():
     assert not np.any(guarded[outline_only])
 
 
+def test_guard_drops_letters_found_on_white_lines_outside_the_balloon():
+    # Real page: a web of white highlight lines beside a flat balloon. The
+    # network marked strokes on the web as letters; filling them painted
+    # white blotches over the art.
+    rgb, interior, _, letters, selection = outlined_balloon()
+    web = np.zeros_like(letters)
+    for x in (6, 26):
+        cv2.line(web, (x, 0), (x, 239), 255, 4)
+    for y in (40, 80, 120, 160, 200):
+        cv2.line(web, (0, y), (30, y), 255, 4)
+    rgb[web > 0] = 255
+    stray = np.zeros_like(letters)
+    stray[30:210, 12:21] = 255
+    rgb[stray > 0] = 0
+    all_letters = cv2.bitwise_or(letters, stray)
+    mask = cv2.dilate(all_letters, np.ones((5, 5), np.uint8))
+    selection = np.zeros_like(letters)
+    selection[20:220, 0:300] = 255
+    removed_share = np.count_nonzero(mask[:, :36]) / np.count_nonzero(mask)
+    assert removed_share > 0.35  # the old guard gave up and kept the strays
+    guarded = guard_flat_balloon(rgb, mask, all_letters, selection, (255, 255, 255))
+    assert not np.any(guarded[:, :36])
+    assert np.all(guarded[letters > 0] == 255)
+
+
 def test_guard_returns_mask_unchanged_when_too_much_would_be_removed():
     rgb, interior, _, letters, selection = outlined_balloon()
     mask = cv2.dilate(letters, np.ones((5, 5), np.uint8))

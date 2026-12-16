@@ -464,7 +464,27 @@ def balloon_interior(
     ]
     if not candidates:
         return None
-    region = np.isin(labels, candidates) | letters_bool
+    # Stray letters the network finds in the art (white speed lines, a web of
+    # highlights) touch light areas outside the balloon. Those areas run past
+    # the letters instead of surrounding them, so keep only the components
+    # that enclose a fair share of the letters, as a balloon's paper does.
+    if len(candidates) > 1:
+        touching = np.bincount(labels[near_letters & inside & (paper > 0)], minlength=count)
+        candidates = sorted(candidates, key=lambda label: -touching[label])[:6]
+        enclosed = {
+            label: int(np.count_nonzero(_fill_enclosed(labels == label) & letters_bool))
+            for label in candidates
+        }
+        best = max(enclosed.values())
+        if best > 0:
+            candidates = [label for label in candidates if enclosed[label] >= 0.25 * best]
+    paper_region = np.isin(labels, candidates)
+    # Letters count only when they touch that paper; the rest lie outside.
+    reach = cv2.dilate(paper_region.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    letter_count, letter_labels = cv2.connectedComponents(letters_bool.astype(np.uint8), connectivity=8)
+    attached = np.unique(letter_labels[reach & letters_bool])
+    attached = attached[attached > 0]
+    region = paper_region | np.isin(letter_labels, attached)
     return _fill_enclosed(region)
 
 
@@ -505,7 +525,15 @@ def guard_flat_balloon(
     if interior is None:
         return fallback
     guarded = np.where(interior, mask, 0).astype(np.uint8)
-    before = np.count_nonzero(mask)
+    # Mask islands seeded by network letters that never reach the interior
+    # are letters it saw in the art around the balloon (white speed lines, a
+    # web of highlights). Dropping them says nothing about whether the
+    # balloon was recognised, so they do not count as removed.
+    count, labels = cv2.connectedComponents((mask > 0).astype(np.uint8), connectivity=8)
+    reaching = np.unique(labels[interior & (mask > 0)])
+    seeded = np.unique(labels[letters > 0])
+    stray = np.setdiff1d(seeded[seeded > 0], reaching)
+    before = np.count_nonzero((mask > 0) & ~np.isin(labels, stray))
     removed = before - np.count_nonzero(guarded)
     if removed > before * max_removed_fraction:
         return fallback
