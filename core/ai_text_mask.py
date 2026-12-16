@@ -1,0 +1,337 @@
+"""Pixel-level text segmentation with a manga/comic-trained neural network.
+
+The heuristic mask pipeline starts from ``ocr.onnx``, a text *region*
+detector: it marks rectangles around lines, not the strokes of each letter.
+Everything after it (colour clustering, glyph completion, border guards)
+tries to recover the letters from those rectangles. When that recovery
+fails, outlines and glows are left behind ("no borra todo el texto") or the
+growth reaches the balloon contour ("borra los bordes del globo").
+
+``comictextdetector.onnx`` (https://github.com/dmMaze/comic-text-detector)
+was trained on manga and comics to segment the letters themselves. Its
+``seg`` output is a per-pixel text probability that leaves balloon outlines,
+speed lines and frames out. This module:
+
+* runs the network at native resolution, tiling large crops;
+* keeps the letters that belong to the selected box;
+* grows the mask over coloured outlines and glows around the letters
+  (SFX with a white contour, blue glow on system windows);
+* for flat balloons, limits the fill to the balloon interior so the outline
+  is never painted over.
+
+All functions take and return ``numpy`` arrays: RGB ``uint8`` HxWx3 images and
+``uint8`` 0/255 HxW masks, matching ``CleaningManager``.
+"""
+from __future__ import annotations
+
+import threading
+
+import cv2
+import numpy as np
+
+MODEL_FILENAME = "comictextdetector_seg.onnx"
+# Source export (full model, fixed 1024x1024 input, GPL-3.0). The shipped
+# file is derived from it with ``scripts/export_text_segmenter.py``.
+SOURCE_MODEL_URL = (
+    "https://github.com/zyddnys/manga-image-translator/releases/download/"
+    "beta-0.3/comictextdetector.pt.onnx"
+)
+SOURCE_MODEL_SHA256 = "1a86ace74961413cbd650002e7bb4dcec4980ffa21b2f19b86933372071d718f"
+
+INPUT_SIZE = 1024
+# Crops are segmented at half resolution. Webtoon lettering at native size is
+# larger than in the 1024 px whole pages the network was trained on; at 0.5x
+# large SFX are segmented more completely and inference is ~3.5x faster.
+# Measured on two real chapters (14 balloons/SFX) on CPU.
+SEGMENT_SCALE = 0.5
+TILE_OVERLAP = 128
+SEG_THRESHOLD = 0.3
+# A letter crossing the YOLO box by this much still belongs to it. Boxes are
+# often a few pixels short of the first/last glyph or of tall SFX strokes.
+SELECTION_REACH = 31
+MIN_COMPONENT = 6
+# Maximum width (px) of an outline or glow that is grown around the letters.
+HALO_REACH = 14
+HALO_CONTRAST = 28.0
+# Enclosed gaps inside a letter (the black core of an outlined SFX that the
+# network leaves out) are filled when they are at most this large.
+MAX_FILLED_HOLE = 15000
+# Margin around the YOLO box that is segmented: letters within reach plus
+# their halo. Segmenting the whole 80 px detection context costs ~2x more.
+SEGMENT_MARGIN = SELECTION_REACH + HALO_REACH + 8
+
+
+class ComicTextSegmenter:
+    """Thin, thread-safe wrapper around an ONNX Runtime session.
+
+    The shipped file is the segmentation branch of comic-text-detector with
+    a dynamic input size (the detection heads were pruned; the seg output is
+    bit-identical). Crops are padded only to a multiple of 64, which is much
+    cheaper than the original fixed 1024x1024 canvas. A full, fixed-size
+    export with a ``seg`` output is also accepted.
+    """
+
+    def __init__(self, session, scale: float = SEGMENT_SCALE) -> None:
+        self._session = session
+        self._scale = float(scale)
+        model_input = session.get_inputs()[0]
+        self._input_name = model_input.name
+        dims = list(model_input.shape)[2:]
+        self._fixed = all(isinstance(value, int) and value > 0 for value in dims)
+        names = [output.name for output in session.get_outputs()]
+        self._seg_index = names.index("seg") if "seg" in names else 0
+        self._lock = threading.Lock()
+
+    def _run(self, canvas: np.ndarray) -> np.ndarray:
+        tensor = np.ascontiguousarray(
+            np.transpose(canvas, (2, 0, 1))[None].astype(np.float32) / 255.0
+        )
+        with self._lock:
+            outputs = self._session.run(None, {self._input_name: tensor})
+        return np.asarray(outputs[self._seg_index], dtype=np.float32)[0, 0]
+
+    def probability(self, rgb: np.ndarray) -> np.ndarray:
+        """Return a float32 HxW text probability for an RGB uint8 crop.
+
+        The crop is resized by ``scale`` (see SEGMENT_SCALE), padded to a
+        multiple of 64, tiled with overlap when larger than 1024 px, and the
+        probability is resized back to the crop.
+        """
+        height, width = rgb.shape[:2]
+        if self._scale != 1.0 and min(height, width) * self._scale >= 16:
+            small = cv2.resize(
+                rgb,
+                (max(1, round(width * self._scale)), max(1, round(height * self._scale))),
+                interpolation=cv2.INTER_AREA,
+            )
+            return cv2.resize(
+                self._probability_native(small), (width, height), interpolation=cv2.INTER_LINEAR,
+            )
+        return self._probability_native(rgb)
+
+    def _probability_native(self, rgb: np.ndarray) -> np.ndarray:
+        height, width = rgb.shape[:2]
+        result = np.zeros((height, width), np.float32)
+        step = INPUT_SIZE - TILE_OVERLAP
+        for y in _tile_starts(height, step):
+            for x in _tile_starts(width, step):
+                tile = rgb[y:y + INPUT_SIZE, x:x + INPUT_SIZE]
+                th, tw = tile.shape[:2]
+                if self._fixed:
+                    ch = cw = INPUT_SIZE
+                else:
+                    ch, cw = -(-th // 64) * 64, -(-tw // 64) * 64
+                canvas = np.zeros((ch, cw, 3), np.uint8)
+                canvas[:th, :tw] = tile
+                seg = self._run(canvas)[:th, :tw]
+                np.maximum(result[y:y + th, x:x + tw], seg, out=result[y:y + th, x:x + tw])
+        return result
+
+
+def _tile_starts(length: int, step: int) -> list[int]:
+    if length <= INPUT_SIZE:
+        return [0]
+    starts = list(range(0, length - INPUT_SIZE, step))
+    starts.append(length - INPUT_SIZE)
+    return starts
+
+
+def _letters_in_selection(probability: np.ndarray, selection: np.ndarray) -> np.ndarray:
+    """Keep the letters of the box, including strokes and glyphs it cut off.
+
+    A component is kept when a fair part of it lies in the box, or when it
+    continues a kept text line (same rows, short gap). Text of a neighbouring
+    balloon that merely comes within reach is left alone.
+    """
+    core = (probability > SEG_THRESHOLD).astype(np.uint8)
+    if not np.any(core):
+        return np.zeros_like(core, dtype=bool)
+    reach = cv2.dilate(
+        (selection > 0).astype(np.uint8),
+        cv2.getStructuringElement(cv2.MORPH_RECT, (SELECTION_REACH * 2 + 1,) * 2),
+    ) > 0
+    # Join the pieces of one glyph before deciding membership, so a stroke
+    # that leaves the box is kept with the rest of its letter.
+    joined = cv2.dilate(core, np.ones((5, 5), np.uint8))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(joined, 8)
+    if count <= 1:
+        return np.zeros_like(core, dtype=bool)
+    # Measure the network's own pixels, not the joined (dilated) area.
+    letter_area = np.bincount(labels[core > 0], minlength=count)
+    near_box = cv2.dilate((selection > 0).astype(np.uint8), np.ones((17, 17), np.uint8)) > 0
+    inside_area = np.bincount(labels[(core > 0) & near_box], minlength=count)
+    touching = np.zeros(count, bool)
+    touching[np.unique(labels[reach & (joined > 0)])] = True
+    valid = touching & (letter_area >= MIN_COMPONENT)
+    valid[0] = False
+    keep_labels = valid & (inside_area >= 0.25 * np.maximum(letter_area, 1))
+    # Glyphs of a kept line that the box cut off entirely.
+    changed = True
+    while changed:
+        changed = False
+        for label in np.flatnonzero(valid & ~keep_labels):
+            x, y, w, h, _ = stats[label]
+            for kept in np.flatnonzero(keep_labels):
+                kx, ky, kw, kh, _ = stats[kept]
+                rows = min(y + h, ky + kh) - max(y, ky)
+                gap = max(kx - (x + w), x - (kx + kw), 0)
+                if rows >= 0.5 * min(h, kh) and gap <= SELECTION_REACH:
+                    keep_labels[label] = True
+                    changed = True
+                    break
+    return keep_labels[labels] & (core > 0)
+
+
+def _fill_small_holes(mask: np.ndarray) -> np.ndarray:
+    """Fill enclosed gaps of a letter, e.g. the dark core of outlined SFX."""
+    closed = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    inverse = (closed == 0).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(inverse, 4)
+    height, width = mask.shape
+    filled = closed > 0
+    for label in range(1, count):
+        x, y, w, h, area = stats[label]
+        if area > MAX_FILLED_HOLE:
+            continue
+        if x == 0 or y == 0 or x + w >= width or y + h >= height:
+            continue
+        filled |= labels == label
+    return filled | mask
+
+
+def _grow_halo(rgb: np.ndarray, core: np.ndarray) -> np.ndarray:
+    """Grow over pixels that differ from the local background near letters.
+
+    The background is sampled on a ring just outside the reach, so a
+    coloured contour or glow hugging the letters is added, while flat
+    paper, a gradient or the art behind them is not.
+    """
+    if not np.any(core):
+        return core
+    lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
+    distance = cv2.distanceTransform((~core).astype(np.uint8), cv2.DIST_L2, 5)
+    ring = (distance > HALO_REACH) & (distance <= HALO_REACH + 6)
+    if np.count_nonzero(ring) < 20:
+        return core
+    kernel = (41, 41)
+    weight = cv2.blur(ring.astype(np.float32), kernel)
+    background = np.stack(
+        [cv2.blur(lab[..., channel] * ring, kernel) for channel in range(3)], axis=-1
+    ) / np.maximum(weight[..., None], 1e-3)
+    background[weight < 0.01] = np.median(lab[ring], axis=0)
+    contrast = np.linalg.norm(lab - background, axis=2)
+    candidate = (contrast > HALO_CONTRAST) & (distance <= HALO_REACH)
+    grown = core.copy()
+    kernel3 = np.ones((3, 3), np.uint8)
+    for _ in range(HALO_REACH):
+        expanded = (cv2.dilate(grown.astype(np.uint8), kernel3) > 0) & (candidate | grown)
+        if np.array_equal(expanded, grown):
+            break
+        grown = expanded
+    return grown
+
+
+def build_ai_text_mask(
+    rgb: np.ndarray,
+    probability: np.ndarray,
+    selection: np.ndarray,
+    final_dilation: int = 5,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return ``(mask, letters)`` as uint8 0/255 arrays.
+
+    ``letters`` holds the network's letters only; ``mask`` adds filled
+    letter gaps, the outline/glow halo and a small anti-aliasing margin.
+    """
+    letters = _letters_in_selection(probability, selection)
+    if not np.any(letters):
+        empty = np.zeros(selection.shape, np.uint8)
+        return empty, empty
+    mask = _fill_small_holes(letters)
+    mask = _grow_halo(rgb, mask)
+    mask = mask.astype(np.uint8) * 255
+    if final_dilation > 1:
+        mask = cv2.dilate(
+            mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (final_dilation, final_dilation))
+        )
+    return mask, letters.astype(np.uint8) * 255
+
+
+def balloon_interior(
+    rgb: np.ndarray, letters: np.ndarray, selection: np.ndarray, fill_color, tolerance: float = 40.0
+) -> np.ndarray | None:
+    """Return the interior of the flat balloon that holds the letters.
+
+    The interior is the paper-coloured area connected to the letters plus
+    everything it encloses (the letters themselves). The outline is never
+    part of it, because it is darker than the paper and surrounds, rather
+    than being surrounded by, the interior. Returns None when no plausible
+    balloon is found.
+    """
+    if fill_color is None or not np.any(letters):
+        return None
+    colour = np.asarray(fill_color, np.float32).reshape(1, 1, 3)
+    distance = np.linalg.norm(rgb.astype(np.float32) - colour, axis=2)
+    paper = (distance <= tolerance).astype(np.uint8)
+    letters_bool = letters > 0
+    count, labels = cv2.connectedComponents(paper, connectivity=4)
+    if count <= 1:
+        return None
+    near_letters = cv2.dilate(letters_bool.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    inside = selection > 0
+    paper_area = np.bincount(labels.ravel(), minlength=count)
+    in_box = np.bincount(labels[inside], minlength=count)
+    candidates = np.unique(labels[near_letters & inside & (paper > 0)])
+    # The page around a balloon can share its colour; it barely overlaps the
+    # text box compared with its size, unlike the balloon's own interior.
+    candidates = [
+        label for label in candidates
+        if label > 0 and in_box[label] >= 0.05 * paper_area[label]
+    ]
+    if not candidates:
+        return None
+    region = np.isin(labels, candidates) | letters_bool
+    return _fill_enclosed(region)
+
+
+def _fill_enclosed(region: np.ndarray) -> np.ndarray:
+    """Binary hole filling: add background areas that do not reach the edge."""
+    background = (~region).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(background, 4)
+    height, width = region.shape
+    filled = region.copy()
+    for label in range(1, count):
+        x, y, w, h, _ = stats[label]
+        if x == 0 or y == 0 or x + w >= width or y + h >= height:
+            continue
+        filled |= labels == label
+    return filled
+
+
+def guard_flat_balloon(
+    rgb: np.ndarray,
+    mask: np.ndarray,
+    letters: np.ndarray,
+    selection: np.ndarray,
+    fill_color,
+    max_removed_fraction: float = 0.35,
+    fallback: np.ndarray | None = None,
+) -> np.ndarray:
+    """Remove mask pixels outside the balloon interior (its outline, the art).
+
+    When the guard would remove a large part of the mask the balloon was
+    not recognised (open contour, gradient paper); ``fallback`` is returned
+    then (the unchanged mask when it is None).
+    """
+    if not np.any(mask):
+        return mask
+    if fallback is None:
+        fallback = mask
+    interior = balloon_interior(rgb, letters, selection, fill_color)
+    if interior is None:
+        return fallback
+    guarded = np.where(interior, mask, 0).astype(np.uint8)
+    before = np.count_nonzero(mask)
+    removed = before - np.count_nonzero(guarded)
+    if removed > before * max_removed_fraction:
+        return fallback
+    return guarded

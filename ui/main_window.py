@@ -141,6 +141,7 @@ class MainWindow(QMainWindow):
         self.cleaner.set_inpaint_model(self.settings.data["clean"]["model"])
         self.cleaner.set_resource_policy(self.resource_policy)
         self.cleaner.set_aggressiveness(self.settings.data["clean"].get("local_aggressiveness", 90))
+        self.cleaner.set_ai_text_mask(bool(self.settings.data["clean"].get("ai_text_mask", True)))
         self.cleaner.set_device_mode(str(performance_settings.get("device_mode", "auto")))
         self.performance = PerformanceTracker()
         self.thread_pool = QThreadPool.globalInstance()
@@ -502,6 +503,7 @@ class MainWindow(QMainWindow):
         self.ai_panel.action_requested.connect(self._handle_action)
         self.ai_panel.mode_changed.connect(self._ai_mode_changed)
         self.ai_panel.provider_changed.connect(self._save_provider_selection)
+        self.ai_panel.ai_text_mask_changed.connect(self._save_ai_text_mask)
         self.ai_panel.style_options_changed.connect(self._style_changed)
         self.script_panel.region_selected.connect(self._script_region_selected)
         self.script_panel.text_edited.connect(self._script_text_edited)
@@ -1299,6 +1301,11 @@ class MainWindow(QMainWindow):
                 "clean", "Memoria de modelos liberada · las cachés siguen disponibles",
                 self.ai_panel.STATUS_OK,
             )
+
+    def _save_ai_text_mask(self, enabled: bool) -> None:
+        self.settings.data["clean"]["ai_text_mask"] = bool(enabled)
+        self.settings.save()
+        self.cleaner.set_ai_text_mask(enabled)
 
     def _save_provider_selection(self, section: str, platform: str, model: str) -> None:
         self.settings.update_provider(section, platform, model)

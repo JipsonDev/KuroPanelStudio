@@ -23,6 +23,9 @@ from core.glyph_completion import (
     spare_coloured_ornaments,
 )
 from core.bubble_mask import colour_connected_balloon_mask, protect_flat_balloon_border
+from core.ai_text_mask import (
+    SEGMENT_MARGIN, ComicTextSegmenter, build_ai_text_mask, guard_flat_balloon,
+)
 from core.performance_manager import (
     adaptive_gpu_batch, cuda_memory_mb, normalize_device_mode,
     preload_onnx_cuda, register_cuda_dll_directories,
@@ -52,13 +55,19 @@ class CleaningManager:
     INPAINT_CONTEXT = 64
     LAMA_TILE_SIZE = 1024
     LAMA_TILE_CONTEXT = 64
-    MASK_PIPELINE_VERSION = 48
+    MASK_PIPELINE_VERSION = 49
 
     def __init__(self, models_root: Path) -> None:
         self.paths = ModelPaths(models_root)
         self._ocr_session: ort.InferenceSession | None = None
         self._lama_session: ort.InferenceSession | None = None
         self._migan_session: ort.InferenceSession | None = None
+        self._text_segmenter: ComicTextSegmenter | None = None
+        # Pixel-level text segmentation (comictextdetector.onnx). Used when
+        # the model file is present and the setting is on; otherwise the
+        # heuristic pipeline runs unchanged.
+        self.ai_text_mask = True
+        self.ai_text_mask_error = ""
         # Preserve the direct Python API; the application selects MI-GAN via
         # its persisted clean/model setting and the process proxy.
         self.inpaint_model = "lama"
@@ -126,6 +135,14 @@ class CleaningManager:
                 _, removed = self._mask_entry_cache.popitem(last=False)
                 self._mask_entry_cache_bytes -= self._mask_entry_bytes(removed.get("entry"))
 
+    def set_ai_text_mask(self, enabled: bool) -> None:
+        self.ai_text_mask = bool(enabled)
+
+    def ai_text_mask_active(self) -> bool:
+        path = self.paths.text_segmenter
+        # An un-pulled Git LFS pointer is a ~130-byte text file.
+        return bool(self.ai_text_mask) and path.is_file() and path.stat().st_size > 1024
+
     def set_aggressiveness(self, value: int) -> None:
         self.aggressiveness = max(1, min(100, int(value)))
 
@@ -149,10 +166,12 @@ class CleaningManager:
         with self._session_lock:
             had_sessions = any(session is not None for session in (
                 self._ocr_session, self._lama_session, self._migan_session,
+                self._text_segmenter,
             ))
             self._ocr_session = None
             self._lama_session = None
             self._migan_session = None
+            self._text_segmenter = None
             self._warmed = False
             # Memory-pressure and idle-release requests should also release a
             # decoded 60k-pixel page. Mask plans remain compact and reusable.
@@ -295,6 +314,15 @@ class CleaningManager:
                 if self._migan_session is None:
                     self._migan_session = self._create_session(self.paths.validate("migan"))
         return self._migan_session
+
+    def _get_text_segmenter(self) -> ComicTextSegmenter:
+        if self._text_segmenter is None:
+            with self._session_lock:
+                if self._text_segmenter is None:
+                    self._text_segmenter = ComicTextSegmenter(
+                        self._create_session(self.paths.validate("text_segmenter"))
+                    )
+        return self._text_segmenter
 
     def warm_up(
         self,
@@ -2936,6 +2964,7 @@ class CleaningManager:
         return (
             str(image_path.resolve()).casefold(), stat.st_mtime_ns, stat.st_size,
             self.MASK_PIPELINE_VERSION, int(self.aggressiveness), state_signature(source_states),
+            self.ai_text_mask_active(),
         )
 
     def _mask_cache_key(
@@ -3121,6 +3150,66 @@ class CleaningManager:
                     )
             progress(20 + int(group_number * 45 / max(1, len(detection_groups))))
 
+        # Pixel-level text segmentation. It replaces the heuristic letter
+        # recovery on the generative path and completes/guards flat balloons.
+        ai_probabilities: dict[int, np.ndarray] = {}
+        segmenter = None
+        if fresh_indices and self.ai_text_mask_active():
+            try:
+                segmenter = self._get_text_segmenter()
+            except Exception as error:  # noqa: BLE001 - any ORT load failure
+                # A missing LFS object, a corrupt file or a provider error
+                # must not block cleaning: use the heuristic masks.
+                self.ai_text_mask = False
+                self.ai_text_mask_error = str(error)
+        if segmenter is not None:
+            # Overlapping context crops (lines of one balloon, neighbours)
+            # share one inference instead of segmenting the same pixels twice.
+            ai_groups: list[tuple[list[int], list[int]]] = []
+            ai_boxes: dict[int, tuple[int, int, int, int]] = {}
+            for index in fresh_indices:
+                # Validated contour masks already keep an inset from the
+                # balloon outline; segmenting them would only cost time.
+                if connected_masks[index] and solid_masks[index] is not None:
+                    continue
+                x1, y1, x2, y2 = target_boxes[index]
+                cx1, cy1, cx2, cy2 = context_boxes[index]
+                ai_boxes[index] = (
+                    max(cx1, x1 - SEGMENT_MARGIN), max(cy1, y1 - SEGMENT_MARGIN),
+                    min(cx2, x2 + SEGMENT_MARGIN), min(cy2, y2 + SEGMENT_MARGIN),
+                )
+            for index in sorted(ai_boxes, key=lambda item: ai_boxes[item][1]):
+                bx1, by1, bx2, by2 = ai_boxes[index]
+                if bx2 <= bx1 or by2 <= by1:
+                    continue
+                if ai_groups:
+                    members, (gx1, gy1, gx2, gy2) = ai_groups[-1]
+                    overlaps = bx1 < gx2 and gx1 < bx2 and by1 < gy2 and gy1 < by2
+                    if overlaps and max(gy2, by2) - min(gy1, by1) <= 1536:
+                        ai_groups[-1] = (members + [index], [
+                            min(gx1, bx1), min(gy1, by1), max(gx2, bx2), max(gy2, by2),
+                        ])
+                        continue
+                ai_groups.append(([index], [bx1, by1, bx2, by2]))
+            for members, (gx1, gy1, gx2, gy2) in ai_groups:
+                if cancelled():
+                    return {"entries": [], "targets": [], "cached": False}
+                try:
+                    shared = segmenter.probability(np.ascontiguousarray(page[gy1:gy2, gx1:gx2]))
+                except Exception as error:  # noqa: BLE001 - inference failure
+                    self.ai_text_mask = False
+                    self.ai_text_mask_error = str(error)
+                    ai_probabilities.clear()
+                    break
+                for index in members:
+                    cx1, cy1, cx2, cy2 = context_boxes[index]
+                    sx1, sy1, sx2, sy2 = ai_boxes[index]
+                    probability = np.zeros((cy2 - cy1, cx2 - cx1), np.float32)
+                    probability[sy1 - cy1:sy2 - cy1, sx1 - cx1:sx2 - cx1] = (
+                        shared[sy1 - gy1:sy2 - gy1, sx1 - gx1:sx2 - gx1]
+                    )
+                    ai_probabilities[index] = probability
+
         def build_fresh_entry(index: int) -> tuple[int, dict | None]:
             x1, y1, x2, y2 = target_boxes[index]
             if x2 <= x1 or y2 <= y1:
@@ -3133,6 +3222,7 @@ class CleaningManager:
             )
             selection[y1 - cy1:y2 - cy1, x1 - cx1:x2 - cx1] = 255
             solid = solid_masks[index]
+            ai_owned = False
             if solid is not None:
                 fallback_mask, fill_color = solid
                 # _solid_balloon_text_mask validates the actual light
@@ -3170,9 +3260,23 @@ class CleaningManager:
                 context_rgb = page[
                     cy1:cy1 + detected.shape[0], cx1:cx1 + detected.shape[1]
                 ]
-                final_mask = self._build_text_mask(
-                    context_rgb, detected, selection,
-                )
+                ai_mask = None
+                if index in ai_probabilities:
+                    ai_mask, ai_letters = build_ai_text_mask(
+                        context_rgb, ai_probabilities[index], selection,
+                    )
+                    if not np.any(ai_mask):
+                        ai_mask = None
+                if ai_mask is not None:
+                    # The network segments the letters themselves; the
+                    # heuristic recovery below would only regrow it towards
+                    # outlines and frames.
+                    final_mask = ai_mask
+                    ai_owned = True
+                else:
+                    final_mask = self._build_text_mask(
+                        context_rgb, detected, selection,
+                    )
                 fill_color = None
                 method = "lama"
                 # Flat coloured balloons need no generative reconstruction.
@@ -3190,6 +3294,28 @@ class CleaningManager:
             context_rgb = page[
                 cy1:cy1 + selection.shape[0], cx1:cx1 + selection.shape[1]
             ]
+            if ai_owned:
+                if method == "solid_fill":
+                    # If the balloon is not recognised, fall back to the
+                    # heuristic border guards instead of painting the halo.
+                    conservative = spare_coloured_ornaments(context_rgb, final_mask, selection)
+                    conservative = protect_flat_balloon_border(
+                        context_rgb, conservative, selection, fill_color,
+                    )
+                    final_mask = guard_flat_balloon(
+                        context_rgb, final_mask, ai_letters, selection, fill_color,
+                        fallback=conservative,
+                    )
+                if not np.any(final_mask):
+                    return index, None
+                mx, my, width, height = cv2.boundingRect(final_mask)
+                return index, {
+                    "x": cx1 + mx, "y": cy1 + my,
+                    "mask": np.ascontiguousarray(final_mask[my:my + height, mx:mx + width]),
+                    "target": target,
+                    "method": method,
+                    "fill_color": list(fill_color) if fill_color is not None else None,
+                }
             # Connected balloon masks already cover complete glyphs and enforce
             # a contour inset; generic boundary recovery must not expand it.
             if not connected_masks[index]:
@@ -3218,6 +3344,23 @@ class CleaningManager:
                     # contour here would cut those glyphs out again.
                     protected = cv2.bitwise_or(protected, cv2.bitwise_and(final_mask, fallback_mask))
                 final_mask = protected
+                if index in ai_probabilities:
+                    # Add letters the colour heuristics missed, then keep the
+                    # whole mask inside the balloon so the fill never paints
+                    # over its outline.
+                    ai_mask, ai_letters = build_ai_text_mask(
+                        context_rgb, ai_probabilities[index], selection, final_dilation=3,
+                    )
+                    if np.any(ai_letters):
+                        # Unrecognised balloon: add only the letters, never
+                        # their halo, to the already border-protected mask.
+                        final_mask = guard_flat_balloon(
+                            context_rgb, cv2.bitwise_or(final_mask, ai_mask),
+                            ai_letters, selection, fill_color,
+                            fallback=cv2.bitwise_or(
+                                final_mask, cv2.bitwise_and(ai_letters, selection),
+                            ),
+                        )
             if not np.any(final_mask):
                 return index, None
             mx, my, width, height = cv2.boundingRect(final_mask)

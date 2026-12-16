@@ -1,5 +1,12 @@
 # Historial de cambios
 
+## Sin publicar — borrado de texto con IA
+
+- **Máscara de texto con IA.** La limpieza usa `comictextdetector_seg.onnx`, una red entrenada con manga y cómics que marca cada letra píxel a píxel, en lugar de partir del rectángulo de la línea. Añade el contorno blanco y el brillo de las letras, y rellena el hueco de las onomatopeyas con contorno.
+- **El borde del globo no se pinta.** En globos planos la máscara se recorta al interior del globo; si el globo no se reconoce, se usan las protecciones anteriores.
+- Interruptor «Máscara de texto con IA» en *Limpiar página*, activo por defecto. Sin el modelo, o si no carga, la limpieza sigue como antes.
+- Detalles y medidas en [docs/ai-text-mask.md](docs/ai-text-mask.md).
+
 ## 0.2.28 — revisión completa: no perder trabajo, gastar menos y menos clics
 
 Resultado de una revisión del programa entero. Comprobado con las tiras del capítulo 185.

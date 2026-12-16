@@ -35,3 +35,6 @@ Thumbs.db
 
 # Informe derivado de una acción Photoshop facilitada por el usuario.
 docs/bubble-mask-action.json
+
+# Generado con scripts/export_text_segmenter.py (no se sube: GPL-3.0 y LFS)
+Models/comictextdetector_seg.onnx
