@@ -298,6 +298,32 @@ class ProfileSettingsWidget(QWidget):
         self.translation_status.setObjectName("FontAssignmentStatus")
         self.translation_status.setWordWrap(True)
         translation_layout.addWidget(self.translation_status)
+        translation_layout.addWidget(QLabel("FUENTES DE LA OBRA · CUADERNO DE GEMINI, GEM O NOTAS"))
+        sources_hint = QLabel(
+            "Se envían con cada traducción de este proyecto. Exporta las fuentes o notas del cuaderno "
+            "de Gemini (NotebookLM) a Google Docs y descárgalas como .docx, .txt o .md, o pega las "
+            "instrucciones y conocimientos de tu Gem. Formatos: .txt, .md, .docx, .json, .csv, .html."
+        )
+        sources_hint.setWordWrap(True); sources_hint.setObjectName("Muted")
+        translation_layout.addWidget(sources_hint)
+        self.context_sources = QListWidget()
+        self.context_sources.setMaximumHeight(110)
+        translation_layout.addWidget(self.context_sources)
+        sources_actions = QHBoxLayout()
+        self.add_source_button = QPushButton("Añadir archivos…")
+        self.add_source_button.clicked.connect(self._add_context_sources)
+        self.paste_source_button = QPushButton("Pegar texto del Gem o cuaderno…")
+        self.paste_source_button.clicked.connect(self._paste_context_source)
+        self.remove_source_button = QPushButton("Quitar")
+        self.remove_source_button.clicked.connect(self._remove_context_source)
+        for button in (self.add_source_button, self.paste_source_button, self.remove_source_button):
+            sources_actions.addWidget(button)
+        sources_actions.addStretch()
+        translation_layout.addLayout(sources_actions)
+        self.sources_status = QLabel("")
+        self.sources_status.setObjectName("Muted")
+        self.sources_status.setWordWrap(True)
+        translation_layout.addWidget(self.sources_status)
         root.addWidget(translation)
         root.addStretch()
 
@@ -586,8 +612,92 @@ class ProfileSettingsWidget(QWidget):
             self.glossary_editor.setEnabled(enabled)
             self.save_translation_button.setEnabled(enabled)
             self.import_context_button.setEnabled(enabled)
+            for button in (self.add_source_button, self.paste_source_button, self.remove_source_button):
+                button.setEnabled(enabled)
+            self._refresh_context_sources(project_type, project if enabled else "")
         finally:
             self._updating_translation = False
+
+    def _refresh_context_sources(self, project_type: str, project: str) -> None:
+        from core.context_sources import list_sources, reference_limit
+        self.context_sources.clear()
+        if not (project_type and project):
+            self.sources_status.setText("")
+            return
+        sources = list_sources(self.manager, project_type, project)
+        for source in sources:
+            self.context_sources.addItem(f"{source.name} · {source.characters:,} caracteres".replace(",", "."))
+        total = sum(source.characters for source in sources)
+        amount = f"{total:,}".replace(",", ".")
+        if not sources:
+            self.sources_status.setText("Sin fuentes. La traducción usará solo el prompt y el glosario.")
+        elif total > reference_limit("Gemini"):
+            self.sources_status.setText(
+                f"{len(sources)} fuente(s) · {amount} caracteres: se recortarán al traducir. "
+                "Deja solo lo que importa para la traducción."
+            )
+        else:
+            self.sources_status.setText(
+                f"{len(sources)} fuente(s) · {amount} caracteres. Cada solicitud de traducción las incluye, "
+                "así que más texto cuesta más tokens."
+            )
+
+    def _add_context_sources(self) -> None:
+        from core.context_sources import SUPPORTED_SUFFIXES, add_source_file
+        project_type, project = self._current_type(), self._current_project()
+        if not project_type or not project:
+            return
+        patterns = " ".join(f"*{suffix}" for suffix in SUPPORTED_SUFFIXES)
+        filenames, _ = QFileDialog.getOpenFileNames(
+            self, "Añadir fuentes de la obra", "", f"Documentos ({patterns});;Todos los archivos (*)",
+        )
+        errors = []
+        for filename in filenames:
+            try:
+                add_source_file(self.manager, project_type, project, Path(filename))
+            except (OSError, ValueError) as error:
+                errors.append(str(error))
+        self._refresh_context_sources(project_type, project)
+        if errors:
+            self._error("\n".join(errors))
+
+    def _paste_context_source(self) -> None:
+        from core.context_sources import add_source_text
+        project_type, project = self._current_type(), self._current_project()
+        if not project_type or not project:
+            return
+        title, accepted = QInputDialog.getText(
+            self, "Pegar fuente", "Nombre de la fuente:", text="Instrucciones del Gem",
+        )
+        if not accepted:
+            return
+        text, accepted = QInputDialog.getMultiLineText(
+            self, "Pegar fuente",
+            "Pega las instrucciones del Gem, una nota del cuaderno o el resumen de la obra:",
+            QApplication.clipboard().text(),
+        )
+        if not accepted:
+            return
+        try:
+            add_source_text(self.manager, project_type, project, title, text)
+        except (OSError, ValueError) as error:
+            self._error(str(error)); return
+        self._refresh_context_sources(project_type, project)
+
+    def _remove_context_source(self) -> None:
+        from core.context_sources import list_sources, remove_source
+        project_type, project = self._current_type(), self._current_project()
+        row = self.context_sources.currentRow()
+        if not project_type or not project or row < 0:
+            return
+        sources = list_sources(self.manager, project_type, project)
+        if row >= len(sources):
+            return
+        try:
+            remove_source(self.manager, project_type, project, sources[row].name)
+        except (OSError, ValueError) as error:
+            self._error(str(error)); return
+        self._refresh_context_sources(project_type, project)
 
     def _translation_edited(self) -> None:
         if self._updating_translation:

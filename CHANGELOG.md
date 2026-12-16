@@ -1,5 +1,11 @@
 # Historial de cambios
 
+## Sin publicar
+
+**Traducción con el contexto de Gemini**
+- Cada proyecto de traducción tiene «Fuentes de la obra»: archivos exportados del cuaderno de Gemini (NotebookLM), las instrucciones y conocimientos de un Gem o notas del equipo (.txt, .md, .docx, .json, .csv, .html). Se envían con cada traducción de ese proyecto, antes del glosario, para que el modelo sepa quién habla, cómo se tratan los personajes y cómo se escriben los nombres. El glosario manda si hay contradicción.
+- Gemini recibe hasta 400 000 caracteres de fuentes; OpenAI 120 000; DeepSeek y Alibaba 60 000. Qwen-MT y DeepL no las usan.
+
 ## 0.2.28 — revisión completa: no perder trabajo, gastar menos y menos clics
 
 Resultado de una revisión del programa entero. Comprobado con las tiras del capítulo 185.
