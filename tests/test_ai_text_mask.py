@@ -681,3 +681,50 @@ def test_flat_colour_is_not_a_gradient():
     mask = np.zeros((160, 260), np.uint8)
     cv2.putText(mask, "FLAT", (40, 100), cv2.FONT_HERSHEY_SIMPLEX, 1.5, 255, 5)
     assert fit_balloon_gradient(rgb, mask) is None
+
+
+# --------------------------------------------------------------------------
+# Spiky and thought balloons: the network sees the zigzag outline as text
+# --------------------------------------------------------------------------
+def _text_lines_core(width=420, height=300):
+    core = np.zeros((height, width), np.uint8)
+    for row in range(3):
+        y = 100 + row * 36
+        for col in range(10):
+            x = 80 + col * 26
+            core[y:y + 24, x:x + 16] = 1
+    return core
+
+
+def _zigzag(core, y_base, amplitude=50, step=24, thickness=3):
+    points = np.array([
+        (x, y_base + (amplitude if i % 2 else 0)) for i, x in enumerate(range(10, core.shape[1] - 10, step))
+    ], np.int32)
+    cv2.polylines(core, [points], False, 1, thickness)
+
+
+def test_zigzag_outline_far_from_text_is_dropped():
+    core = _text_lines_core()
+    _zigzag(core, 10)
+    kept = ai_text_mask._drop_drawn_lines(core)
+    text = _text_lines_core() > 0
+    assert np.all(kept[text])
+    assert np.count_nonzero(kept[:70]) == 0
+
+
+def test_outline_fragments_below_the_text_do_not_form_a_line():
+    core = _text_lines_core()
+    # Two compact, glyph-sized blobs from broken spikes, far apart on one row.
+    cv2.polylines(core, [np.array([(20, 250), (35, 266), (50, 250)], np.int32)], False, 1, 8)
+    cv2.polylines(core, [np.array([(330, 250), (342, 266), (354, 250)], np.int32)], False, 1, 8)
+    kept = ai_text_mask._drop_drawn_lines(core)
+    assert np.all(kept[_text_lines_core() > 0])
+    assert np.count_nonzero(kept[240:]) == 0
+
+
+def test_short_text_line_of_two_glyphs_is_kept():
+    core = _text_lines_core()
+    core[240:264, 180:196] = 1
+    core[240:264, 206:222] = 1
+    kept = ai_text_mask._drop_drawn_lines(core)
+    assert np.count_nonzero(kept[240:264]) == np.count_nonzero(core[240:264])

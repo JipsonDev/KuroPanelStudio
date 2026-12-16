@@ -25,7 +25,7 @@ from core.glyph_completion import (
 from core.bubble_mask import colour_connected_balloon_mask, protect_flat_balloon_border
 from core.ai_text_mask import (
     SEGMENT_MARGIN, ComicTextSegmenter, build_ai_text_mask, fit_balloon_gradient,
-    guard_flat_balloon, render_balloon_gradient,
+    guard_flat_balloon, keep_components_near, protect_drawn_lines, render_balloon_gradient,
 )
 from core.performance_manager import (
     adaptive_gpu_batch, cuda_memory_mb, normalize_device_mode,
@@ -61,7 +61,7 @@ class CleaningManager:
     INPAINT_CONTEXT = 64
     LAMA_TILE_SIZE = 1024
     LAMA_TILE_CONTEXT = 64
-    MASK_PIPELINE_VERSION = 50
+    MASK_PIPELINE_VERSION = 51
 
     def __init__(self, models_root: Path) -> None:
         self.paths = ModelPaths(models_root)
@@ -3195,7 +3195,8 @@ class CleaningManager:
             ai_boxes: dict[int, tuple[int, int, int, int]] = {}
             for index in fresh_indices:
                 # Validated contour masks already keep an inset from the
-                # balloon outline; segmenting them would only cost time.
+                # balloon outline and cover whole glyphs (thought and spiky
+                # balloons included); the network adds nothing there.
                 if connected_masks[index] and solid_masks[index] is not None:
                     continue
                 x1, y1, x2, y2 = target_boxes[index]
@@ -3335,6 +3336,7 @@ class CleaningManager:
                     # The interior encloses hearts, stars or a thought crown
                     # that the halo may have reached; never fill those.
                     final_mask = spare_coloured_ornaments(context_rgb, final_mask, selection)
+                    final_mask = protect_drawn_lines(context_rgb, final_mask, ai_letters, fill_color)
                 else:
                     # Dark letters on a light panel that the network scored
                     # below its threshold.
@@ -3399,6 +3401,10 @@ class CleaningManager:
                         outlined_glyphs=False,
                     )
                     if np.any(ai_letters):
+                        # Colour heuristics can take pieces of a spiky or
+                        # open outline for letters. Keep only their pieces
+                        # that touch a letter the network found.
+                        final_mask = keep_components_near(final_mask, ai_letters, 9)
                         # Unrecognised balloon: add only the letters, never
                         # their halo, to the already border-protected mask.
                         final_mask = guard_flat_balloon(
@@ -3408,6 +3414,7 @@ class CleaningManager:
                                 final_mask, cv2.bitwise_and(ai_letters, selection),
                             ),
                         )
+                        final_mask = protect_drawn_lines(context_rgb, final_mask, ai_letters, fill_color)
             if not np.any(final_mask):
                 return index, None
             mx, my, width, height = cv2.boundingRect(final_mask)

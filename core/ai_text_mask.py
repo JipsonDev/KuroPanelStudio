@@ -52,6 +52,11 @@ SEG_THRESHOLD = 0.3
 # often a few pixels short of the first/last glyph or of tall SFX strokes.
 SELECTION_REACH = 31
 MIN_COMPONENT = 6
+# Strokes longer than this many glyph sizes and sparse in their box are
+# drawn lines (balloon outlines), not lettering.
+LINE_LENGTH_FACTOR = 2.2
+LINE_MAX_FILL = 0.3
+OFF_LINE_MAX_FILL = 0.6
 # Maximum width (px) of an outline or glow that is grown around the letters.
 HALO_REACH = 14
 HALO_CONTRAST = 28.0
@@ -138,6 +143,82 @@ def _tile_starts(length: int, step: int) -> list[int]:
     return starts
 
 
+def _with_line_neighbour(dense: np.ndarray, stats: np.ndarray, glyph_size: float) -> np.ndarray:
+    """Keep the dense glyphs that sit next to another one on the same row.
+
+    Lettering comes in lines of several glyphs; a lone compact blob (a chunk
+    of an outline spike) does not define a text line on its own.
+    """
+    index = np.flatnonzero(dense)
+    if index.size < 2:
+        return dense
+    x = stats[index, cv2.CC_STAT_LEFT].astype(np.int64)
+    y = stats[index, cv2.CC_STAT_TOP].astype(np.int64)
+    w = stats[index, cv2.CC_STAT_WIDTH].astype(np.int64)
+    h = stats[index, cv2.CC_STAT_HEIGHT].astype(np.int64)
+    overlap = np.minimum(y[:, None] + h[:, None], y[None, :] + h[None, :]) - np.maximum(y[:, None], y[None, :])
+    gap = np.maximum(x[:, None], x[None, :]) - np.minimum(x[:, None] + w[:, None], x[None, :] + w[None, :])
+    near = (overlap >= 0.5 * np.minimum(h[:, None], h[None, :])) & (gap <= 2 * glyph_size)
+    np.fill_diagonal(near, False)
+    result = dense.copy()
+    result[index[~near.any(axis=1)]] = False
+    return result
+
+
+def _drop_drawn_lines(core: np.ndarray) -> np.ndarray:
+    """Remove long thin strokes the network mistakes for lettering.
+
+    Spiky and thought balloons have zigzag outlines that look like strokes of
+    text to the network. A glyph is about as tall as its line; an outline
+    piece runs much longer than that while covering little of its box.
+    """
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(core.astype(np.uint8), 8)
+    if count <= 2:
+        return core
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    heights = stats[1:, cv2.CC_STAT_HEIGHT]
+    widths = stats[1:, cv2.CC_STAT_WIDTH]
+    glyphs = (areas >= 20) & (heights >= 6)
+    if np.count_nonzero(glyphs) < 3:
+        return core
+    glyph_size = float(np.median(np.minimum(heights[glyphs], widths[glyphs] * 2)))
+    extent = np.maximum(heights, widths)
+    fill = areas / np.maximum(1, heights * widths)
+    drawn = (extent > LINE_LENGTH_FACTOR * glyph_size) & (fill < LINE_MAX_FILL)
+    # Sparse pieces outside every text line (outline spikes, tips of rays)
+    # are not lettering either. Text lines are the rows of the dense glyphs.
+    # Lines are defined by full-size glyphs; outline fragments are smaller.
+    typical_area = float(np.median(areas[glyphs]))
+    dense = (
+        glyphs & ~drawn & (fill >= LINE_MAX_FILL) & (areas >= 0.6 * typical_area)
+        & (heights <= 1.6 * glyph_size)
+    )
+    tops = stats[1:, cv2.CC_STAT_TOP]
+    dense = _with_line_neighbour(dense, stats[1:], glyph_size)
+    if np.count_nonzero(dense) >= 3:
+        rows = np.zeros(core.shape[0] + 1, np.int32)
+        for top, height in zip(tops[dense], heights[dense]):
+            rows[top] += 1
+            rows[top + height] -= 1
+        in_line = np.cumsum(rows)[:-1] > 0
+        line_rows = np.concatenate([[0], np.cumsum(in_line)])
+        covered = line_rows[tops + heights] - line_rows[tops]
+        # Round dots (an ellipsis on its own line) are kept.
+        drawn |= ~dense & (fill < OFF_LINE_MAX_FILL) & (covered < 0.5 * heights)
+    if not np.any(drawn):
+        return core
+    keep = np.concatenate([[False], ~drawn])
+    kept = keep[labels] & (core > 0)
+    # A glyph touching the outline is part of that long component. Keep the
+    # pixels that continue a kept text line (same rows, next to its glyphs).
+    reach = max(3, int(round(glyph_size)))
+    line_band = cv2.dilate(
+        kept.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_RECT, (2 * reach + 1, 1)),
+    ) > 0
+    line_band = cv2.erode(line_band.astype(np.uint8), np.ones((3, 1), np.uint8)) > 0
+    return kept | ((core > 0) & ~keep[labels] & line_band)
+
+
 def _letters_in_selection(probability: np.ndarray, selection: np.ndarray) -> np.ndarray:
     """Keep the letters of the box, including strokes and glyphs it cut off.
 
@@ -148,6 +229,7 @@ def _letters_in_selection(probability: np.ndarray, selection: np.ndarray) -> np.
     core = (probability > SEG_THRESHOLD).astype(np.uint8)
     if not np.any(core):
         return np.zeros_like(core, dtype=bool)
+    core = _drop_drawn_lines(core).astype(np.uint8)
     reach = cv2.dilate(
         (selection > 0).astype(np.uint8),
         cv2.getStructuringElement(cv2.MORPH_RECT, (SELECTION_REACH * 2 + 1,) * 2),
@@ -167,7 +249,15 @@ def _letters_in_selection(probability: np.ndarray, selection: np.ndarray) -> np.
     valid = touching & (letter_area >= MIN_COMPONENT)
     valid[0] = False
     keep_labels = valid & (inside_area >= 0.25 * np.maximum(letter_area, 1))
-    # Glyphs of a kept line that the box cut off entirely.
+    # Glyphs of a kept line that the box cut off entirely. A piece running
+    # off the segmented area (the tip of a spiky outline) is not a glyph.
+    height, width = core.shape
+    x0, y0 = stats[:, cv2.CC_STAT_LEFT], stats[:, cv2.CC_STAT_TOP]
+    on_edge = (
+        (x0 == 0) | (y0 == 0)
+        | (x0 + stats[:, cv2.CC_STAT_WIDTH] >= width) | (y0 + stats[:, cv2.CC_STAT_HEIGHT] >= height)
+    )
+    valid &= ~on_edge | keep_labels
     changed = True
     while changed:
         changed = False
@@ -449,3 +539,54 @@ def render_balloon_gradient(gradient, height: int, width: int, offset_x: int = 0
     terms = _quadratic_terms(xs.ravel().astype(np.float64), ys.ravel().astype(np.float64), scale)
     rendered = terms @ np.asarray(channels, np.float64).T
     return np.clip(np.rint(rendered), 0, 255).astype(np.uint8).reshape(height, width, 3)
+
+
+def keep_components_near(mask: np.ndarray, letters: np.ndarray, distance: int) -> np.ndarray:
+    """Keep the connected parts of ``mask`` within ``distance`` px of a letter."""
+    if not np.any(mask) or not np.any(letters):
+        return mask
+    near = cv2.dilate((letters > 0).astype(np.uint8), np.ones((2 * distance + 1,) * 2, np.uint8)) > 0
+    count, labels = cv2.connectedComponents((mask > 0).astype(np.uint8), connectivity=8)
+    touching = np.zeros(count, bool)
+    touching[np.unique(labels[near & (mask > 0)])] = True
+    touching[0] = False
+    return np.where(touching[labels], mask, 0).astype(mask.dtype)
+
+
+def protect_drawn_lines(
+    rgb: np.ndarray, mask: np.ndarray, letters: np.ndarray, fill_color, contrast: float = 60.0,
+) -> np.ndarray:
+    """Remove balloon outline strokes from a flat-fill mask.
+
+    Ink that contrasts with the balloon paper and forms long, sparse strokes
+    (zigzag outlines of spiky or thought balloons, open or closed) is never
+    filled, except where the network marked letters touching it.
+    """
+    if fill_color is None or not np.any(mask) or not np.any(letters):
+        return mask
+    colour = np.asarray(fill_color, np.float32).reshape(1, 1, 3)
+    ink = (np.linalg.norm(rgb.astype(np.float32) - colour, axis=2) > contrast).astype(np.uint8)
+    lettering = (letters > 0).astype(np.uint8)
+    count, _, stats, _ = cv2.connectedComponentsWithStats(lettering, 8)
+    if count <= 1:
+        return mask
+    sizes = np.minimum(stats[1:, cv2.CC_STAT_HEIGHT], stats[1:, cv2.CC_STAT_WIDTH] * 2)
+    glyph_size = float(np.median(sizes[stats[1:, cv2.CC_STAT_AREA] >= 20])) if np.any(
+        stats[1:, cv2.CC_STAT_AREA] >= 20) else float(np.median(sizes))
+    # Ink outside the letters only: a letter touching the outline must not
+    # join it into one long component.
+    near_letters = cv2.dilate(lettering, np.ones((3, 3), np.uint8)) > 0
+    strokes = ink & ~near_letters
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(strokes.astype(np.uint8), 8)
+    if count <= 1:
+        return mask
+    extent = np.maximum(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT])
+    fill = stats[:, cv2.CC_STAT_AREA] / np.maximum(1, stats[:, cv2.CC_STAT_WIDTH] * stats[:, cv2.CC_STAT_HEIGHT])
+    drawn = (extent > LINE_LENGTH_FACTOR * glyph_size) & (fill < LINE_MAX_FILL)
+    drawn[0] = False
+    if not np.any(drawn):
+        return mask
+    # Include the anti-aliased edge of the stroke.
+    lines = cv2.dilate(drawn[labels].astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    lines &= ~near_letters
+    return np.where(lines, 0, mask).astype(mask.dtype)

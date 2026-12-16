@@ -54,6 +54,26 @@ limpieza sigue con la ruta heurística.
   esta ruta solo está validada con casos sintéticos.
 - Si el modelo falla al cargar, no se vuelve a intentar hasta reiniciar.
 
+## Ronda 3: globos de pensamiento puntiagudos y con huecos
+
+La red marca el borde en zigzag de estos globos como si fuera texto. Tres arreglos:
+
+- `_drop_drawn_lines` descarta componentes más largos que 2,2 veces el tamaño de una letra con poco relleno, y los trazos poco densos fuera de las filas de texto. Una fila de texto la definen letras densas con otra letra densa al lado; un trozo suelto de punta no crea una fila.
+- La continuación por la misma línea no añade componentes que tocan el borde del recorte.
+- `protect_drawn_lines` saca de la máscara los trazos de tinta largos y finos del color del borde que no son letras; `keep_components_near` deja solo lo cercano a las letras en el camino de relleno plano.
+
+Banco sintético (12 globos: puntiagudo o nube, sobre arte, trama o blanco, con huecos de 0 o 6 px; caja ajustada al texto o al globo entero). Píxeles de texto sin borrar / píxeles del borde dañados:
+
+| Caso | Sin IA, caja ajustada | Con IA, caja ajustada | Sin IA, caja del globo | Con IA, caja del globo |
+|---|---|---|---|---|
+| Puntiagudo sobre arte | 1830 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| Puntiagudo sobre trama, huecos 6 | 0 / 158 | 0 / 281 | 0 / 0 | 0 / 0 |
+| Puntiagudo sobre blanco, sin huecos | 1830 / 0 | 0 / 0 | 0 / 1094 | 0 / 291 |
+| Puntiagudo sobre blanco, huecos 6 | 0 / 165 | 0 / 368 | 0 / 2869 | 0 / 898 |
+| Nube (todos) | 0 / 0 | 0 / 0 | 0 / hasta 156 | 0 / hasta 13 |
+
+El borde tiene unos 10 000 píxeles; lo que queda dañado son cortes pequeños en puntas que entran en la caja. Las páginas reales de prueba no cambian salvo una onomatopeya, que queda algo más limpia.
+
 ## Validación
 
 Dos capítulos reales aportados por el usuario (54 cajas). Comparación visual
