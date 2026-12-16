@@ -32,6 +32,28 @@ con manga y cómics para marcar las letras píxel a píxel.
 Si el modelo falta (o es un puntero de Git LFS sin descargar) o no carga, la
 limpieza sigue con la ruta heurística.
 
+## Ronda 2: velocidad, onomatopeyas y degradados
+
+- **INT8 en CPU.** `scripts/export_text_segmenter.py --calibration <carpeta>`
+  crea `comictextdetector_seg_int8.onnx` con cuantización estática (QDQ,
+  48 recortes de las páginas indicadas). En CPU se usa esa copia; con CUDA o
+  DirectML, la FP32. Calibrado solo con el capítulo 51, en la página de
+  HAREM 91 (no vista) la máscara coincide visualmente con FP32. IoU medio por
+  caja frente a FP32: 0,95. En el contenedor de pruebas (Xeon con VNNI) la
+  red es unas 18 veces más rápida; en CPU sin VNNI la ganancia será menor.
+- **Contornos blancos.** Si un contorno blanco toca las letras, lo que
+  encierra se añade cuando contiene letras. Las líneas finas encerradas (el
+  contorno de un globo sobre página blanca) no se añaden, y si lo añadido
+  supera el doble de la máscara se descarta.
+- **Degradados.** En la ruta LaMa se ajusta una superficie cuadrática por
+  canal al anillo de 6 px que rodea la máscara. Si explica el anillo (error
+  p95 ≤ 5, variación ≥ 12 niveles, anillo completo dentro del recorte y
+  máscara no mayor que tres veces el anillo), se pinta esa superficie
+  (`gradient_fill`). Las ventanas translúcidas y el dibujo no cumplen y
+  siguen en LaMa. Las dos páginas de prueba no tienen globos de degradado:
+  esta ruta solo está validada con casos sintéticos.
+- Si el modelo falla al cargar, no se vuelve a intentar hasta reiniciar.
+
 ## Validación
 
 Dos capítulos reales aportados por el usuario (54 cajas). Comparación visual
@@ -51,8 +73,8 @@ Coste: en un contenedor CPU lento de 4 núcleos, un capítulo largo de 49 cajas
 pasó de 39 s a 85 s; la página corta de 5 cajas, de 25 s a 25–32 s. Con GPU
 (CUDA o DirectML) la red usa el mismo proveedor que LaMa.
 
-Pruebas: `tests/test_ai_text_mask.py` (31 casos sintéticos, sin modelo real).
-Suite completa: 665 aprobadas; 3 fallos de `test_ui_workflow.py` ya existían
+Pruebas: `tests/test_ai_text_mask.py` (41 casos sintéticos, sin modelo real).
+Suite completa: 675 aprobadas; 3 fallos de `test_ui_workflow.py` ya existían
 antes del cambio (credenciales y fuentes del sistema).
 
 ## Modelo y licencia

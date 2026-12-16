@@ -24,7 +24,8 @@ from core.glyph_completion import (
 )
 from core.bubble_mask import colour_connected_balloon_mask, protect_flat_balloon_border
 from core.ai_text_mask import (
-    SEGMENT_MARGIN, ComicTextSegmenter, build_ai_text_mask, guard_flat_balloon,
+    SEGMENT_MARGIN, ComicTextSegmenter, build_ai_text_mask, fit_balloon_gradient,
+    guard_flat_balloon, render_balloon_gradient,
 )
 from core.performance_manager import (
     adaptive_gpu_batch, cuda_memory_mb, normalize_device_mode,
@@ -38,6 +39,11 @@ def inpaint_model_name(model: str) -> str:
     """Settings label («MI-GAN · file», «Automático · según el fondo») to engine name."""
     name = str(model).lower().split(" · ", 1)[0].strip()
     return {"mi-gan": "migan", "automático": "auto", "automatico": "auto"}.get(name, name)
+
+def _real_model_file(path: Path) -> bool:
+    # An un-pulled Git LFS pointer is a ~130-byte text file.
+    return path.is_file() and path.stat().st_size > 1024
+
 
 class CleaningManager:
     """Detect text with ``ocr.onnx`` and reconstruct with MI-GAN or LaMa.
@@ -55,7 +61,7 @@ class CleaningManager:
     INPAINT_CONTEXT = 64
     LAMA_TILE_SIZE = 1024
     LAMA_TILE_CONTEXT = 64
-    MASK_PIPELINE_VERSION = 49
+    MASK_PIPELINE_VERSION = 50
 
     def __init__(self, models_root: Path) -> None:
         self.paths = ModelPaths(models_root)
@@ -68,6 +74,10 @@ class CleaningManager:
         # heuristic pipeline runs unchanged.
         self.ai_text_mask = True
         self.ai_text_mask_error = ""
+        # Set when the model fails to load or run. It survives the per-request
+        # settings, so a broken file is not reloaded for every page; a new
+        # cleaning process (app restart) tries again.
+        self._ai_text_mask_failed = False
         # Preserve the direct Python API; the application selects MI-GAN via
         # its persisted clean/model setting and the process proxy.
         self.inpaint_model = "lama"
@@ -139,9 +149,10 @@ class CleaningManager:
         self.ai_text_mask = bool(enabled)
 
     def ai_text_mask_active(self) -> bool:
-        path = self.paths.text_segmenter
-        # An un-pulled Git LFS pointer is a ~130-byte text file.
-        return bool(self.ai_text_mask) and path.is_file() and path.stat().st_size > 1024
+        return (
+            bool(self.ai_text_mask) and not self._ai_text_mask_failed
+            and _real_model_file(self.paths.text_segmenter)
+        )
 
     def set_aggressiveness(self, value: int) -> None:
         self.aggressiveness = max(1, min(100, int(value)))
@@ -315,12 +326,27 @@ class CleaningManager:
                     self._migan_session = self._create_session(self.paths.validate("migan"))
         return self._migan_session
 
+    def _gpu_inference_available(self) -> bool:
+        if self.device_mode == "cpu":
+            return False
+        available = ort.get_available_providers()
+        return "DmlExecutionProvider" in available or (
+            "CUDAExecutionProvider" in available and self._cuda_runtime_ready()
+        )
+
+    def _text_segmenter_path(self) -> Path:
+        """INT8 copy on CPU (several times faster); FP32 on GPU."""
+        int8 = self.paths.text_segmenter_int8
+        if _real_model_file(int8) and not self._gpu_inference_available():
+            return int8
+        return self.paths.validate("text_segmenter")
+
     def _get_text_segmenter(self) -> ComicTextSegmenter:
         if self._text_segmenter is None:
             with self._session_lock:
                 if self._text_segmenter is None:
                     self._text_segmenter = ComicTextSegmenter(
-                        self._create_session(self.paths.validate("text_segmenter"))
+                        self._create_session(self._text_segmenter_path())
                     )
         return self._text_segmenter
 
@@ -3160,7 +3186,7 @@ class CleaningManager:
             except Exception as error:  # noqa: BLE001 - any ORT load failure
                 # A missing LFS object, a corrupt file or a provider error
                 # must not block cleaning: use the heuristic masks.
-                self.ai_text_mask = False
+                self._ai_text_mask_failed = True
                 self.ai_text_mask_error = str(error)
         if segmenter is not None:
             # Overlapping context crops (lines of one balloon, neighbours)
@@ -3197,7 +3223,7 @@ class CleaningManager:
                 try:
                     shared = segmenter.probability(np.ascontiguousarray(page[gy1:gy2, gx1:gx2]))
                 except Exception as error:  # noqa: BLE001 - inference failure
-                    self.ai_text_mask = False
+                    self._ai_text_mask_failed = True
                     self.ai_text_mask_error = str(error)
                     ai_probabilities.clear()
                     break
@@ -3306,15 +3332,35 @@ class CleaningManager:
                         context_rgb, final_mask, ai_letters, selection, fill_color,
                         fallback=conservative,
                     )
+                    # The interior encloses hearts, stars or a thought crown
+                    # that the halo may have reached; never fill those.
+                    final_mask = spare_coloured_ornaments(context_rgb, final_mask, selection)
+                else:
+                    # Dark letters on a light panel that the network scored
+                    # below its threshold.
+                    dark_text = self._recover_dark_text_on_light_panel(context_rgb, selection)
+                    if np.any(dark_text):
+                        final_mask = cv2.bitwise_or(final_mask, dark_text)
                 if not np.any(final_mask):
                     return index, None
                 mx, my, width, height = cv2.boundingRect(final_mask)
+                gradient = None
+                if method == "lama":
+                    # Smooth gradient balloons: reproduce the gradient
+                    # instead of letting LaMa invent texture.
+                    gradient = fit_balloon_gradient(context_rgb, final_mask)
+                    if gradient is not None:
+                        method = "gradient_fill"
                 return index, {
                     "x": cx1 + mx, "y": cy1 + my,
                     "mask": np.ascontiguousarray(final_mask[my:my + height, mx:mx + width]),
                     "target": target,
                     "method": method,
                     "fill_color": list(fill_color) if fill_color is not None else None,
+                    # Page position of the fit's (0, 0); entries may be
+                    # re-cropped while the mask is edited.
+                    "gradient": gradient,
+                    "gradient_origin": [cx1, cy1],
                 }
             # Connected balloon masks already cover complete glyphs and enforce
             # a contour inset; generic boundary recovery must not expand it.
@@ -3350,6 +3396,7 @@ class CleaningManager:
                     # over its outline.
                     ai_mask, ai_letters = build_ai_text_mask(
                         context_rgb, ai_probabilities[index], selection, final_dilation=3,
+                        outlined_glyphs=False,
                     )
                     if np.any(ai_letters):
                         # Unrecognised balloon: add only the letters, never
@@ -3507,6 +3554,14 @@ class CleaningManager:
                 colour = np.asarray(fill_value[:3], dtype=np.uint8)
                 pixels[mask > 0] = colour
                 processed.append((x, y, pixels, mask))
+            elif method == "gradient_fill" and entry.get("gradient"):
+                pixels = np.ascontiguousarray(page[y:y2, x:x2].copy())
+                ox, oy = entry.get("gradient_origin", [x, y])
+                rendered = render_balloon_gradient(
+                    entry["gradient"], y2 - y, x2 - x, x - int(ox), y - int(oy),
+                )
+                pixels[mask > 0] = rendered[mask > 0]
+                processed.append((x, y, pixels, mask))
             else:
                 lama_entries.append(record)
                 inpaint_boxes.append((
@@ -3583,7 +3638,7 @@ class CleaningManager:
             if np.any(patch_mask):
                 residual_mask = (
                     np.zeros_like(patch_mask)
-                    if target_method == "solid_fill"
+                    if target_method in {"solid_fill", "gradient_fill"}
                     else self._residual_mask(
                         pixels, patch_mask, np.full(patch_mask.shape, 255, dtype=np.uint8),
                     )
@@ -3614,6 +3669,8 @@ class CleaningManager:
                     "target": dict(entry.get("target", {})),
                     "method": str(entry.get("method", "lama")),
                     "fill_color": entry.get("fill_color"),
+                    "gradient": entry.get("gradient"),
+                    "gradient_origin": entry.get("gradient_origin"),
                 }
                 for entry in plan.get("entries", [])
             ],

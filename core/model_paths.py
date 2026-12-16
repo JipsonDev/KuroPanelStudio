@@ -19,6 +19,8 @@ class ModelPaths:
     def migan(self) -> Path: return self.root / "migan_pipeline_v2.onnx"
     @property
     def text_segmenter(self) -> Path: return self.root / "comictextdetector_seg.onnx"
+    @property
+    def text_segmenter_int8(self) -> Path: return self.root / "comictextdetector_seg_int8.onnx"
 
     def validate(self, name: str) -> Path:
         path = getattr(self, name)

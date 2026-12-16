@@ -5,6 +5,10 @@
 - **Máscara de texto con IA.** La limpieza usa `comictextdetector_seg.onnx`, una red entrenada con manga y cómics que marca cada letra píxel a píxel, en lugar de partir del rectángulo de la línea. Añade el contorno blanco y el brillo de las letras, y rellena el hueco de las onomatopeyas con contorno.
 - **El borde del globo no se pinta.** En globos planos la máscara se recorta al interior del globo; si el globo no se reconoce, se usan las protecciones anteriores.
 - Interruptor «Máscara de texto con IA» en *Limpiar página*, activo por defecto. Sin el modelo, o si no carga, la limpieza sigue como antes.
+- **Más rápida en CPU.** Con la copia INT8 del modelo (`--calibration`), un capítulo largo de 49 cajas tarda 21 s, frente a 85 s con FP32 y 39 s antes de la IA. En GPU se usa FP32.
+- **Onomatopeyas con contorno blanco y centro negro** se borran enteras: se rellena lo que encierra el contorno.
+- **Globos con degradado** se rellenan con su degradado ajustado en lugar de pasar por LaMa.
+- `build_windows.ps1` genera el modelo si falta (`-TextMaskCalibration <carpeta>` para la copia INT8, `-SkipTextSegmenter` para no incluirlo) y el instalador lleva su licencia GPL-3.0.
 - Detalles y medidas en [docs/ai-text-mask.md](docs/ai-text-mask.md).
 
 ## 0.2.28 — revisión completa: no perder trabajo, gastar menos y menos clics

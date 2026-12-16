@@ -30,6 +30,8 @@ import cv2
 import numpy as np
 
 MODEL_FILENAME = "comictextdetector_seg.onnx"
+# Static INT8 copy for CPUs (scripts/export_text_segmenter.py --calibration).
+INT8_MODEL_FILENAME = "comictextdetector_seg_int8.onnx"
 # Source export (full model, fixed 1024x1024 input, GPL-3.0). The shipped
 # file is derived from it with ``scripts/export_text_segmenter.py``.
 SOURCE_MODEL_URL = (
@@ -231,11 +233,62 @@ def _grow_halo(rgb: np.ndarray, core: np.ndarray) -> np.ndarray:
     return grown
 
 
+def _complete_outlined_glyphs(rgb: np.ndarray, letters: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """Fill SFX drawn with a white contour whose inside the network missed.
+
+    Large black or gradient cores of outlined onomatopoeia are often only
+    partly segmented. The white contour that touches the letters encloses
+    the whole glyph: areas it encloses that contain letter pixels are added,
+    with the contour itself.
+    """
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    white = ((hsv[..., 2] >= 215) & (hsv[..., 1] <= 50)).astype(np.uint8)
+    near = cv2.dilate(mask.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+    _, labels = cv2.connectedComponents(white, connectivity=8)
+    touching = np.unique(labels[near & (white > 0)])
+    touching = touching[touching > 0]
+    if touching.size == 0:
+        return mask
+    outline = np.isin(labels, touching)
+    closed = cv2.morphologyEx(outline.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)) > 0
+    count, holes, stats, _ = cv2.connectedComponentsWithStats((~closed).astype(np.uint8), 4)
+    height, width = mask.shape
+    letter_pixels = np.bincount(holes[letters], minlength=count)
+    added = np.zeros_like(mask)
+    for label in range(1, count):
+        x, y, w, h, area = stats[label]
+        if x == 0 or y == 0 or x + w >= width or y + h >= height:
+            continue
+        if letter_pixels[label] < 0.02 * area:
+            continue
+        hole = holes == label
+        # A thin enclosed line that is mostly not letters is a drawn line,
+        # e.g. a balloon outline surrounded by white paper and white page:
+        # never add it. Glyph cores are thick.
+        if letter_pixels[label] < 0.5 * area:
+            sub = hole[y:y + h, x:x + w].astype(np.uint8)
+            thickness = cv2.distanceTransform(
+                cv2.copyMakeBorder(sub, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0), cv2.DIST_L2, 3,
+            ).max()
+            if thickness < 4:
+                continue
+        added |= hole
+    if not np.any(added):
+        return mask
+    # A contour that is not a glyph outline (paper, speed lines) would
+    # enclose far more than the letters: keep the mask as it was then.
+    if np.count_nonzero(added & ~mask) > 2 * np.count_nonzero(mask):
+        return mask
+    contour = outline & (cv2.dilate(added.astype(np.uint8), np.ones((15, 15), np.uint8)) > 0)
+    return mask | added | contour
+
+
 def build_ai_text_mask(
     rgb: np.ndarray,
     probability: np.ndarray,
     selection: np.ndarray,
     final_dilation: int = 5,
+    outlined_glyphs: bool = True,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return ``(mask, letters)`` as uint8 0/255 arrays.
 
@@ -248,6 +301,8 @@ def build_ai_text_mask(
         return empty, empty
     mask = _fill_small_holes(letters)
     mask = _grow_halo(rgb, mask)
+    if outlined_glyphs:
+        mask = _complete_outlined_glyphs(rgb, letters, mask)
     mask = mask.astype(np.uint8) * 255
     if final_dilation > 1:
         mask = cv2.dilate(
@@ -335,3 +390,62 @@ def guard_flat_balloon(
     if removed > before * max_removed_fraction:
         return fallback
     return guarded
+
+
+GRADIENT_RING = 6
+GRADIENT_MAX_ERROR = 5.0
+GRADIENT_MIN_RANGE = 12.0
+
+
+def _quadratic_terms(xs: np.ndarray, ys: np.ndarray, scale: float) -> np.ndarray:
+    u, v = xs / scale, ys / scale
+    return np.stack([np.ones_like(u), u, v, u * u, u * v, v * v], axis=1)
+
+
+def fit_balloon_gradient(rgb: np.ndarray, mask: np.ndarray) -> list[list[float]] | None:
+    """Fit a smooth colour surface around the mask, for gradient balloons.
+
+    The surface is fitted on a thin ring just outside the mask. When the
+    ring is explained by a quadratic per channel (a flat or gradient
+    balloon, not art or a translucent window), the coefficients are
+    returned; filling with them keeps the gradient exactly, where LaMa
+    would invent texture. Returns None otherwise.
+    """
+    inside = mask > 0
+    if np.count_nonzero(inside) < 20:
+        return None
+    grown = cv2.dilate(inside.astype(np.uint8), np.ones((2 * GRADIENT_RING + 1,) * 2, np.uint8)) > 0
+    ring = grown & ~inside
+    ys, xs = np.nonzero(ring)
+    if ys.size < 200:
+        return None
+    # The ring must surround the text: touching the crop edge means the
+    # surroundings are not fully seen.
+    height, width = mask.shape
+    if ys.min() == 0 or xs.min() == 0 or ys.max() == height - 1 or xs.max() == width - 1:
+        return None
+    scale = float(max(height, width))
+    terms = _quadratic_terms(xs.astype(np.float64), ys.astype(np.float64), scale)
+    values = rgb[ys, xs].astype(np.float64)
+    coefficients, *_ = np.linalg.lstsq(terms, values, rcond=None)
+    error = np.abs(terms @ coefficients - values).max(axis=1)
+    if np.percentile(error, 95) > GRADIENT_MAX_ERROR or np.mean(error) > GRADIENT_MAX_ERROR / 2:
+        return None
+    # The colour must actually vary across the ring (flat areas are already
+    # solid filled), and the mask must not be much larger than the ring that
+    # supports the fit, so the surface is not extrapolated far.
+    fitted = terms @ coefficients
+    if np.max(fitted.max(axis=0) - fitted.min(axis=0)) < GRADIENT_MIN_RANGE:
+        return None
+    if np.count_nonzero(inside) > 3 * ys.size:
+        return None
+    return [[float(value) for value in row] for row in coefficients.T] + [[scale]]
+
+
+def render_balloon_gradient(gradient, height: int, width: int, offset_x: int = 0, offset_y: int = 0) -> np.ndarray:
+    """RGB uint8 image of a fitted gradient; offsets are relative to the fit."""
+    *channels, (scale,) = gradient
+    ys, xs = np.mgrid[offset_y:offset_y + height, offset_x:offset_x + width]
+    terms = _quadratic_terms(xs.ravel().astype(np.float64), ys.ravel().astype(np.float64), scale)
+    rendered = terms @ np.asarray(channels, np.float64).T
+    return np.clip(np.rint(rendered), 0, 255).astype(np.uint8).reshape(height, width, 3)

@@ -13,6 +13,8 @@ from PIL import Image
 from core import ai_text_mask
 from core.ai_text_mask import (
     INPUT_SIZE,
+    fit_balloon_gradient,
+    render_balloon_gradient,
     SEGMENT_MARGIN,
     SELECTION_REACH,
     ComicTextSegmenter,
@@ -416,7 +418,7 @@ def gradient_page(tmp_path):
     return path, rgb, letters, glow, region
 
 
-def test_prepare_masks_textured_background_uses_ai_mask_for_lama(tmp_path, monkeypatch):
+def test_prepare_masks_gradient_background_uses_ai_mask_and_gradient_fill(tmp_path, monkeypatch):
     path, rgb, letters, glow, region = gradient_page(tmp_path)
     probability = np.where(letters > 0, 0.95, 0.0).astype(np.float32)
     origin = context_origin(region, rgb.shape)
@@ -426,7 +428,8 @@ def test_prepare_masks_textured_background_uses_ai_mask_for_lama(tmp_path, monke
     assert segmenter.calls == 1
     assert len(plan["entries"]) == 1
     entry = plan["entries"][0]
-    assert entry["method"] == "lama"
+    # A smooth ramp is reproduced exactly instead of being inpainted.
+    assert entry["method"] == "gradient_fill"
     mask = page_mask(plan, rgb.shape[:2])
     assert np.all(mask[letters > 0] == 255)
     assert np.all(mask[glow] == 255)
@@ -544,5 +547,137 @@ def test_segmenter_load_failure_falls_back_to_heuristic_masks(tmp_path, monkeypa
     monkeypatch.setattr(manager, "_get_text_segmenter", broken)
     plan = manager.prepare_masks(path, [region], lambda _: None, lambda: False)
     assert plan["entries"]
-    assert manager.ai_text_mask is False
+    assert manager.ai_text_mask_active() is False
     assert "ONNX load failed" in manager.ai_text_mask_error
+    # The worker re-applies the setting on every request; the failure stays.
+    manager.set_ai_text_mask(True)
+    assert manager.ai_text_mask_active() is False
+
+
+# --------------------------------------------------------------------------
+# Round 2: INT8 on CPU, outlined SFX cores, gradient balloons
+# --------------------------------------------------------------------------
+
+
+def test_int8_model_is_used_on_cpu_and_fp32_on_gpu(tmp_path, monkeypatch):
+    (tmp_path / "comictextdetector_seg.onnx").write_bytes(b"x" * 4096)
+    (tmp_path / "comictextdetector_seg_int8.onnx").write_bytes(b"x" * 4096)
+    manager = CleaningManager(tmp_path)
+    monkeypatch.setattr(manager, "_gpu_inference_available", lambda: False)
+    assert manager._text_segmenter_path().name == "comictextdetector_seg_int8.onnx"
+    monkeypatch.setattr(manager, "_gpu_inference_available", lambda: True)
+    assert manager._text_segmenter_path().name == "comictextdetector_seg.onnx"
+
+
+def test_fp32_model_is_used_when_no_int8_copy_exists(tmp_path, monkeypatch):
+    (tmp_path / "comictextdetector_seg.onnx").write_bytes(b"x" * 4096)
+    manager = CleaningManager(tmp_path)
+    monkeypatch.setattr(manager, "_gpu_inference_available", lambda: False)
+    assert manager._text_segmenter_path().name == "comictextdetector_seg.onnx"
+
+
+def test_outlined_sfx_core_missed_by_the_network_is_filled():
+    rgb = np.zeros((240, 240, 3), np.uint8)
+    rgb[...] = (90, 40, 150)                                  # purple art
+    cv2.rectangle(rgb, (60, 60), (180, 180), (255, 255, 255), -1)   # white contour
+    cv2.rectangle(rgb, (68, 68), (172, 172), (10, 10, 10), -1)      # black core
+    probability = np.zeros((240, 240), np.float32)
+    probability[68:90, 68:172] = 0.9                          # network sees only the top
+    selection = np.zeros((240, 240), np.uint8)
+    selection[55:185, 55:185] = 255
+    mask, _ = build_ai_text_mask(rgb, probability, selection, final_dilation=1)
+    assert np.all(mask[68:173, 68:173] == 255)
+    assert np.count_nonzero(mask[60:181, 60:181]) >= 0.98 * 121 * 121
+    assert not np.any(mask[:40]) and not np.any(mask[:, :40])
+
+
+def test_outlined_fill_is_skipped_when_disabled():
+    rgb = np.zeros((240, 240, 3), np.uint8)
+    rgb[...] = (90, 40, 150)
+    cv2.rectangle(rgb, (60, 60), (180, 180), (255, 255, 255), -1)
+    cv2.rectangle(rgb, (68, 68), (172, 172), (10, 10, 10), -1)
+    probability = np.zeros((240, 240), np.float32)
+    probability[68:90, 68:172] = 0.9
+    selection = np.zeros((240, 240), np.uint8)
+    selection[55:185, 55:185] = 255
+    mask, _ = build_ai_text_mask(rgb, probability, selection, final_dilation=1, outlined_glyphs=False)
+    assert not np.any(mask[140:170, 90:150])
+
+
+def test_gradient_is_fitted_and_reproduced():
+    height, width = 160, 260
+    ys, xs = np.mgrid[0:height, 0:width]
+    rgb = np.stack([60 + xs * 0.6, 200 - ys * 0.5, 120 + 0.002 * (xs - 130) ** 2], -1)
+    rgb = np.clip(rgb, 0, 255).astype(np.uint8)
+    original = rgb.copy()
+    mask = np.zeros((height, width), np.uint8)
+    cv2.putText(mask, "WAVE", (40, 100), cv2.FONT_HERSHEY_SIMPLEX, 1.5, 255, 5)
+    rgb[mask > 0] = 0
+    gradient = fit_balloon_gradient(rgb, mask)
+    assert gradient is not None
+    rendered = render_balloon_gradient(gradient, height, width)
+    error = np.abs(rendered.astype(int) - original.astype(int))[mask > 0]
+    assert error.max() <= 3
+
+
+def test_gradient_is_rejected_on_art():
+    rng = np.random.default_rng(3)
+    rgb = rng.integers(0, 256, (160, 260, 3), dtype=np.uint8)
+    rgb = cv2.GaussianBlur(rgb, (5, 5), 0)
+    mask = np.zeros((160, 260), np.uint8)
+    cv2.putText(mask, "WAVE", (40, 100), cv2.FONT_HERSHEY_SIMPLEX, 1.5, 255, 5)
+    assert fit_balloon_gradient(rgb, mask) is None
+
+
+def test_gradient_is_rejected_when_text_touches_the_crop_edge():
+    rgb = np.full((100, 100, 3), 128, np.uint8)
+    mask = np.zeros((100, 100), np.uint8)
+    mask[0:30, 20:80] = 255
+    assert fit_balloon_gradient(rgb, mask) is None
+
+
+def test_clean_prepared_paints_the_fitted_gradient(tmp_path, monkeypatch):
+    path, rgb, letters, glow, region = gradient_page(tmp_path)
+    probability = np.where(letters > 0, 0.95, 0.0).astype(np.float32)
+    segmenter = FakeSegmenter(probability, context_origin(region, rgb.shape))
+    manager = make_manager(tmp_path, monkeypatch, segmenter)
+    plan = manager.prepare_masks(path, [region], lambda _: None, lambda: False)
+    result = manager.clean_prepared(path, plan, lambda _: None, lambda: False)
+    patch = result["patches"][0]
+    x, y = patch["x"], patch["y"]
+    h, w = patch["mask"].shape
+    cleaned = rgb.copy()
+    area = cleaned[y:y + h, x:x + w]
+    area[patch["mask"] > 0] = patch["pixels"][patch["mask"] > 0]
+    # Inside the former glow the ramp continues: red follows the column ramp.
+    columns = np.nonzero(glow.any(axis=0))[0]
+    expected_red = np.linspace(30, 220, rgb.shape[1])[columns]
+    row = int(np.nonzero(glow.any(axis=1))[0].mean())
+    got = cleaned[row, columns, 0].astype(float)
+    assert np.abs(got - expected_red).max() <= 8
+    assert patch["residual_pixels"] == 0
+
+
+def test_white_balloon_paper_is_not_taken_for_a_glyph_contour():
+    # White page, white balloon, letters touching the outline from inside.
+    rgb = np.full((240, 300, 3), 255, np.uint8)
+    cv2.ellipse(rgb, (150, 120), (120, 90), 0, 0, 360, (0, 0, 0), 3)    # outline
+    letters = np.zeros((240, 300), np.uint8)
+    cv2.putText(letters, "HEY", (95, 135), cv2.FONT_HERSHEY_SIMPLEX, 1.3, 255, 4)
+    cv2.rectangle(letters, (28, 110), (60, 130), 255, -1)    # glyph touching the outline
+    rgb[letters > 0] = 0
+    probability = np.where(letters > 0, 0.9, 0.0).astype(np.float32)
+    selection = np.zeros((240, 300), np.uint8)
+    selection[90:150, 25:215] = 255
+    mask, _ = build_ai_text_mask(rgb, probability, selection, final_dilation=1)
+    outline = np.zeros((240, 300), np.uint8)
+    cv2.ellipse(outline, (150, 120), (120, 90), 0, 0, 360, 255, 3)
+    far_from_letters = cv2.dilate(letters, np.ones((31, 31), np.uint8)) == 0
+    assert not np.any(mask[(outline > 0) & far_from_letters])
+
+
+def test_flat_colour_is_not_a_gradient():
+    rgb = np.full((160, 260, 3), 200, np.uint8)
+    mask = np.zeros((160, 260), np.uint8)
+    cv2.putText(mask, "FLAT", (40, 100), cv2.FONT_HERSHEY_SIMPLEX, 1.5, 255, 5)
+    assert fit_balloon_gradient(rgb, mask) is None
