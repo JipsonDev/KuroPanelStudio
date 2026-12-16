@@ -158,6 +158,15 @@ def _tile_starts(length: int, step: int) -> list[int]:
     return starts
 
 
+def _stroke_width(labels: np.ndarray, label: int, stat) -> float:
+    """Typical stroke width of one component: twice its median inner distance."""
+    x, y, w, h = (int(value) for value in stat[:4])
+    piece = (labels[y:y + h, x:x + w] == label).astype(np.uint8)
+    distance = cv2.distanceTransform(np.pad(piece, 1), cv2.DIST_L2, 3)[1:-1, 1:-1]
+    ridge = distance[(piece > 0) & (distance >= cv2.dilate(distance, np.ones((3, 3), np.uint8)))]
+    return float(2.0 * np.median(ridge)) if ridge.size else 0.0
+
+
 def _with_line_neighbour(dense: np.ndarray, stats: np.ndarray, glyph_size: float) -> np.ndarray:
     """Keep the dense glyphs that sit next to another one on the same row.
 
@@ -201,6 +210,11 @@ def _drop_drawn_lines(core: np.ndarray) -> np.ndarray:
     extent = np.maximum(heights, widths)
     fill = areas / np.maximum(1, heights * widths)
     drawn = (extent > LINE_LENGTH_FACTOR * glyph_size) & (fill < LINE_MAX_FILL)
+    # Giant brush lettering is long and sparse too, but its strokes are thick.
+    thick = np.zeros_like(drawn)
+    for index in np.flatnonzero((extent > LINE_LENGTH_FACTOR * glyph_size) & (fill < OFF_LINE_MAX_FILL)):
+        thick[index] = _stroke_width(labels, index + 1, stats[index + 1]) > max(8.0, 0.35 * glyph_size)
+    drawn &= ~thick
     # Sparse pieces outside every text line (outline spikes, tips of rays)
     # are not lettering either. Text lines are the rows of the dense glyphs.
     # Lines are defined by full-size glyphs; outline fragments are smaller.
@@ -220,7 +234,7 @@ def _drop_drawn_lines(core: np.ndarray) -> np.ndarray:
         line_rows = np.concatenate([[0], np.cumsum(in_line)])
         covered = line_rows[tops + heights] - line_rows[tops]
         # Round dots (an ellipsis on its own line) are kept.
-        drawn |= ~dense & (fill < OFF_LINE_MAX_FILL) & (covered < 0.5 * heights)
+        drawn |= ~dense & ~thick & (fill < OFF_LINE_MAX_FILL) & (covered < 0.5 * heights)
     if not np.any(drawn):
         return core
     keep = np.concatenate([[False], ~drawn])

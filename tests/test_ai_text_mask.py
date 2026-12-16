@@ -789,3 +789,12 @@ def test_ellipsis_dots_do_not_make_a_glyph_look_like_an_outline_stroke():
     mask[36:84, 296:344] = 255
     kept = ai_text_mask.protect_drawn_lines(rgb, mask, letters, (255, 255, 255))
     assert np.count_nonzero(kept) == np.count_nonzero(mask)
+
+
+def test_giant_brush_glyph_is_not_dropped_as_a_drawn_line():
+    core = _text_lines_core(width=900, height=700)
+    # A sound-effect glyph many lines tall, sparse but with thick strokes.
+    cv2.line(core, (600, 50), (640, 650), 1, 30)
+    cv2.line(core, (520, 300), (800, 320), 1, 30)
+    kept = ai_text_mask._drop_drawn_lines(core)
+    assert kept[600, 636] and kept[310, 700]
