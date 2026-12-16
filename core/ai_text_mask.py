@@ -68,6 +68,10 @@ MAX_FILLED_HOLE = 15000
 SEGMENT_MARGIN = SELECTION_REACH + HALO_REACH + 8
 
 
+# (scale, minimum short side of the box in page pixels)
+COARSE_SCALES = ((0.25, 300), (0.125, 600))
+
+
 class ComicTextSegmenter:
     """Thin, thread-safe wrapper around an ONNX Runtime session.
 
@@ -97,18 +101,19 @@ class ComicTextSegmenter:
             outputs = self._session.run(None, {self._input_name: tensor})
         return np.asarray(outputs[self._seg_index], dtype=np.float32)[0, 0]
 
-    def probability(self, rgb: np.ndarray) -> np.ndarray:
+    def probability(self, rgb: np.ndarray, scale: float | None = None) -> np.ndarray:
         """Return a float32 HxW text probability for an RGB uint8 crop.
 
-        The crop is resized by ``scale`` (see SEGMENT_SCALE), padded to a
+        The crop is resized by ``scale`` (default SEGMENT_SCALE), padded to a
         multiple of 64, tiled with overlap when larger than 1024 px, and the
         probability is resized back to the crop.
         """
+        scale = self._scale if scale is None else float(scale)
         height, width = rgb.shape[:2]
-        if self._scale != 1.0 and min(height, width) * self._scale >= 16:
+        if scale != 1.0 and min(height, width) * scale >= 16:
             small = cv2.resize(
                 rgb,
-                (max(1, round(width * self._scale)), max(1, round(height * self._scale))),
+                (max(1, round(width * scale)), max(1, round(height * scale))),
                 interpolation=cv2.INTER_AREA,
             )
             return cv2.resize(
@@ -133,6 +138,16 @@ class ComicTextSegmenter:
                 seg = self._run(canvas)[:th, :tw]
                 np.maximum(result[y:y + th, x:x + tw], seg, out=result[y:y + th, x:x + tw])
         return result
+
+
+def coarse_scales(width: int, height: int) -> tuple[float, ...]:
+    """Extra, smaller scales for a box big enough to hold giant lettering.
+
+    The network was trained on ordinary text sizes. A sound effect a few
+    hundred pixels tall is only recognised once it is shrunk to that size.
+    """
+    side = min(width, height)
+    return tuple(scale for scale, minimum in COARSE_SCALES if side >= minimum)
 
 
 def _tile_starts(length: int, step: int) -> list[int]:
@@ -181,7 +196,8 @@ def _drop_drawn_lines(core: np.ndarray) -> np.ndarray:
     glyphs = (areas >= 20) & (heights >= 6)
     if np.count_nonzero(glyphs) < 3:
         return core
-    glyph_size = float(np.median(np.minimum(heights[glyphs], widths[glyphs] * 2)))
+    # Upper quartile: the dots of an ellipsis must not shrink the glyph size.
+    glyph_size = float(np.percentile(np.minimum(heights[glyphs], widths[glyphs] * 2), 75))
     extent = np.maximum(heights, widths)
     fill = areas / np.maximum(1, heights * widths)
     drawn = (extent > LINE_LENGTH_FACTOR * glyph_size) & (fill < LINE_MAX_FILL)
@@ -571,8 +587,9 @@ def protect_drawn_lines(
     if count <= 1:
         return mask
     sizes = np.minimum(stats[1:, cv2.CC_STAT_HEIGHT], stats[1:, cv2.CC_STAT_WIDTH] * 2)
-    glyph_size = float(np.median(sizes[stats[1:, cv2.CC_STAT_AREA] >= 20])) if np.any(
-        stats[1:, cv2.CC_STAT_AREA] >= 20) else float(np.median(sizes))
+    # Upper quartile: the dots of an ellipsis must not shrink the glyph size.
+    glyph_size = float(np.percentile(sizes[stats[1:, cv2.CC_STAT_AREA] >= 20], 75)) if np.any(
+        stats[1:, cv2.CC_STAT_AREA] >= 20) else float(np.percentile(sizes, 75))
     # Ink outside the letters only: a letter touching the outline must not
     # join it into one long component.
     near_letters = cv2.dilate(lettering, np.ones((3, 3), np.uint8)) > 0
@@ -590,3 +607,91 @@ def protect_drawn_lines(
     lines = cv2.dilate(drawn[labels].astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
     lines &= ~near_letters
     return np.where(lines, 0, mask).astype(mask.dtype)
+
+
+def paper_around_letters(rgb, letters, fill_color, inner=14, outer=26, tolerance=30.0):
+    """Share of the ring around the letters that has the balloon colour.
+
+    Letters in a balloon sit on paper: a band a little way out from them is
+    mostly fill colour. Outlined sound effects drawn over art have only their
+    thin outline in that colour; the band beyond it is artwork.
+    """
+    letters = np.asarray(letters) > 0
+    if not np.any(letters) or fill_color is None:
+        return None
+    mask = letters.astype(np.uint8)
+    near = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * inner + 1,) * 2)) > 0
+    far = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * outer + 1,) * 2)) > 0
+    ring = far & ~near
+    ring[[0, -1], :] = False
+    ring[:, [0, -1]] = False
+    if np.count_nonzero(ring) < 64:
+        return None
+    distance = np.linalg.norm(
+        rgb[ring].astype(np.float32) - np.asarray(fill_color, np.float32)[None, :], axis=1,
+    )
+    return float(np.mean(distance <= tolerance))
+
+
+def complete_dashes(rgb, mask, letters, fill_color, selection, contrast=60.0):
+    """Add the dashes («——», a long vertical stroke) that end a line.
+
+    The network marks only the start of a long dash, or none of it. A dash
+    is a straight, thin ink stroke on the balloon paper that starts next to
+    the letters; a balloon outline is curved or runs off the crop.
+    """
+    letters = np.asarray(letters) > 0
+    if fill_color is None or not np.any(letters):
+        return mask
+    count, _, stats, _ = cv2.connectedComponentsWithStats(letters.astype(np.uint8), 8)
+    big = stats[1:, cv2.CC_STAT_AREA] >= 20
+    if not np.any(big):
+        return mask
+    sizes = np.minimum(stats[1:, cv2.CC_STAT_HEIGHT], stats[1:, cv2.CC_STAT_WIDTH] * 2)[big]
+    glyph_size = float(np.percentile(sizes, 75))
+    colour = np.asarray(fill_color, np.float32).reshape(1, 1, 3)
+    ink = (np.linalg.norm(rgb.astype(np.float32) - colour, axis=2) > contrast).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(ink, 8)
+    if count <= 1:
+        return mask
+    near = cv2.dilate(
+        letters.astype(np.uint8),
+        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(0.6 * glyph_size) + 1,) * 2),
+    ) > 0
+    near_ids = np.unique(labels[near & (ink > 0)])
+    reach = cv2.dilate((selection > 0).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+    height, width = ink.shape
+    result = mask.copy()
+    added = np.zeros(ink.shape, bool)
+    for label in near_ids:
+        if label == 0:
+            continue
+        x, y, w, h, area = stats[label]
+        on_edge = x == 0 or y == 0 or x + w >= width or y + h >= height
+        # A long stroke running off the crop is more likely a frame line.
+        if on_edge and max(w, h) > 4 * glyph_size:
+            continue
+        component = labels == label
+        if not np.any(component & reach):
+            continue
+        points = np.column_stack(np.nonzero(component))[:, ::-1].astype(np.float32)
+        (_, _), (side_a, side_b), _ = cv2.minAreaRect(points)
+        length, thickness = max(side_a, side_b), max(1.0, min(side_a, side_b))
+        # Dashes follow the writing: horizontal or vertical. The straight
+        # pieces of a zigzag outline run diagonally.
+        vx, vy = cv2.fitLine(points, cv2.DIST_L2, 0, 0.01, 0.01)[:2, 0]
+        angle = float(np.degrees(np.arctan2(abs(vy), abs(vx))))
+        if 20.0 < angle < 70.0:
+            continue
+        if length < 1.2 * glyph_size or length > 8 * glyph_size:
+            continue
+        if thickness > max(6.0, 0.3 * glyph_size) or area < 0.6 * length * thickness:
+            continue
+        # Most of a dash lies outside the letters the network found.
+        if np.count_nonzero(component & letters) > 0.5 * area:
+            continue
+        added |= component
+    if np.any(added):
+        grown = cv2.dilate(added.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+        result = np.where(grown, 255, result).astype(mask.dtype)
+    return result

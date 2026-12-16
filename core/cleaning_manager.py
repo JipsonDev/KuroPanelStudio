@@ -24,9 +24,14 @@ from core.glyph_completion import (
 )
 from core.bubble_mask import colour_connected_balloon_mask, protect_flat_balloon_border
 from core.ai_text_mask import (
-    SEGMENT_MARGIN, ComicTextSegmenter, build_ai_text_mask, fit_balloon_gradient,
-    guard_flat_balloon, keep_components_near, protect_drawn_lines, render_balloon_gradient,
+    SEGMENT_MARGIN, ComicTextSegmenter, build_ai_text_mask, coarse_scales, complete_dashes, fit_balloon_gradient,
+    guard_flat_balloon, keep_components_near, paper_around_letters, protect_drawn_lines,
+    render_balloon_gradient,
 )
+
+# Below this share of fill colour around the letters, a "flat balloon" is an
+# outlined sound effect over artwork (only its outline is the fill colour).
+MIN_PAPER_AROUND_LETTERS = 0.75
 from core.performance_manager import (
     adaptive_gpu_batch, cuda_memory_mb, normalize_device_mode,
     preload_onnx_cuda, register_cuda_dll_directories,
@@ -61,7 +66,7 @@ class CleaningManager:
     INPAINT_CONTEXT = 64
     LAMA_TILE_SIZE = 1024
     LAMA_TILE_CONTEXT = 64
-    MASK_PIPELINE_VERSION = 51
+    MASK_PIPELINE_VERSION = 54
 
     def __init__(self, models_root: Path) -> None:
         self.paths = ModelPaths(models_root)
@@ -3179,6 +3184,7 @@ class CleaningManager:
         # Pixel-level text segmentation. It replaces the heuristic letter
         # recovery on the generative path and completes/guards flat balloons.
         ai_probabilities: dict[int, np.ndarray] = {}
+        ai_coarse_probabilities: dict[int, np.ndarray] = {}
         segmenter = None
         if fresh_indices and self.ai_text_mask_active():
             try:
@@ -3227,15 +3233,35 @@ class CleaningManager:
                     self._ai_text_mask_failed = True
                     self.ai_text_mask_error = str(error)
                     ai_probabilities.clear()
+                    ai_coarse_probabilities.clear()
                     break
+                coarse: dict[float, np.ndarray] = {}
                 for index in members:
                     cx1, cy1, cx2, cy2 = context_boxes[index]
                     sx1, sy1, sx2, sy2 = ai_boxes[index]
+                    region = shared[sy1 - gy1:sy2 - gy1, sx1 - gx1:sx2 - gx1]
+                    fine = region
+                    x1, y1, x2, y2 = target_boxes[index]
+                    # Giant sound effects: also look at a shrunken copy. Used
+                    # only off flat balloons, where it would take outlines.
+                    for scale in coarse_scales(x2 - x1, y2 - y1):
+                        try:
+                            if scale not in coarse:
+                                coarse[scale] = segmenter.probability(
+                                    np.ascontiguousarray(page[gy1:gy2, gx1:gx2]), scale=scale,
+                                )
+                        except Exception:  # noqa: BLE001 - keep the main scale
+                            break
+                        region = np.maximum(
+                            region, coarse[scale][sy1 - gy1:sy2 - gy1, sx1 - gx1:sx2 - gx1],
+                        )
                     probability = np.zeros((cy2 - cy1, cx2 - cx1), np.float32)
-                    probability[sy1 - cy1:sy2 - cy1, sx1 - cx1:sx2 - cx1] = (
-                        shared[sy1 - gy1:sy2 - gy1, sx1 - gx1:sx2 - gx1]
-                    )
+                    probability[sy1 - cy1:sy2 - cy1, sx1 - cx1:sx2 - cx1] = fine
                     ai_probabilities[index] = probability
+                    if region is not fine:
+                        combined = np.zeros_like(probability)
+                        combined[sy1 - cy1:sy2 - cy1, sx1 - cx1:sx2 - cx1] = region
+                        ai_coarse_probabilities[index] = combined
 
         def build_fresh_entry(index: int) -> tuple[int, dict | None]:
             x1, y1, x2, y2 = target_boxes[index]
@@ -3250,6 +3276,19 @@ class CleaningManager:
             selection[y1 - cy1:y2 - cy1, x1 - cx1:x2 - cx1] = 255
             solid = solid_masks[index]
             ai_owned = False
+            if solid is not None and index in ai_probabilities and not connected_masks[index]:
+                # An outlined sound effect over artwork has a white outline
+                # that passes for a white balloon. Real balloon letters sit
+                # on paper; there, the band around the letters is fill colour.
+                context_rgb = page[cy1:cy1 + selection.shape[0], cx1:cx1 + selection.shape[1]]
+                _, probe_letters = build_ai_text_mask(
+                    context_rgb, ai_probabilities[index], selection, outlined_glyphs=False,
+                )
+                paper = paper_around_letters(context_rgb, probe_letters, solid[1])
+                if paper is not None and paper < MIN_PAPER_AROUND_LETTERS:
+                    solid = None
+                    if detected_masks[index] is None:
+                        detected_masks[index] = selection.copy()
             if solid is not None:
                 fallback_mask, fill_color = solid
                 # _solid_balloon_text_mask validates the actual light
@@ -3290,7 +3329,11 @@ class CleaningManager:
                 ai_mask = None
                 if index in ai_probabilities:
                     ai_mask, ai_letters = build_ai_text_mask(
-                        context_rgb, ai_probabilities[index], selection,
+                        context_rgb,
+                        # Shrunken-copy probabilities find giant sound
+                        # effects; flat balloons never use them.
+                        ai_coarse_probabilities.get(index, ai_probabilities[index]),
+                        selection,
                     )
                     if not np.any(ai_mask):
                         ai_mask = None
@@ -3337,6 +3380,9 @@ class CleaningManager:
                     # that the halo may have reached; never fill those.
                     final_mask = spare_coloured_ornaments(context_rgb, final_mask, selection)
                     final_mask = protect_drawn_lines(context_rgb, final_mask, ai_letters, fill_color)
+                    final_mask = complete_dashes(
+                        context_rgb, final_mask, ai_letters, fill_color, selection,
+                    )
                 else:
                     # Dark letters on a light panel that the network scored
                     # below its threshold.
@@ -3415,6 +3461,9 @@ class CleaningManager:
                             ),
                         )
                         final_mask = protect_drawn_lines(context_rgb, final_mask, ai_letters, fill_color)
+                        final_mask = complete_dashes(
+                            context_rgb, final_mask, ai_letters, fill_color, selection,
+                        )
             if not np.any(final_mask):
                 return index, None
             mx, my, width, height = cv2.boundingRect(final_mask)

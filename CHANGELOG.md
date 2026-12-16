@@ -10,6 +10,9 @@
 - **Globos con degradado** se rellenan con su degradado ajustado en lugar de pasar por LaMa.
 - `build_windows.ps1` genera el modelo si falta (`-TextMaskCalibration <carpeta>` para la copia INT8, `-SkipTextSegmenter` para no incluirlo) y el instalador lleva su licencia GPL-3.0.
 - **Globos de pensamiento puntiagudos o con huecos.** La red confundía el borde en zigzag con letras. Ahora se descartan los trazos largos y poco densos fuera de las líneas de texto, y los trazos de tinta del borde no entran en la máscara. Con la caja ajustada al texto ya no queda texto sin borrar (antes quedaba una palabra entera en estos globos).
+- **Onomatopeyas con contorno blanco sobre dibujo** ya no se tapan con una mancha blanca: si alrededor de las letras no hay papel del globo, se reconstruye el fondo.
+- **Onomatopeyas gigantes**: en cajas grandes la IA también mira una copia reducida, donde reconoce letras de cientos de píxeles.
+- **Rayas «——» y trazos largos al final de una frase** se borran enteros, y un carácter suelto junto a puntos suspensivos («金丹二重……») ya no se queda sin borrar.
 - Detalles y medidas en [docs/ai-text-mask.md](docs/ai-text-mask.md).
 
 ## 0.2.28 — revisión completa: no perder trabajo, gastar menos y menos clics

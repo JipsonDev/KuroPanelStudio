@@ -728,3 +728,64 @@ def test_short_text_line_of_two_glyphs_is_kept():
     core[240:264, 206:222] = 1
     kept = ai_text_mask._drop_drawn_lines(core)
     assert np.count_nonzero(kept[240:264]) == np.count_nonzero(core[240:264])
+
+
+# --------------------------------------------------------------------------
+# Outlined sound effects, giant lettering and dashes
+# --------------------------------------------------------------------------
+def test_letters_on_paper_are_recognised_and_outlined_sfx_on_art_is_not():
+    letters = np.zeros((200, 300), np.uint8)
+    letters[80:120, 100:200] = 255
+    balloon = np.full((200, 300, 3), 255, np.uint8)
+    assert ai_text_mask.paper_around_letters(balloon, letters, (255, 255, 255)) > 0.95
+    sfx = np.zeros((200, 300, 3), np.uint8)
+    sfx[:, :, 2] = 160  # artwork
+    cv2.rectangle(sfx, (92, 72), (208, 128), (255, 255, 255), -1)  # white outline
+    assert ai_text_mask.paper_around_letters(sfx, letters, (255, 255, 255)) < 0.2
+
+
+def test_coarse_scales_only_for_big_boxes():
+    assert ai_text_mask.coarse_scales(200, 120) == ()
+    assert ai_text_mask.coarse_scales(400, 350) == (0.25,)
+    assert ai_text_mask.coarse_scales(700, 1500) == (0.25, 0.125)
+
+
+def _dash_case(points):
+    rgb = np.full((160, 400, 3), 255, np.uint8)
+    letters = np.zeros((160, 400), np.uint8)
+    for col in range(4):
+        x = 40 + col * 40
+        rgb[60:90, x:x + 30] = 0
+        letters[60:90, x:x + 30] = 255
+    cv2.polylines(rgb, [np.array(points, np.int32)], False, (0, 0, 0), 3)
+    selection = np.zeros((160, 400), np.uint8)
+    selection[50:100, 30:200] = 255
+    return rgb, letters, selection
+
+
+def test_trailing_dash_is_added_to_the_mask():
+    rgb, letters, selection = _dash_case([(205, 75), (300, 75)])
+    mask = ai_text_mask.complete_dashes(rgb, letters.copy(), letters, (255, 255, 255), selection)
+    assert mask[75, 290] == 255
+
+
+def test_diagonal_outline_stroke_is_not_taken_for_a_dash():
+    rgb, letters, selection = _dash_case([(205, 75), (260, 130)])
+    mask = ai_text_mask.complete_dashes(rgb, letters.copy(), letters, (255, 255, 255), selection)
+    assert mask[120, 250] == 0
+
+
+def test_ellipsis_dots_do_not_make_a_glyph_look_like_an_outline_stroke():
+    rgb = np.full((120, 400, 3), 255, np.uint8)
+    mask = np.zeros((120, 400), np.uint8)
+    letters = np.zeros((120, 400), np.uint8)
+    for col in range(3):
+        letters[40:80, 20 + col * 50:60 + col * 50] = 255
+    for dot in range(6):
+        letters[70:76, 200 + dot * 12:206 + dot * 12] = 255
+    # A sparse glyph the network missed, about one glyph in size.
+    cv2.rectangle(rgb, (300, 40), (340, 80), (0, 0, 0), 3)
+    cv2.line(rgb, (300, 60), (340, 60), (0, 0, 0), 3)
+    mask[36:84, 296:344] = 255
+    kept = ai_text_mask.protect_drawn_lines(rgb, mask, letters, (255, 255, 255))
+    assert np.count_nonzero(kept) == np.count_nonzero(mask)
