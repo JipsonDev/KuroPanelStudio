@@ -57,6 +57,18 @@ antes del cambio (credenciales y fuentes del sistema).
 
 ## Modelo y licencia
 
+El modelo no se guarda en Git. Para generarlo (unos 65 MB):
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install onnx
+.\.venv\Scripts\python.exe -m scripts.export_text_segmenter
+```
+
+Sin él la app funciona como antes y el interruptor no tiene efecto. Los
+archivos `.spec` lo incluyen en el instalador, así que hay que generarlo
+antes de compilar.
+
+
 `scripts/export_text_segmenter.py` descarga la exportación ONNX publicada por
 manga-image-translator, comprueba su SHA-256, extrae la salida `seg` y la deja
 con entrada dinámica. La salida es idéntica bit a bit a la del modelo completo.
