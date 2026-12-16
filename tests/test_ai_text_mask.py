@@ -823,3 +823,19 @@ def test_giant_brush_glyph_is_not_dropped_as_a_drawn_line():
     cv2.line(core, (520, 300), (800, 320), 1, 30)
     kept = ai_text_mask._drop_drawn_lines(core)
     assert kept[600, 636] and kept[310, 700]
+
+
+def test_large_title_glyphs_beside_small_caption_are_kept():
+    # Real chapter title: two lines of ~100 px glyphs over a caption of many
+    # small letters. The caption must not set the glyph size, or the open
+    # glyphs (fill ~0.5, like å·¥) were dropped as off-line strokes.
+    core = np.zeros((420, 760), np.uint8)
+    for row in (40, 180):
+        for x in (40, 180, 320, 460):
+            core[row:row + 14, x:x + 100] = 1            # top bar
+            core[row + 86:row + 100, x:x + 100] = 1      # bottom bar
+            core[row + 14:row + 86, x + 43:x + 57] = 1  # stem
+    for x in range(40, 700, 22):
+        core[330:344, x:x + 12] = 1
+    kept = ai_text_mask._drop_drawn_lines(core)
+    np.testing.assert_array_equal(kept[:300] > 0, core[:300] > 0)
