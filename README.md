@@ -96,9 +96,13 @@ con un límite espacial por inferencia. [Detalles y verificación](docs/cleaning
 
 ### Tira continua
 
-**Tira continua** permite recorrer el capítulo y mover sus marcas de agua sin
-unir las imágenes en memoria. Doble clic abre una página para editarla.
-La vista adapta el detalle al zoom y a la densidad de pantalla.
+**Tira continua** muestra el capítulo como una sola tira y permite editarlo
+ahí mismo. La página que ocupa el centro de la vista es el lienzo normal: OCR,
+cajas, texto, limpieza, pinceles y marcas de agua funcionan igual que en una
+página suelta. Las páginas de arriba y abajo se ven con sus textos y
+limpieza; al desplazarte hasta una, o al hacer clic en ella, pasa a ser la
+página editable sin perder tu sitio. Las páginas siguen siendo archivos
+separados en el proyecto.
 **Exportar → Tira continua en PNG…** guarda todo a resolución original,
 página a página, incluyendo textos, retoques y marcas de agua.
 [Uso, límites y pruebas de rendimiento](docs/continuous-strip.md).
@@ -133,7 +137,7 @@ páginas en publicaciones públicas, confirma que tienes los derechos necesarios
 - Orden de lectura occidental o manga de derecha a izquierda.
 - Importación de PNG, JPEG, WebP, PSD y PSB.
 - Proyectos persistentes `.mseproj`, autoguardado y copias incrementales.
-- Vista de tira continua con carga de teselas y caché limitada.
+- Tira continua editable: OCR, cajas, texto y limpieza sin salir de la tira.
 - Marcas de agua movibles y reparto continuo con límite por capítulo.
 - Exportación por página, capítulo o tira única en PNG a resolución original.
 - Comparación antes/después con divisor arrastrable.

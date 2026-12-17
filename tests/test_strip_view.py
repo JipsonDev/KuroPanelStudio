@@ -1,17 +1,13 @@
-"""Continuous viewport requests only nearby pixels and rejects stale workers."""
+"""Editable continuous strip: one live page, neighbours as previews."""
 import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import time
-import numpy as np
-import pytest
 
-from PIL import Image
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QApplication
-from PySide6.QtCore import QPointF, QRectF
 
-from core.chapter_strip import ChapterStrip
-from core.project_manager import Page
-from ui.strip_view import StripView
+from ui.canvas_view import CanvasView
 
 
 def app_wait(app, predicate, timeout=8):
@@ -22,151 +18,98 @@ def app_wait(app, predicate, timeout=8):
     assert predicate()
 
 
-def test_strip_view_keeps_scene_height_but_only_decodes_nearby_pages(tmp_path):
+PAGES = [("a", 800, 1000), ("b", 600, 1200), ("c", 800, 900), ("d", 800, 1000)]
+
+
+def _image(width, height, color="white"):
+    image = QImage(width, height, QImage.Format_RGB32)
+    image.fill(QColor(color))
+    return image
+
+
+def _strip_canvas(active=1):
     app = QApplication.instance() or QApplication([])
-    pages = []
-    for i in range(24):
-        path = tmp_path / f"{i}.png"
-        Image.new("RGB", (320, 2400), (i, 100, 200)).save(path)
-        pages.append(Page(path.name, path, 320, 2400))
-    source = ChapterStrip(pages)
-    view = StripView()
-    view.resize(500, 600)
+    view = CanvasView()
+    view.resize(700, 600)
     view.show()
-    view.set_source(source)
-    view.set_zoom(100)
-    view.centerOn(160, 300)
-    app_wait(app, lambda: bool(view._tiles))
-    assert view.sceneRect().height() == 57600
-    assert source.cache_stats()["items"] <= 3
-    assert view.cache_bytes() <= view.pixel_budget
-    view.jump_to_page(23)
-    app_wait(app, lambda: view.visible_page() == 23 and any(key[1] > 54000 for key in view._tiles))
-    assert source.cache_stats()["items"] < 24
-    assert view.cache_bytes() <= view.pixel_budget
-    view.dispose()
-    assert not view._tiles
-    view.close()
-
-
-def test_strip_watermark_moves_are_saved_in_page_coordinates(tmp_path):
-    from io import BytesIO
-    from core.chapter_watermarks import chapter_watermark_settings
-    app = QApplication.instance() or QApplication([])
-    pages = []
-    for i in range(2):
-        path = tmp_path / f"{i}.png"
-        Image.new("RGB", (800, 1000), "white").save(path)
-        pages.append(Page(path.name, path, 800, 1000))
-    stream = BytesIO()
-    Image.new("RGBA", (100, 50), "red").save(stream, "PNG")
-    config = dict(png_bytes=stream.getvalue(), repeat=True, auto_count=False,
-                  repeat_count=2, enabled_pages=[p.name for p in pages],
-                  size_mode="pixels", width_px=100, minimum_gap=100)
-    plan = chapter_watermark_settings([dict(name=p.name, width=800, height=1000) for p in pages], config)
-    view = StripView()
-    view.set_source(ChapterStrip(pages))
-    view.set_watermarks(plan)
-    assert view._watermarks["0.png"][0].pixmap().cacheKey() == view._watermarks["1.png"][0].pixmap().cacheKey()
-    changes = []
-    view.watermark_positions_changed.connect(lambda name, positions: changes.append((name, positions)))
-    item = view._watermarks["1.png"][0]
-    item.setPos(45, 222)
-    view._emit_watermark_positions("1.png")
-    assert changes == [("1.png", [[45, 222]])]
-    assert item.scenePos() == QPointF(45, 1222)
-    view.dispose()
-    view.close()
-
-
-def test_replacing_source_during_decode_never_paints_old_chapter(tmp_path):
-    from threading import Event
-    app = QApplication.instance() or QApplication([])
-    paths = [tmp_path / "old.png", tmp_path / "new.png"]
-    for path, color in zip(paths, ("red", "green")):
-        Image.new("RGB", (320, 900), color).save(path)
-    old = ChapterStrip([Page("old.png", paths[0], 320, 900)])
-    new = ChapterStrip([Page("new.png", paths[1], 320, 900)])
-    started, release = Event(), Event()
-    crop = old.crop
-    def slow_crop(box):
-        started.set()
-        assert release.wait(5)
-        return crop(box)
-    old.crop = slow_crop
-    view = StripView()
-    view.resize(400, 500)
-    view.show()
-    view.set_source(old)
-    app_wait(app, started.is_set)
-    view.set_source(new)
-    release.set()
-    app_wait(app, lambda: bool(view._tiles))
-    for item in view._tiles.values():
-        assert item.pixmap().toImage().pixelColor(10, 10).green() == 128
-    view.dispose()
-    view.close()
-
-
-def test_zoom_preview_tiles_cover_exact_original_bounds_with_odd_dimensions(tmp_path):
-    app = QApplication.instance() or QApplication([])
-    path = tmp_path / "odd.png"
-    Image.new("RGB", (317, 1403), "blue").save(path)
-    view = StripView()
-    view.resize(400, 500)
-    view.show()
-    view.set_source(ChapterStrip([Page(path.name, path, 317, 1403)]))
-    view.set_zoom(10)
-    app_wait(app, lambda: bool(view._tiles))
-    item = next(iter(view._tiles.values()))
-    rect = item.mapRectToScene(item.boundingRect())
-    assert abs(rect.width() - 317) < .001
-    assert abs(rect.height() - 1403) < .001
-    view.dispose()
-    view.close()
-
-
-@pytest.mark.parametrize("zoom,dpr", [(50, 1.), (35, 2.)])
-def test_reading_zoom_retains_original_fine_strokes_in_tile_pixels(tmp_path, monkeypatch, zoom, dpr):
-    app = QApplication.instance() or QApplication([])
-    # One-pixel strokes are independently known source detail. Resizing the
-    # crop before display destroys these pixels even after increasing zoom.
-    pixels = np.full((513, 641, 3), 255, np.uint8)
-    pixels[20:400, 80::3] = 0
-    path = tmp_path / "fine-strokes.png"
-    Image.fromarray(pixels).save(path)
-    view = StripView()
-    monkeypatch.setattr(view, "devicePixelRatioF", lambda: dpr)
-    view.resize(800, 650)
-    view.show()
-    view.set_source(ChapterStrip([Page(path.name, path, 641, 513)]))
-    view.set_zoom(zoom)
-    app_wait(app, lambda: bool(view._tiles))
-    tile = next(iter(view._tiles.values())).pixmap().toImage()
-    assert (tile.width(), tile.height()) == (641, 513)
-    for x in (80, 81, 83, 84):
-        assert tile.pixelColor(x, 100).red() == int(pixels[100, x, 0])
-    view.dispose()
-    view.close()
-
-
-def test_wide_hidpi_view_fits_all_visible_tiles_inside_memory_budget(tmp_path, monkeypatch):
-    app = QApplication.instance() or QApplication([])
-    view = StripView()
-    monkeypatch.setattr(view, "devicePixelRatioF", lambda: 2.)
-    view.resize(1600, 1000)
-    view.show()
+    requested, previews = [], []
+    view.strip_page_requested.connect(requested.append)
+    view.strip_previews_requested.connect(previews.append)
+    _key, width, height = PAGES[active]
+    view.set_image(_image(width, height), (width, height))
+    view.set_strip_mode(True, PAGES, active)
     app.processEvents()
-    # Geometry only: calculating the detail level must not decode this page.
-    view.set_source(ChapterStrip([Page("wide", tmp_path / "not-loaded.png", 10000, 40000)]))
-    view.set_zoom(10)
-    rect = view.mapToScene(view.viewport().rect()).boundingRect()
-    needed = {(x, y) for x in range(0, 10000, view.TILE_WIDTH)
-              for y in range(0, 40000, view.TILE_HEIGHT)
-              if QRectF(x, y, min(10000 - x, view.TILE_WIDTH), view.TILE_HEIGHT).intersects(rect)}
-    wanted = view._wanted()
-    assert needed.issubset({(x, y) for x, y, _ in wanted})
-    assert sum(view.TILE_WIDTH * view.TILE_HEIGHT * scale ** 2 * 4
-               for _, _, scale in wanted) <= view.pixel_budget
-    view.dispose()
+    return app, view, requested, previews
+
+
+def test_neighbours_surround_the_editable_page_and_request_previews():
+    app, view, _requested, previews = _strip_canvas(active=1)
+    rects = view._strip_rects
+    assert 0 in rects and 2 in rects and 1 not in rects
+    # Page "b" is 600 px wide: wider neighbours are centred on it.
+    assert rects[0].top() == -1000 and rects[0].left() == -100
+    assert rects[2].top() == 1200
+    scene = view.scene.sceneRect()
+    assert scene.top() <= -1000 and scene.bottom() >= 2100
+    assert previews and set(previews[-1]) == set(view.strip_neighbour_keys())
+    view.set_strip_preview("c", _image(400, 450, "red"))
+    child = view._strip_items["c"].childItems()[0]
+    assert child.isVisible()
+    mapped = child.mapRectToScene(child.boundingRect())
+    assert round(mapped.width()) == 800 and round(mapped.height()) == 900
+    view.close()
+
+
+def test_scrolling_past_the_page_hands_editing_to_the_next_page_without_jumping():
+    app, view, requested, _previews = _strip_canvas(active=1)
+    view.centerOn(300, 1200 + 150)
+    app_wait(app, lambda: requested == [2])
+    before = view.mapToScene(view.viewport().rect().center())
+    old_next = view._strip_rects[2]
+    view.set_strip_pages(PAGES, 2)
+    view.set_image(_image(800, 900), (800, 900))
+    app.processEvents()
+    after = view.mapToScene(view.viewport().rect().center())
+    assert view.strip_active == 2
+    # Same spot of the strip, now expressed in page "c" coordinates.
+    assert abs(after.y() - (before.y() - old_next.top())) <= 2
+    assert abs(after.x() - (before.x() - old_next.left())) <= 2
+    # The page we left is now a neighbour above, showing its last state.
+    assert 1 in view._strip_rects and "b" in view._strip_previews
+    view.close()
+
+
+def test_neighbour_click_switches_page_and_never_draws_a_box_there():
+    app, view, requested, _previews = _strip_canvas(active=1)
+    view.centerOn(300, 1150)
+    app.processEvents()
+    point = view.mapFromScene(QPointF(300, 1250))
+    from PySide6.QtTest import QTest
+    QTest.mouseClick(view.viewport(), Qt.LeftButton, Qt.NoModifier, point)
+    assert requested and requested[-1] == 2
+    assert not view._regions
+    view.close()
+
+
+def test_watermarks_and_new_boxes_stay_inside_the_active_page():
+    app, view, _requested, _previews = _strip_canvas(active=1)
+    page = view._image_scene_rect()
+    assert view.scene.sceneRect().height() > page.height()
+    view._draw_origin = QPointF(500, 1100)
+    view._drawing_item = view._new_region(page.adjusted(500, 1100, 0, 0))
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtCore import QEvent
+    target = view.mapFromScene(QPointF(700, 1180))
+    event = QMouseEvent(QEvent.MouseMove, QPointF(target), QPointF(view.viewport().mapToGlobal(target)),
+                        Qt.LeftButton, Qt.LeftButton, Qt.NoModifier)
+    view.mouseMoveEvent(event)
+    assert page.contains(view._drawing_item.rect())
+    view.close()
+
+
+def test_leaving_strip_restores_single_page_scene():
+    app, view, _requested, _previews = _strip_canvas(active=0)
+    view.set_strip_mode(False)
+    assert not view._strip_items
+    assert view.scene.sceneRect() == view._image_scene_rect()
     view.close()

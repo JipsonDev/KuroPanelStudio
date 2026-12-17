@@ -636,6 +636,13 @@ class CanvasView(QGraphicsView):
     region_hyphenation_requested = Signal(str, bool)
     inline_text_committed = Signal(int, str)
     performance_measured = Signal(str, float)
+    # Continuous strip: the active page stays fully editable while its
+    # neighbours are shown above and below as composed previews.
+    strip_page_requested = Signal(int)
+    strip_previews_requested = Signal(object)
+
+    STRIP_PREVIEW_PIXELS = 6_000_000
+    STRIP_MAX_NEIGHBOURS = 3
 
     def __init__(self, parent: QWidget | None = None) -> None:
         self.scene = QGraphicsScene()
@@ -762,6 +769,342 @@ class CanvasView(QGraphicsView):
         self.setAcceptDrops(True)
         self.verticalScrollBar().valueChanged.connect(self._schedule_visible_text_render)
         self.horizontalScrollBar().valueChanged.connect(self._schedule_visible_text_render)
+        self._strip_enabled = False
+        self._strip_pages: list[tuple[str, int, int]] = []
+        self._strip_active = -1
+        self._strip_pending: int | None = None
+        self._strip_requested = -1
+        self._strip_applying = False
+        # Neighbour layout relative to the active page: index -> scene rect.
+        self._strip_rects: dict[int, QRectF] = {}
+        self._strip_items: dict[str, QGraphicsRectItem] = {}
+        self._strip_previews: dict[str, QPixmap] = {}
+        self._strip_stale: set[str] = set()
+        self._strip_check_timer = QTimer(self)
+        self._strip_check_timer.setSingleShot(True)
+        self._strip_check_timer.setInterval(0)
+        self._strip_check_timer.timeout.connect(self._check_strip_boundary)
+        self.verticalScrollBar().valueChanged.connect(self._schedule_strip_check)
+
+    # ---- Continuous strip -------------------------------------------------
+    @property
+    def strip_enabled(self) -> bool:
+        return self._strip_enabled
+
+    @property
+    def strip_active(self) -> int:
+        return self._strip_active if self._strip_pending is None else self._strip_pending
+
+    def set_strip_mode(self, enabled: bool, pages: list[tuple[str, int, int]] | None = None,
+                       active: int = 0) -> None:
+        """Show the chapter as one continuous strip around the editable page.
+
+        ``pages`` holds ``(key, width, height)`` per page in chapter order.
+        Only the active page owns boxes, text, cleaning and brushes; the
+        others are read-only previews that become editable when reached.
+        """
+        if not enabled:
+            self._strip_enabled = False
+            self._strip_pending = None
+            self._strip_requested = -1
+            self._strip_active = -1
+            self._strip_rects.clear()
+            for item in self._strip_items.values():
+                self.scene.removeItem(item)
+            self._strip_items.clear()
+            self._strip_previews.clear()
+            self._strip_stale.clear()
+            if not self._pixmap_item.pixmap().isNull():
+                self.scene.setSceneRect(self._image_scene_rect())
+            self.viewport().update()
+            return
+        self._strip_enabled = True
+        self._strip_pages = list(pages or [])
+        self._strip_active = -1
+        self._strip_pending = None
+        self._strip_requested = -1
+        self._strip_active = max(0, min(int(active), len(self._strip_pages) - 1))
+        self._apply_strip_layout()
+        self.fit_width()
+
+    def set_strip_pages(self, pages: list[tuple[str, int, int]], active: int) -> None:
+        """Announce the page about to be shown (before its pixels arrive)."""
+        if not self._strip_enabled:
+            return
+        old_keys = [entry[0] for entry in self._strip_pages]
+        active = max(0, min(int(active), len(pages) - 1)) if pages else -1
+        current_key = (
+            old_keys[self._strip_active] if 0 <= self._strip_active < len(old_keys) else None
+        )
+        current_rect = QRectF(self._page_scene_rect())
+        snapshot = None
+        if (current_key is not None and self._strip_pending is None
+                and not (active >= 0 and pages[active][0] == current_key)
+                and not self._pixmap_item.pixmap().isNull()):
+            # Keep the outgoing page visible as a neighbour: capture what it
+            # shows now (text, cleaning, marks) while its layers are present.
+            snapshot = self._snapshot_active_page()
+        self._strip_pages = list(pages)
+        if current_key is not None and active >= 0 and pages[active][0] == current_key:
+            # Same page (reordering or a page list change): re-layout in place.
+            self._strip_pending = None
+            self._strip_active = active
+            self._strip_requested = -1
+            self._apply_strip_layout()
+            return
+        if current_key is not None:
+            if snapshot is not None:
+                self._strip_previews[current_key] = snapshot
+            self._strip_stale.add(current_key)
+        # Remap the neighbour rects from old indices to the new order.
+        remapped = {}
+        for index, rect in self._strip_rects.items():
+            if 0 <= index < len(old_keys):
+                key = old_keys[index]
+                new_index = next((i for i, entry in enumerate(pages) if entry[0] == key), None)
+                if new_index is not None:
+                    remapped[new_index] = rect
+        if current_key is not None:
+            new_index = next((i for i, entry in enumerate(pages) if entry[0] == current_key), None)
+            if new_index is not None and 0 <= self._strip_active < len(old_keys):
+                remapped[new_index] = current_rect
+        self._strip_rects = remapped
+        self._strip_pending = active
+
+    def set_strip_preview(self, key: str, image: QImage) -> None:
+        if not self._strip_enabled or image is None or image.isNull():
+            return
+        self._strip_previews[key] = QPixmap.fromImage(image)
+        self._strip_stale.discard(key)
+        item = self._strip_items.get(key)
+        if item is not None:
+            self._install_strip_preview(item, key)
+
+    def invalidate_strip_previews(self, keys=None) -> None:
+        """Mark neighbour previews outdated; the stale image stays until replaced."""
+        if not self._strip_enabled:
+            return
+        self._strip_stale.update(self._strip_previews.keys() if keys is None else keys)
+        self._request_strip_previews()
+
+    def strip_neighbour_keys(self) -> list[str]:
+        return [self._strip_pages[index][0] for index in sorted(self._strip_rects)
+                if 0 <= index < len(self._strip_pages) and index != self._strip_active]
+
+    def _request_strip_previews(self) -> None:
+        missing = [key for key in self.strip_neighbour_keys()
+                   if key not in self._strip_previews or key in self._strip_stale]
+        if missing:
+            self.strip_previews_requested.emit(missing)
+
+    def _snapshot_active_page(self) -> QPixmap | None:
+        rect = self._page_scene_rect()
+        if rect.isEmpty():
+            return None
+        scale = min(1.0, math.sqrt(self.STRIP_PREVIEW_PIXELS / max(1.0, rect.width() * rect.height())))
+        width, height = max(1, round(rect.width() * scale)), max(1, round(rect.height() * scale))
+        image = QImage(width, height, QImage.Format_RGB32)
+        image.fill(QColor("white"))
+        hidden = [item for item in (*self._regions, self._brush_cursor, self._comparison_divider,
+                                    *self._sfx_node_items, *self._sfx_guide_items, *self._mask_preview_items)
+                  if item.isVisible()]
+        if self._inline_editor_container is not None and self._inline_editor_container.isVisible():
+            hidden.append(self._inline_editor_container)
+        for item in self._strip_items.values():
+            if item.isVisible():
+                hidden.append(item)
+        for item in hidden:
+            item.setVisible(False)
+        selected = self.scene.selectedItems()
+        try:
+            painter = QPainter(image)
+            painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            self.scene.render(painter, QRectF(0, 0, width, height), rect)
+            painter.end()
+        finally:
+            for item in hidden:
+                item.setVisible(True)
+            for item in selected:
+                item.setSelected(True)
+        return QPixmap.fromImage(image)
+
+    def _strip_layout(self, active: int) -> dict[int, QRectF]:
+        pages = self._strip_pages
+        if not 0 <= active < len(pages):
+            return {}
+        _key, width, height = pages[active]
+        scale = max(0.01, float(self.transform().m11()))
+        reach = max(float(height) * 0.25, self.viewport().height() / scale)
+        rects: dict[int, QRectF] = {}
+        top, covered = 0.0, 0.0
+        for index in range(active - 1, max(-1, active - 1 - self.STRIP_MAX_NEIGHBOURS), -1):
+            _k, w, h = pages[index]
+            top -= h
+            rects[index] = QRectF((width - w) / 2, top, w, h)
+            covered += h
+            if covered >= reach:
+                break
+        bottom, covered = float(height), 0.0
+        for index in range(active + 1, min(len(pages), active + 1 + self.STRIP_MAX_NEIGHBOURS)):
+            _k, w, h = pages[index]
+            rects[index] = QRectF((width - w) / 2, bottom, w, h)
+            bottom += h
+            covered += h
+            if covered >= reach:
+                break
+        return rects
+
+    def _apply_strip_layout(self, previous_center: QPointF | None = None) -> None:
+        """Place neighbours around the active page; keep the reader's place."""
+        if not self._strip_enabled:
+            return
+        self._strip_applying = True
+        try:
+            translate = None
+            jumped = False
+            if self._strip_pending is not None:
+                new_active = self._strip_pending
+                old_rect = self._strip_rects.get(new_active)
+                if previous_center is not None and old_rect is not None:
+                    translate = previous_center - old_rect.topLeft()
+                else:
+                    jumped = previous_center is not None
+                self._strip_active = new_active
+                self._strip_pending = None
+            self._strip_requested = -1
+            rects = self._strip_layout(self._strip_active)
+            self._strip_rects = rects
+            wanted = {self._strip_pages[index][0]: rect for index, rect in rects.items()}
+            for key in list(self._strip_items):
+                if key not in wanted:
+                    self.scene.removeItem(self._strip_items.pop(key))
+            for key in list(self._strip_previews):
+                if key not in wanted:
+                    self._strip_previews.pop(key)
+                    self._strip_stale.discard(key)
+            for key, rect in wanted.items():
+                item = self._strip_items.get(key)
+                if item is None:
+                    item = QGraphicsRectItem()
+                    item.setPen(QPen(Qt.NoPen))
+                    item.setBrush(QColor("#30353b"))
+                    item.setZValue(-5)
+                    item.setAcceptedMouseButtons(Qt.NoButton)
+                    self.scene.addItem(item)
+                    self._strip_items[key] = item
+                item.setRect(0, 0, rect.width(), rect.height())
+                item.setPos(rect.topLeft())
+                self._install_strip_preview(item, key)
+            page = self._page_scene_rect()
+            if 0 <= self._strip_active < len(self._strip_pages):
+                _key, width, height = self._strip_pages[self._strip_active]
+                page = QRectF(0, 0, width, height)
+            bounds = QRectF(page)
+            for rect in rects.values():
+                bounds = bounds.united(rect)
+            self.scene.setSceneRect(bounds)
+            if translate is not None:
+                self.centerOn(translate)
+            elif jumped:
+                # A jump from the page list: start at the top of the page.
+                half = self.viewport().height() / max(0.01, self.transform().m11()) / 2
+                self.centerOn(page.width() / 2, min(page.height() / 2, half))
+        finally:
+            self._strip_applying = False
+        self.viewport().update()
+        self._request_strip_previews()
+        self._schedule_strip_check()
+
+    def _install_strip_preview(self, item: QGraphicsRectItem, key: str) -> None:
+        pixmap = self._strip_previews.get(key)
+        children = item.childItems()
+        child = children[0] if children else None
+        if pixmap is None:
+            if child is not None:
+                child.setVisible(False)
+            return
+        if child is None:
+            child = QGraphicsPixmapItem(item)
+            child.setShapeMode(QGraphicsPixmapItem.BoundingRectShape)
+            child.setTransformationMode(Qt.SmoothTransformation)
+            child.setAcceptedMouseButtons(Qt.NoButton)
+        child.setPixmap(pixmap)
+        rect = item.rect()
+        child.setTransform(QTransform.fromScale(
+            rect.width() / max(1, pixmap.width()), rect.height() / max(1, pixmap.height())))
+        child.setVisible(True)
+
+    def _strip_index_at(self, scene_position: QPointF) -> int | None:
+        for index, rect in self._strip_rects.items():
+            if rect.contains(scene_position):
+                return index
+        return None
+
+    def _schedule_strip_check(self, *_args) -> None:
+        if self._strip_enabled and not self._strip_applying:
+            self._strip_check_timer.start()
+
+    def _check_strip_boundary(self) -> None:
+        """Hand editing to the neighbour that now fills the middle of the view."""
+        if (not self._strip_enabled or self._strip_applying or self._strip_pending is not None
+                or self._strip_requested >= 0 or self._pixmap_item.pixmap().isNull()):
+            return
+        # Never switch pages in the middle of a gesture or while typing.
+        if (self._inline_editor is not None or self._drawing_item is not None
+                or self._stroke_preview is not None or self.scene.mouseGrabberItem() is not None):
+            return
+        center = self.mapToScene(self.viewport().rect().center())
+        page = self._page_scene_rect()
+        target = None
+        if center.y() < page.top():
+            target = self._strip_index_at(QPointF(page.center().x(), center.y()))
+            if target is None and self._strip_active > 0 and (self._strip_active - 1) in self._strip_rects:
+                target = self._strip_active - 1
+        elif center.y() > page.bottom():
+            target = self._strip_index_at(QPointF(page.center().x(), center.y()))
+            if target is None and (self._strip_active + 1) in self._strip_rects:
+                target = self._strip_active + 1
+        if target is not None and target != self._strip_active:
+            self._strip_requested = target
+            self.strip_page_requested.emit(target)
+
+    def fit_width(self) -> None:
+        page = self._page_scene_rect()
+        if self._strip_enabled and 0 <= self._strip_active < len(self._strip_pages):
+            page = QRectF(0, 0, self._strip_pages[self._strip_active][1], self._strip_pages[self._strip_active][2])
+        if page.width() <= 0:
+            return
+        center = self.mapToScene(self.viewport().rect().center())
+        zoom = max(10, min(400, int((self.viewport().width() - 24) * 100 / page.width())))
+        self.resetTransform()
+        self.scale(zoom / 100, zoom / 100)
+        self._zoom = zoom
+        self._pending_wheel_zoom = zoom
+        self.zoom_changed.emit(zoom)
+        self.centerOn(page.width() / 2, center.y())
+        self._schedule_visible_text_render()
+
+    def drawForeground(self, painter, rect) -> None:
+        super().drawForeground(painter, rect)
+        if not self._strip_enabled or not self._strip_rects:
+            return
+        painter.save()
+        page = self._page_scene_rect()
+        pen = QPen(QColor("#16c6d7"), 1, Qt.DashLine)
+        pen.setCosmetic(True)
+        painter.setPen(pen)
+        left = min([page.left(), *(r.left() for r in self._strip_rects.values())])
+        right = max([page.right(), *(r.right() for r in self._strip_rects.values())])
+        for edge in {page.top(), page.bottom(), *(r.top() for r in self._strip_rects.values())}:
+            if rect.top() - 1 <= edge <= rect.bottom() + 1:
+                painter.drawLine(QPointF(left, edge), QPointF(right, edge))
+        active = QPen(QColor(22, 198, 215, 150), 2)
+        active.setCosmetic(True)
+        painter.setPen(active)
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRect(page)
+        painter.restore()
 
     def set_resource_policy(self, policy) -> None:
         cache_mb = max(4, int(getattr(policy, "balloon_cache_mb", 24)))
@@ -827,6 +1170,7 @@ class CanvasView(QGraphicsView):
         if self._empty_hint:
             self.scene.removeItem(self._empty_hint)
             self._empty_hint = None
+        strip_center = self.mapToScene(self.viewport().rect().center()) if self._strip_enabled else None
         if pixmap:
             transform = QTransform()
             if preview and source_size and pixmap.width() > 0 and pixmap.height() > 0:
@@ -858,6 +1202,10 @@ class CanvasView(QGraphicsView):
             # 60k-pixel placeholder in memory.
             self.scene.setSceneRect(0, 0, 800, 59702)
         self._update_comparison_geometry()
+        if self._strip_enabled and pixmap:
+            # Keep zoom and continue from the same spot of the strip.
+            self._apply_strip_layout(strip_center)
+            return
         self.fit_image()
         self.verticalScrollBar().setValue(self.verticalScrollBar().minimum())
         self.horizontalScrollBar().setValue(self.horizontalScrollBar().minimum())
@@ -886,6 +1234,7 @@ class CanvasView(QGraphicsView):
 
 
     def clear_page(self) -> None:
+        self.set_strip_mode(False)
         self.page_available.emit(False)
         if self._empty_hint is not None:
             self.scene.removeItem(self._empty_hint)
@@ -1067,7 +1416,7 @@ class CanvasView(QGraphicsView):
             return
         # During loading the pixmap contains only a reduced top crop. All
         # overlays use original scene coordinates, never thumbnail dimensions.
-        bounds = self.scene.sceneRect()
+        bounds = self._page_scene_rect()
         page_size = (round(bounds.width()), round(bounds.height()))
         mark = prepare_watermark(page_size, settings)
         if mark is None:
@@ -1088,7 +1437,7 @@ class CanvasView(QGraphicsView):
         # A repeated preview remains interactive even on very long webtoons.
         for x, y in positions[:600]:
             item = WatermarkPixmapItem(
-                pixmap, str(settings.get("blend_mode", "normal")), self.scene.sceneRect(),
+                pixmap, str(settings.get("blend_mode", "normal")), self._page_scene_rect(),
                 bool(settings.get("keep_inside", True)),
                 safe_min_y, safe_max_y,
                 self._emit_watermark_positions, self._delete_watermark_item,
@@ -1544,6 +1893,13 @@ class CanvasView(QGraphicsView):
 
     def _image_scene_rect(self) -> QRectF:
         return self._pixmap_item.mapRectToScene(self._pixmap_item.boundingRect())
+
+    def _page_scene_rect(self) -> QRectF:
+        """Original page bounds, also while a reduced loading preview is shown."""
+        if self._strip_enabled and 0 <= self._strip_active < len(self._strip_pages):
+            _key, width, height = self._strip_pages[self._strip_active]
+            return QRectF(0, 0, width, height)
+        return QRectF(self.scene.sceneRect())
 
     def _update_brush_cursor_geometry(self, scene_position: QPointF | None = None) -> None:
         diameter = float(self._brush_size)
@@ -3366,6 +3722,9 @@ class CanvasView(QGraphicsView):
         self._schedule_visible_text_render()
 
     def fit_image(self) -> None:
+        if self._strip_enabled:
+            self.fit_width()
+            return
         if not self._pixmap_item.pixmap().isNull():
             self._zoom_settle_timer.stop()
             self.setRenderHint(QPainter.SmoothPixmapTransform, True)
@@ -3442,6 +3801,15 @@ class CanvasView(QGraphicsView):
             # The first outside click finalizes editing but is not reused as a
             # drawing/move gesture. This prevents accidental boxes or jumps.
             self.finish_inline_text_edit(commit=True)
+            event.accept()
+            return
+        if self._strip_enabled and not self._page_scene_rect().contains(scene_position):
+            # Neighbour pages are previews: a click makes that page editable.
+            if event.button() == Qt.LeftButton:
+                index = self._strip_index_at(scene_position)
+                if index is not None and index != self._strip_active and self._strip_pending is None:
+                    self._strip_requested = index
+                    self.strip_page_requested.emit(index)
             event.accept()
             return
         if clicked_item is self._comparison_divider or (
@@ -3593,6 +3961,8 @@ class CanvasView(QGraphicsView):
         if self._drawing_item and self._draw_origin:
             current = self.mapToScene(event.position().toPoint())
             rectangle = QRectF(self._draw_origin, current).normalized()
+            if self._strip_enabled:
+                rectangle = rectangle.intersected(self._page_scene_rect())
             self._drawing_item.setRect(rectangle)
             self._drawing_item._commit_geometry(notify=False)
             event.accept()
@@ -3654,8 +4024,6 @@ class CanvasShell(QFrame):
         toolbar = QHBoxLayout()
         toolbar.setSpacing(5)
         self.canvas = CanvasView()
-        from ui.strip_view import StripView
-        self.strip_view = StripView()
         for label, icon_name, tip, action in (("", "zoom-in", "Acercar", lambda: self.active_view().zoom_in()), ("", "zoom-out", "Alejar", lambda: self.active_view().zoom_out()), ("Ajustar", None, "Ajustar imagen", lambda: self.active_view().fit_image())):
             button = ModernButton(label, icon_name=icon_name)
             button.setObjectName("CanvasTool")
@@ -3680,7 +4048,7 @@ class CanvasShell(QFrame):
         self.strip_button = ModernButton("Tira continua")
         self.strip_button.setObjectName("CanvasTool")
         self.strip_button.setCheckable(True)
-        self.strip_button.setToolTip("Ver el capítulo completo sin unir los archivos · doble clic para editar una página")
+        self.strip_button.setToolTip("Ver y editar el capítulo como una tira continua · la página del centro se edita igual que una página normal")
         self.strip_button.toggled.connect(self.strip_mode_requested.emit)
         toolbar.addWidget(self.strip_button)
         self.export_strip_button = ModernButton("Exportar tira", parent=self)
@@ -3706,9 +4074,8 @@ class CanvasShell(QFrame):
         self.stage_layout.setContentsMargins(0, 0, 0, 0)
         self.stage_layout.addWidget(self.welcome)
         self.stage_layout.addWidget(self.canvas)
-        self.stage_layout.addWidget(self.strip_view)
         self.canvas.page_available.connect(lambda ready: self.stage_layout.setCurrentWidget(
-            self.strip_view if self.strip_button.isChecked() else self.canvas if ready else self.welcome))
+            self.canvas if ready else self.welcome))
         layout.addWidget(stage, 1)
         navigation = QHBoxLayout()
         navigation.setSpacing(6)
@@ -3731,19 +4098,16 @@ class CanvasShell(QFrame):
         navigation.addWidget(self.next_button)
         navigation.addStretch()
         layout.addLayout(navigation)
-        self.canvas.zoom_changed.connect(lambda value: self.zoom_label.setText(f"{value}%") if not self.strip_button.isChecked() else None)
-        self.strip_view.zoom_changed.connect(lambda value: self.zoom_label.setText(f"{value}%") if self.strip_button.isChecked() else None)
+        self.canvas.zoom_changed.connect(lambda value: self.zoom_label.setText(f"{value}%"))
 
     def active_view(self):
-        return self.strip_view if self.strip_button.isChecked() else self.canvas
+        return self.canvas
 
     def set_strip_mode(self, enabled: bool) -> None:
         self.strip_button.blockSignals(True)
         self.strip_button.setChecked(enabled)
         self.strip_button.blockSignals(False)
-        self.compare_button.setEnabled(not enabled)
-        self.stage_layout.setCurrentWidget(self.strip_view if enabled else self.canvas)
-        self.zoom_label.setText(f"{round(self.active_view().transform().m11() * 100)}%")
+        self.zoom_label.setText(f"{round(self.canvas.transform().m11() * 100)}%")
         self.strip_mode_changed.emit(enabled)
 
     def set_compact_controls(self, compact: bool) -> None:

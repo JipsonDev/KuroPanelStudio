@@ -1,30 +1,37 @@
 # Tira continua y exportación a un PNG
 
-Pulsa **Tira continua** sobre el lienzo para recorrer todas las páginas del
-capítulo sin unir los archivos originales. La rueda desplaza la vista;
-Ctrl + rueda cambia el zoom; **Ajustar** encaja el ancho. Los botones anterior
-y siguiente y la lista de páginas navegan por la tira.
+Pulsa **Tira continua** sobre el lienzo para ver el capítulo como una sola
+tira y editarlo ahí mismo, sin unir los archivos originales. La rueda desplaza
+la vista; Ctrl + rueda cambia el zoom; **Ajustar** encaja el ancho de la página.
 
-Puedes arrastrar las marcas de agua o borrarlas con Ctrl + clic o Supr.
-Los controles de marca **Página actual** se refieren a la página visible en
-el centro de la tira. Los movimientos conservan sus coordenadas por página
-y se guardan, exportan y deshacen con el proyecto.
+## Editar en la tira
 
-El editor indica cuántas posiciones manuales están guardadas. Estas se
-respetan incluso si cambias la separación automática. Para recuperar un
-reparto uniforme usa **Redistribuir todo el capítulo** en el editor de marcas.
+La página que ocupa el centro de la vista es el lienzo normal, con un marco
+cian. Todo lo que haces en una página suelta funciona igual ahí: detectar y
+leer con OCR, dibujar, mover o borrar cajas, escribir y traducir texto,
+limpiar, usar los pinceles, comparar y mover marcas de agua. Los procesos
+del capítulo completo (OCR, limpieza o traducción de todas las páginas)
+también se lanzan sin salir de la tira.
 
-**Usar ajuste equilibrado** conserva tu PNG y aplica el nuevo valor
-predeterminado: ancho del 22 % de página, opacidad del 55 %, lados alternados,
-unos 7.000 px entre centros y máximo de 24 marcas automáticas en todo el
-capítulo. La separación mínima es de 2.500 px entre los bordes de las marcas;
-el límite puede aumentar la distancia en capítulos largos. El botón también
-reemplaza las posiciones manuales guardadas para rehacer el reparto completo.
-Las configuraciones guardadas en proyectos se respetan hasta aplicar el ajuste.
+Las páginas de arriba y abajo se ven tal como quedarían al exportar, con
+textos, limpieza y marcas. Para editar una de ellas:
 
-El doble clic abre la página elegida para OCR, limpieza y edición de texto.
-Las páginas siguen separadas en el proyecto: el modo de vista no fusiona las
-cajas ni habilita selecciones de OCR que crucen dos archivos.
+- desplázate hasta que ocupe el centro de la vista, o
+- haz clic en ella, o elígela en la lista de páginas.
+
+Pasa a ser la página editable y la vista sigue exactamente en el mismo punto
+de la tira. Las líneas discontinuas marcan dónde termina cada página.
+
+Las páginas siguen separadas en el proyecto: una caja no puede cruzar de una
+página a otra (se recorta al borde de la página editable) y el pincel solo
+pinta dentro de ella. Los globos cortados entre dos páginas se siguen leyendo
+enteros con el OCR del capítulo.
+
+Las vistas de las páginas vecinas se actualizan solas al cambiar de página,
+al terminar un proceso del capítulo, al deshacer o rehacer y al cambiar las
+marcas de agua.
+
+## Exportar
 
 **Exportar tira** genera un solo PNG con las páginas en el orden del proyecto,
 incluidos textos, retoques y marcas de agua. Conserva los píxeles originales;
@@ -32,39 +39,25 @@ si los anchos difieren, centra cada página sobre fondo blanco sin escalarla.
 Los archivos nuevos se importan en orden natural: `1.png`, `2.png`, `10.png`.
 Los proyectos existentes conservan el orden guardado.
 
-![Controles de la tira continua con páginas sintéticas](images/continuous-strip.png)
-
 ## Memoria y cancelación
 
-- La geometría usa tamaños y offsets, sin decodificar el capítulo.
-- Al entrar en la tira se libera la imagen del lienzo individual que queda
-  oculto y se invalidan sus cargas pendientes, evitando retener dos fondos.
-- Solo se solicitan las teselas de la vista y un pequeño margen alrededor.
-  Cada lote contiene hasta cuatro teselas 1024 × 2048; las vistas lejanas usan
-  menos píxeles según el zoom y se descartan al alejarse.
-- Los pixmaps tienen un presupuesto de 48 MiB. La caché de páginas compuestas
-  usa 32 MiB o el tamaño RGB de la página más grande, lo que sea mayor. La
-  decodificación temporal todavía necesita la memoria de una página fuente;
-  archivos individuales muy grandes pueden superar el presupuesto habitual.
-- La vista considera la densidad de pantalla y conserva los píxeles originales
-  a aumentos habituales de lectura. Al alejar usa recortes con detalle adicional
-  y reducción Lanczos. Si el área visible excede el presupuesto, baja el detalle
-  para cubrirla completa antes de cargar el margen de desplazamiento. Al acercar
-  recupera el original; la resolución de exportación no depende del zoom.
-- Las marcas con la misma apariencia comparten un pixmap; no se decodifica y
-  almacena un PNG independiente por cada página o repetición.
-- La decodificación/composición usa un trabajador. El hilo de interfaz solo
-  instala los pixmaps recibidos. Las generaciones impiden que un resultado
-  antiguo aparezca tras cambiar de capítulo.
+- Solo la página editable se carga a resolución completa, como en el modo de
+  página. Alrededor se muestran las vecinas necesarias para cubrir la vista
+  (como máximo tres por lado).
+- Cada vecina se compone en un trabajador, fuera del hilo de interfaz, y se
+  guarda reducida a 6 megapíxeles como máximo. Las que salen de la vista se
+  descartan.
+- Al cambiar de página, la que dejas se muestra al momento tal como estaba en
+  pantalla y se recompone en segundo plano con los datos guardados.
 - El PNG se escribe mediante zlib en bandas de 64 filas, página a página. No
   se crea un raster con la altura completa del capítulo. El destino se
   reemplaza al terminar; cancelar o fallar conserva el archivo anterior.
 
 Un PNG único puede superar los límites de otros visores. Por ejemplo, el
 PNG válido de 900 × 216 000 de la prueba supera el límite predeterminado de
-píxeles de Pillow. La vista virtual no necesita volver a abrir ese archivo:
-trabaja con las páginas originales. No se desactivan límites globales del
-lector para importar archivos gigantes.
+píxeles de Pillow. La tira no necesita volver a abrir ese archivo: trabaja con
+las páginas originales. No se desactivan límites globales del lector para
+importar archivos gigantes.
 
 ## Comprobación de rendimiento
 
@@ -84,6 +77,7 @@ fue 94,9 MB. Son datos sintéticos de este equipo; páginas con texturas,
 efectos, PSD o archivos de red tendrán otros tiempos y tamaños.
 
 Los tests verifican recortes entre páginas, memoria de caché, PNG leído con
-Pillow, cancelación, conservación de parches/marcas, teselas a zoom reducido,
-resultados atrasados y la integración real con los controles de la ventana.
+Pillow, cancelación, conservación de parches/marcas, el paso de una página a
+otra al desplazarse sin saltos de vista, que las cajas no salgan de la página
+editable y la integración real con los controles de la ventana.
 Consulta también [la investigación estática de la referencia](reference-38-watermarks-strip.md).
