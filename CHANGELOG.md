@@ -2,6 +2,8 @@
 
 ## Sin publicar — borrado de texto con IA
 
+- **Editar en la tira continua.** La tira ya no es solo para mirar: la página que ocupa el centro de la vista es el lienzo normal, así que OCR, detección, cajas, texto, traducción, limpieza, pinceles y marcas funcionan ahí sin salir de la tira. Al desplazarte hasta la página siguiente o anterior, o al hacer clic en ella, pasa a ser la editable y la vista sigue en el mismo sitio. Las vecinas se ven con sus textos y limpieza, y se actualizan al terminar un proceso del capítulo o al deshacer. Ver [docs/continuous-strip.md](docs/continuous-strip.md).
+
 - **Máscara de texto con IA.** La limpieza usa `comictextdetector_seg.onnx`, una red entrenada con manga y cómics que marca cada letra píxel a píxel, en lugar de partir del rectángulo de la línea. Añade el contorno blanco y el brillo de las letras, y rellena el hueco de las onomatopeyas con contorno.
 - **El borde del globo no se pinta.** En globos planos la máscara se recorta al interior del globo; si el globo no se reconoce, se usan las protecciones anteriores.
 - Interruptor «Máscara de texto con IA» en *Limpiar página*, activo por defecto. Sin el modelo, o si no carga, la limpieza sigue como antes.

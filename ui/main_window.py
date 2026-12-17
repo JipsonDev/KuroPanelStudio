@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 import os
 import re
 import subprocess
@@ -14,7 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from PySide6.QtCore import QFile, QFileSystemWatcher, QPoint, QThreadPool, QTimer, Qt
-from PySide6.QtGui import QAction, QGuiApplication, QKeySequence
+from PySide6.QtGui import QAction, QGuiApplication, QImage, QKeySequence
 from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QLineEdit, QPlainTextEdit, QTextEdit, QDialog, QHBoxLayout, QMainWindow, QMessageBox, QProgressDialog, QScrollArea, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
 from core.cleaning_process_manager import CleaningProcessManager
@@ -462,10 +463,11 @@ class MainWindow(QMainWindow):
         self.canvas_shell = CanvasShell()
         self.canvas_shell.strip_mode_requested.connect(self._toggle_continuous_strip)
         self.canvas_shell.export_strip_requested.connect(self.save_strip)
-        self.canvas_shell.strip_view.edit_page_requested.connect(self._edit_strip_page)
-        self.canvas_shell.strip_view.visible_page_changed.connect(self._strip_page_visible)
-        self.canvas_shell.strip_view.watermark_positions_changed.connect(self._strip_watermark_positions_changed)
-        self.canvas_shell.strip_view.load_failed.connect(lambda message: self._toast("Error de tira", message))
+        self.canvas_shell.canvas.strip_page_requested.connect(self._strip_page_requested)
+        self.canvas_shell.canvas.strip_previews_requested.connect(self._render_strip_previews)
+        self._strip_preview_task = None
+        self._strip_preview_queue: list[str] = []
+        self._strip_preview_generation = 0
         self.canvas_shell.canvas.set_resource_policy(self.resource_policy)
         self.inspector = InspectorPanel()
         self.inspector.setMinimumWidth(0)
@@ -477,7 +479,6 @@ class MainWindow(QMainWindow):
         self.inspector_scroll.setMinimumWidth(270)
         self.inspector_scroll.setMaximumWidth(370)
         self.inspector_scroll.setWidget(self.inspector)
-        self.canvas_shell.strip_mode_changed.connect(self._strip_editing_controls)
         workspace = EditorWorkspace(
             self.images_panel, self.layers, self.canvas_shell,
             self.tool_panel, self.inspector_scroll,
@@ -710,9 +711,6 @@ class MainWindow(QMainWindow):
         self.addAction(delete_region)
 
     def _delete_active_region_action(self) -> None:
-        if self.canvas_shell.strip_button.isChecked():
-            self.canvas_shell.strip_view.delete_selected_watermarks()
-            return
         focus = QApplication.focusWidget()
         if focus is not None and isinstance(focus, (QLineEdit, QTextEdit, QPlainTextEdit)):
             return
@@ -775,10 +773,6 @@ class MainWindow(QMainWindow):
             self.sidebar.set_current(destination)
 
     def _handle_action(self, action: str) -> None:
-        if self.canvas_shell.strip_button.isChecked() and action not in {
-            "watermark", "toggle_focus", "save_strip", "save_all", "save_project", "save_upload",
-        }:
-            self._edit_strip_page(self.canvas_shell.strip_view.visible_page())
         if action == "toggle_focus":
             self.workspace.set_focus_mode(not self.workspace.focus_mode)
         elif action in {"ocr", "run_ocr_api"}:
@@ -948,8 +942,6 @@ class MainWindow(QMainWindow):
             self._toast("Editor de máscara", "Pinta sobre las zonas rojas que la limpieza no debe modificar.")
 
     def _toggle_brush_mode(self, mode: str) -> None:
-        if self.canvas_shell.strip_button.isChecked():
-            self._edit_strip_page(self.canvas_shell.strip_view.visible_page())
         self._set_brush_mode(None if self.canvas_shell.canvas.brush_mode == mode else mode)
 
     def _brush_size_changed(self, size: int) -> None:
@@ -3021,10 +3013,6 @@ class MainWindow(QMainWindow):
         self._toast("Configuración guardada", "Credenciales cifradas y flujo de IA actualizado.")
 
     def _watermark_edit_page(self):
-        shell = getattr(self, "canvas_shell", None)
-        button = getattr(shell, "strip_button", None)
-        if button is not None and button.isChecked() and shell.strip_view.source is not None:
-            return self.project.pages[shell.strip_view.visible_page()]
         return self.project.active_page
 
     def open_watermark_editor(self) -> None:
@@ -3108,14 +3096,6 @@ class MainWindow(QMainWindow):
         page_name = self.project.active_page.name
         self.watermark_settings.setdefault("page_positions", {})[page_name] = [list(position) for position in positions]
         self._history_timer.start()
-
-    def _strip_watermark_positions_changed(self, page_name: str, positions: list) -> None:
-        if self._restoring_state:
-            return
-        self.watermark_settings.setdefault("page_positions", {})[page_name] = [list(p) for p in positions]
-        self._history_timer.start()
-        # Finish the item's release event before rebuilding its scene items.
-        QTimer.singleShot(0, lambda: self._refresh_watermark_preview(force=self._watermark_previewing))
 
     def _watermark_ready(self) -> bool:
         if watermark_bytes(self.watermark_settings):
@@ -3216,16 +3196,14 @@ class MainWindow(QMainWindow):
         enabled = current_name in self.watermark_settings.get("enabled_pages", [])
         visible = bool(force or enabled)
         plan = self._chapter_watermarks(preview=force)
-        if hasattr(self.canvas_shell, "strip_button") and self.canvas_shell.strip_button.isChecked():
-            self.canvas_shell.strip_view.set_watermarks(plan)
+        if getattr(self.canvas_shell.canvas, "strip_enabled", False):
+            self.canvas_shell.canvas.invalidate_strip_previews()
         preview_settings = plan.get(current_name)
         self.canvas_shell.canvas.set_watermark(preview_settings, visible, current_name)
         if self.watermark_dialog is not None:
             self.watermark_dialog.set_scope_status(
                 enabled, len(self.watermark_settings.get("enabled_pages", [])), len(self.project.pages),
-                (len(self.canvas_shell.strip_view._watermarks.get(current_name, []))
-                 if hasattr(self.canvas_shell, "strip_button") and self.canvas_shell.strip_button.isChecked()
-                 else len(self.canvas_shell.canvas._watermark_items)),
+                len(self.canvas_shell.canvas._watermark_items),
             )
             total_count = 0
             for page in self.project.pages:
@@ -3363,11 +3341,6 @@ class MainWindow(QMainWindow):
 
     def _restore_snapshot(self, snapshot: dict) -> None:
         self._history_timer.stop()
-        strip_view = self.canvas_shell.strip_view
-        strip_state = (
-            (strip_view.transform().m11(), strip_view.mapToScene(strip_view.viewport().rect().center()))
-            if self.canvas_shell.strip_button.isChecked() else None
-        )
         view_state = self.canvas_shell.canvas.view_state()
         self._restoring_state = True
         try:
@@ -3389,15 +3362,17 @@ class MainWindow(QMainWindow):
                 self.images_panel.list.blockSignals(True)
                 self.images_panel.select_page(index)
                 self.images_panel.list.blockSignals(False)
+                strip_page_changed = (
+                    self.canvas_shell.canvas.strip_enabled and index != self.project.active_index
+                )
                 self._set_page(index)
-                self.canvas_shell.canvas.restore_view_state(view_state)
+                if not strip_page_changed:
+                    self.canvas_shell.canvas.restore_view_state(view_state)
                 self._sync_script_panel()
         finally:
             self._restoring_state = False
-        if strip_state is not None:
-            self._toggle_continuous_strip(True)
-            strip_view.set_zoom(round(strip_state[0] * 100))
-            strip_view.centerOn(strip_state[1])
+        # Undo/redo may change any page of the chapter, not only the active one.
+        self.canvas_shell.canvas.invalidate_strip_previews()
         self._update_history_actions()
 
     def undo(self) -> None:
@@ -3450,6 +3425,9 @@ class MainWindow(QMainWindow):
             if finished:
                 finished(result)
         finally:
+            # Chapter-wide OCR, cleaning or translation also changed the
+            # neighbour pages shown in the continuous strip.
+            self.canvas_shell.canvas.invalidate_strip_previews()
             warning, self._task_warning = self._task_warning, None
             if warning:
                 self.task_progress.finish(warning=warning[0], warning_detail=warning[1])
@@ -3549,7 +3527,7 @@ class MainWindow(QMainWindow):
         self.cancel_clean_mask_preview(silent=True)
         self._displayed_page_path = None
         self.canvas_shell.set_strip_mode(False)
-        self.canvas_shell.strip_view.dispose()
+        self._strip_preview_generation += 1
         self.canvas_shell.canvas.clear_page()
         self.canvas_shell.page_label.setText("—  /  —")
         self.inspector.update_page(0, 0)
@@ -3563,13 +3541,10 @@ class MainWindow(QMainWindow):
         if not self.project.pages:
             self._set_empty_canvas()
             return
-        if self.canvas_shell.strip_button.isChecked():
-            source = self.canvas_shell.strip_view.source
-            if source is not None and tuple(self.project.pages) == source.pages and not self._restoring_state:
-                self.canvas_shell.strip_view.jump_to_page(index)
-                return
-            self.canvas_shell.set_strip_mode(False)
-            self.canvas_shell.strip_view.dispose()
+        if self.canvas_shell.canvas.strip_enabled:
+            # Announce the page before its pixels load so the strip keeps the
+            # reader's place and shows the outgoing page as a neighbour.
+            self.canvas_shell.canvas.set_strip_pages(self._strip_page_sizes(), index)
         if self._page_metric_key:
             self.performance.cancel(self._page_metric_key)
         self._page_metric_key = f"page:{index}:{perf_counter()}"
@@ -3615,7 +3590,10 @@ class MainWindow(QMainWindow):
             self.ai_panel.set_style_options(mode, options)
         for mode in ("ocr", "translation"):
             self.ai_panel.set_style_options(mode, {"manga_mode": self._manga_mode_for_key(key)})
-        self.canvas_shell.page_label.setText(f"{index + 1}  /  {len(self.project.pages)}")
+        self.canvas_shell.page_label.setText(
+            f"{index + 1}  /  {len(self.project.pages)}"
+            + (" · Tira" if self.canvas_shell.canvas.strip_enabled else "")
+        )
         self.inspector.update_page(index, len(self.project.pages))
         if same_page:
             self.status.set_page(page.name, page.width, page.height, page.size_label)
@@ -3686,6 +3664,7 @@ class MainWindow(QMainWindow):
         view_state = (
             self.canvas_shell.canvas.view_state()
             if preserve_view
+            else None if self.canvas_shell.canvas.strip_enabled
             else copy.deepcopy(self._page_view_states.get(key))
         )
         selected_indices = self.layers.selected_indices() if preserve_view else []
@@ -3710,7 +3689,7 @@ class MainWindow(QMainWindow):
             self._image_task = None
             final_view_state = (
                 self.canvas_shell.canvas.view_state()
-                if self._displayed_page_path == page.path
+                if self._displayed_page_path == page.path and not self.canvas_shell.canvas.strip_enabled
                 else view_state
             )
             self._displayed_page_path = page.path
@@ -3826,17 +3805,11 @@ class MainWindow(QMainWindow):
 
     def previous_page(self) -> None:
         if self.project.pages:
-            if self.canvas_shell.strip_button.isChecked():
-                self.canvas_shell.strip_view.jump_to_page(self.canvas_shell.strip_view.visible_page() - 1)
-            else:
-                self.images_panel.select_page(max(0, self.project.active_index - 1))
+            self.images_panel.select_page(max(0, self.project.active_index - 1))
 
     def next_page(self) -> None:
         if self.project.pages:
-            if self.canvas_shell.strip_button.isChecked():
-                self.canvas_shell.strip_view.jump_to_page(self.canvas_shell.strip_view.visible_page() + 1)
-            else:
-                self.images_panel.select_page(min(len(self.project.pages) - 1, self.project.active_index + 1))
+            self.images_panel.select_page(min(len(self.project.pages) - 1, self.project.active_index + 1))
 
     def _adjust_zoom(self, delta: int) -> None:
         view = self.canvas_shell.active_view()
@@ -5346,12 +5319,8 @@ class MainWindow(QMainWindow):
         self._record_history()
         self._toast("Texto aplicado", f"Se actualizó la capa {index + 1}.")
 
-    def _strip_editing_controls(self, enabled: bool) -> None:
-        # Page-local controls become available again by double-clicking that
-        # page. A hidden page must never receive edits made from the overview.
-        self.tool_panel.setEnabled(not enabled)
-        self.inspector_scroll.setEnabled(not enabled)
-        self.layers.setEnabled(not enabled)
+    def _strip_page_sizes(self) -> list[tuple[str, int, int]]:
+        return [(page_key(page), int(page.width), int(page.height)) for page in self.project.pages]
 
     def _strip_source(self, include_watermarks: bool = False):
         from core.chapter_strip import ChapterStrip
@@ -5372,49 +5341,132 @@ class MainWindow(QMainWindow):
                             cache_bytes=max(32 * 1024 * 1024, largest_page))
 
     def _toggle_continuous_strip(self, enabled: bool) -> None:
+        """Continuous strip: scroll the whole chapter and edit any page in place.
+
+        The page in the middle of the view is the normal editable canvas (OCR,
+        boxes, text, cleaning, brushes). Pages above and below are composed
+        previews; scrolling or clicking onto one makes it the editable page.
+        Pages stay separate files in the project.
+        """
         shell = self.canvas_shell
-        if enabled and (not self.project.pages or self.current_task is not None):
+        canvas = shell.canvas
+        if enabled and not self.project.pages:
             shell.set_strip_mode(False)
-            self._toast("Tira continua", "Abre un capítulo y espera a que termine el proceso en curso.")
+            self._toast("Tira continua", "Abre un capítulo para ver sus páginas en tira.")
             return
         if enabled:
-            if self._history_timer.isActive():
-                self._history_timer.stop()
-                self._commit_debounced_state()
-            self.cancel_clean_mask_preview(silent=True)
+            if canvas.strip_enabled:
+                return
             self._remember_displayed_page_view()
-            self._page_load_token += 1
-            self._page_request_timer.stop()
-            self._pending_page_load = None
-            if self._image_task is not None:
-                self._image_task.cancel()
-            if self._prefetch_task is not None:
-                self._prefetch_task.cancel()
-            self.prefetch_pool.clear()
-            self.images.clear()
-            self._displayed_page_path = None
+            self._strip_preview_generation += 1
+            self._strip_preview_queue.clear()
             shell.set_strip_mode(True)
-            shell.canvas.clear_page()
-            shell.strip_view.set_source(self._strip_source())
-            shell.strip_view.jump_to_page(self.project.active_index)
-            shell.strip_view.set_watermarks(self._chapter_watermarks(preview=self._watermark_previewing))
-            self._toast("Tira continua", "Arrastra las marcas aquí. Doble clic en una página para editarla; Exportar tira guarda un solo PNG.")
+            canvas.set_strip_mode(True, self._strip_page_sizes(), self.project.active_index)
+            self._strip_page_label()
+            self._toast("Tira continua",
+                        "Desplázate o haz clic en otra página para editarla aquí mismo: OCR, cajas, texto y limpieza funcionan igual que en una página.")
         else:
-            index = shell.strip_view.visible_page() if shell.strip_view.source is not None else self.project.active_index
+            self._strip_preview_generation += 1
+            self._strip_preview_queue.clear()
             shell.set_strip_mode(False)
-            shell.strip_view.dispose()
+            canvas.set_strip_mode(False)
             if self.project.pages:
-                self._set_page(index)
+                canvas.fit_image()
+                self._strip_page_label()
 
-    def _strip_page_visible(self, index: int) -> None:
-        if self.canvas_shell.strip_button.isChecked() and self.project.pages:
-            self.canvas_shell.page_label.setText(f"{index + 1}  /  {len(self.project.pages)} · Tira")
+    def _strip_page_label(self) -> None:
+        if self.project.pages:
+            self.canvas_shell.page_label.setText(
+                f"{self.project.active_index + 1}  /  {len(self.project.pages)}"
+                + (" · Tira" if self.canvas_shell.canvas.strip_enabled else "")
+            )
+
+    def _strip_page_requested(self, index: int) -> None:
+        if not self.project.pages or not 0 <= index < len(self.project.pages):
+            return
+        if index == self.project.active_index:
+            return
+        self.images_panel.list.blockSignals(True)
+        self.images_panel.select_page(index)
+        self.images_panel.list.blockSignals(False)
+        self._set_page(index)
+        if self._page_request_timer.isActive():
+            # Scrolling across a boundary is a deliberate move, not rapid
+            # navigation through the list: load the page right away.
+            self._page_request_timer.stop()
+            self._start_pending_page_load()
 
     def _edit_strip_page(self, index: int) -> None:
-        self.canvas_shell.set_strip_mode(False)
-        self.canvas_shell.strip_view.dispose()
         self.images_panel.select_page(index)
         self._set_page(index)
+
+    def _render_strip_previews(self, keys) -> None:
+        """Compose neighbour pages (text, cleaning, marks) off the UI thread."""
+        if not self.canvas_shell.canvas.strip_enabled:
+            return
+        for key in keys:
+            if key not in self._strip_preview_queue:
+                self._strip_preview_queue.append(key)
+        self._start_strip_preview_task()
+
+    def _start_strip_preview_task(self) -> None:
+        if self._strip_preview_task is not None or not self._strip_preview_queue:
+            return
+        canvas = self.canvas_shell.canvas
+        wanted = set(canvas.strip_neighbour_keys())
+        self._strip_preview_queue = [key for key in self._strip_preview_queue if key in wanted]
+        if not self._strip_preview_queue:
+            return
+        key = self._strip_preview_queue.pop(0)
+        page = next((page for page in self.project.pages if page_key(page) == key), None)
+        if page is None:
+            QTimer.singleShot(0, self._start_strip_preview_task)
+            return
+        from core.chapter_strip import ChapterStrip
+        styles = copy.deepcopy(self.page_styles.get(key, {}))
+        styles.pop("watermark", None)
+        mark = self._chapter_watermarks(preview=self._watermark_previewing).get(page.name)
+        if mark is not None and (self._watermark_previewing
+                                 or page.name in self.watermark_settings.get("enabled_pages", [])):
+            styles["watermark"] = mark
+        source = ChapterStrip([page], {key: copy.deepcopy(self.page_regions.get(key, []))},
+                              {key: self.clean_results[key]} if key in self.clean_results else {},
+                              {key: styles}, cache_bytes=0)
+        generation = self._strip_preview_generation
+        limit = canvas.STRIP_PREVIEW_PIXELS
+
+        def render(_progress, cancelled):
+            if cancelled():
+                return None
+            image = source.render_page(0, cache=False)
+            scale = min(1.0, (limit / max(1, image.width * image.height)) ** 0.5)
+            if scale < 1.0:
+                from PIL import Image
+                image = image.resize((max(1, round(image.width * scale)), max(1, round(image.height * scale))),
+                                     Image.Resampling.LANCZOS)
+            raw = image.tobytes()
+            return QImage(raw, image.width, image.height, image.width * 3, QImage.Format_RGB888).copy()
+
+        task = ModelTask(render)
+        self._strip_preview_task = task
+
+        def done(image) -> None:
+            if self._strip_preview_task is task:
+                self._strip_preview_task = None
+            if generation == self._strip_preview_generation and image is not None:
+                self.canvas_shell.canvas.set_strip_preview(key, image)
+            self._start_strip_preview_task()
+
+        def failed(message) -> None:
+            if self._strip_preview_task is task:
+                self._strip_preview_task = None
+            if message != "Operación cancelada":
+                logging.getLogger(__name__).warning("Vista previa de tira (%s): %s", key, message)
+            self._start_strip_preview_task()
+
+        task.signals.completed.connect(done)
+        task.signals.failed.connect(failed)
+        self.prefetch_pool.start(task)
 
     def _export_folder(self) -> Path:
         """Where exports go by default: the open project's or chapter's folder.
@@ -5465,9 +5517,6 @@ class MainWindow(QMainWindow):
         if box.clickedButton() is not remove_button:
             return
         self.cancel_clean_mask_preview(silent=True)
-        if self.canvas_shell.strip_button.isChecked():
-            self.canvas_shell.set_strip_mode(False)
-            self.canvas_shell.strip_view.dispose()
         key = page_key(page)
         for store in (self.page_regions, self.clean_results, self.page_texts, self.page_styles,
                       self._page_view_states, self._page_failures):
@@ -5868,7 +5917,7 @@ class MainWindow(QMainWindow):
         self._page_load_token += 1
         if self._image_task is not None:
             self._image_task.cancel()
-        self.canvas_shell.strip_view.dispose()
+        self._strip_preview_generation += 1
         self._remember_displayed_page_view()
         if self._update_check_task is not None:
             self._update_check_task.cancel()
