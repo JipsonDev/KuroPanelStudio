@@ -1,6 +1,6 @@
 param(
     [ValidatePattern('^\d+\.\d+\.\d+$')]
-    [string]$Version = "0.2.28",
+    [string]$Version = "0.2.31",
     [switch]$LocalOnly,
     # Carpeta con paginas de muestra para calibrar la copia INT8 (mas rapida
     # en CPU) del modelo de mascara de texto. Sin ella solo se genera FP32.
