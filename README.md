@@ -1,5 +1,13 @@
 # KuroPanel Studio
 
+[![Release](https://img.shields.io/github/v/release/JipsonDev/KuroPanelStudio?label=versi%C3%B3n)](https://github.com/JipsonDev/KuroPanelStudio/releases/latest)
+[![Tests](https://github.com/JipsonDev/KuroPanelStudio/actions/workflows/tests.yml/badge.svg)](https://github.com/JipsonDev/KuroPanelStudio/actions/workflows/tests.yml)
+[![Descargas](https://img.shields.io/github/downloads/JipsonDev/KuroPanelStudio/total?label=descargas)](https://github.com/JipsonDev/KuroPanelStudio/releases)
+![Windows x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D6)
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)
+
+**Español** · [English](README.en.md)
+
 Editor de escritorio para OCR, traducción, limpieza y typpeo de manhua, manhwa
 y manga. Está construido con Python, PySide6, OpenCV y ONNX Runtime.
 
@@ -335,9 +343,12 @@ modificado con IA. Una contribución debe explicar qué cambia, cómo fue probad
 y qué riesgos conocidos conserva. No incluyas claves API, material con derechos
 de terceros ni archivos personales.
 
+Consulta la [guía de contribución](CONTRIBUTING.md) para preparar el entorno y
+enviar un pull request. Los problemas de seguridad se reportan de forma privada
+según [SECURITY.md](SECURITY.md).
+
 ## Licencia
 
-La licencia pública todavía debe ser elegida por el propietario antes de abrir
-el repositorio. Hasta que exista un archivo `LICENSE`, el código conserva los
+La licencia del código todavía no está definida. Hasta que exista un archivo `LICENSE`, el código conserva los
 derechos predeterminados de autor y no se concede automáticamente permiso para
 redistribuirlo o modificarlo.
