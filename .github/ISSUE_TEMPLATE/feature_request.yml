@@ -1,0 +1,31 @@
+name: Proponer una mejora / Feature request
+description: Sugiere una función nueva o un cambio. / Suggest a new feature or change.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema / Problem
+      description: ¿Qué intentas hacer y qué te lo impide hoy?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Propuesta / Proposal
+      description: Cómo te gustaría que funcionara.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas / Alternatives
+      description: Otras soluciones o herramientas que hayas probado.
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Contexto adicional / Additional context
+      description: Capturas, ejemplos o referencias (solo material que puedas compartir legalmente).

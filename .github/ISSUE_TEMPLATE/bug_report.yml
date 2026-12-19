@@ -1,0 +1,88 @@
+name: Reportar un error / Bug report
+description: Algo no funciona como debería. / Something doesn't work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por reportarlo. **No incluyas claves API** ni páginas que no puedas compartir legalmente.
+        Thanks for reporting. **Do not include API keys** or pages you can't legally share.
+
+  - type: input
+    id: version
+    attributes:
+      label: Versión / Version
+      description: Menú de aplicación → Acerca de, o la etiqueta de la Release.
+      placeholder: "0.2.31"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: Instalación / Installation
+      options:
+        - Instalador .exe / .exe installer
+        - Código fuente (CPU) / Source (CPU)
+        - Código fuente (GPU / CUDA) / Source (GPU / CUDA)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área / Area
+      multiple: true
+      options:
+        - Detección YOLO / YOLO detection
+        - OCR
+        - Traducción / Translation
+        - Limpieza (MI-GAN / LaMa) / Cleaning
+        - Typpeo / Typesetting
+        - Tira continua / Continuous strip
+        - Marcas de agua / Watermarks
+        - Proyectos y exportación / Projects & export
+        - PSD/PSB
+        - Actualizaciones / Updater
+        - Interfaz / UI
+        - Otro / Other
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducirlo / Steps to reproduce
+      placeholder: |
+        1. Abrir ...
+        2. Pulsar ...
+        3. Ver el error
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Qué esperabas y qué pasó / Expected vs actual behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: system
+    attributes:
+      label: Sistema / System
+      description: Windows, CPU, RAM, GPU y versión del driver si usas CUDA.
+      placeholder: "Windows 11 23H2, Ryzen 5 5600, 16 GB RAM, RTX 3060 (driver 560.xx)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Registro o mensaje de error / Log or error message
+      description: Pega el texto del error. Revisa que no contenga claves ni rutas privadas.
+      render: text
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Capturas o muestras / Screenshots or samples
+      description: Solo material que puedas compartir legalmente.
