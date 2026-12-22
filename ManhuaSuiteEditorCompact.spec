@@ -34,12 +34,6 @@ datas += pyphen_datas
 binaries += pyphen_binaries
 hiddenimports += pyphen_hidden
 
-# The page review with Claude imports its SDK only when it is used.
-anthropic_datas, anthropic_binaries, anthropic_hidden = collect_all("anthropic")
-datas += anthropic_datas
-binaries += anthropic_binaries
-hiddenimports += anthropic_hidden
-
 # PSD support selects compositors dynamically, so retain its resources.
 package_datas, package_binaries, package_hidden = collect_all("psd_tools")
 datas += package_datas

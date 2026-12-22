@@ -8,5 +8,4 @@ numpy>=1.26
 opencv-python>=4.10
 requests>=2.31
 pyphen>=0.16
-anthropic>=2.25,<3
 onnxruntime>=1.19

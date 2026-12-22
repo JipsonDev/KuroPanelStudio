@@ -11,7 +11,6 @@ from core.performance_manager import resource_policy
 from core.ocr_manager import (OCRManager, OCRConfigurationError, ALIBABA_COMPATIBLE_URL,
                               OCR_DEFAULT_MODELS, OCR_PROVIDERS)
 from core.failure_messages import describe_failure
-from core.page_reviewer import CREDENTIAL as REVIEW_CREDENTIAL
 
 
 class SettingsDialog(QDialog):
@@ -62,15 +61,6 @@ class SettingsDialog(QDialog):
             )
             form.addRow(f"{name} API key", field)
             self.key_fields[name] = field
-        # Only reviews finished pages, so it is not among the translators.
-        review_key = QLineEdit()
-        review_key.setEchoMode(QLineEdit.Password)
-        review_key.setText(credentials.get(REVIEW_CREDENTIAL))
-        review_key.setPlaceholderText("Sin configurar")
-        review_key.setClearButtonEnabled(True)
-        review_key.setToolTip("Para revisar páginas terminadas con Opus 5.6. Se crea en platform.claude.com y se paga por uso.")
-        form.addRow("Anthropic API key (revisión)", review_key)
-        self.key_fields[REVIEW_CREDENTIAL] = review_key
         self.show_keys = QCheckBox("Mostrar claves")
         self.show_keys.toggled.connect(self._set_keys_visible)
         form.addRow("", self.show_keys)

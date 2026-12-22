@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from PySide6.QtCore import QFile, QFileSystemWatcher, QPoint, QRectF, QThreadPool, QTimer, Qt
+from PySide6.QtCore import QFile, QFileSystemWatcher, QPoint, QThreadPool, QTimer, Qt
 from PySide6.QtGui import QAction, QGuiApplication, QImage, QKeySequence
 from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QLineEdit, QPlainTextEdit, QTextEdit, QDialog, QHBoxLayout, QMainWindow, QMessageBox, QProgressDialog, QScrollArea, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
@@ -52,7 +52,6 @@ from core.retouch_layers import (
 )
 from core.settings_manager import SettingsManager
 from core.ai_text_mask import MODEL_FILENAME
-from core.page_reviewer import CLEANING_KINDS
 from core.mask_training import MIN_SAMPLES, installed_report, remove_user_model, sample_ids
 from core.stroke_engine import StrokeEngine
 from core.text_transfer import (
@@ -192,8 +191,6 @@ class MainWindow(QMainWindow):
         # and make it look permanently attached to the canvas.
         self._clean_mask_request_id = 0
         self._quality_dialog: CleaningQualityDialog | None = None
-        self._review_dialog = None
-        self._review_jump = 0
         self._dropped_mask: dict | None = None  # cancelled with Esc; Ctrl+Z brings it back
         self._unapplied_mask: dict | None = None  # being applied; comes back if that fails
         self._quality_review_entries: dict[str, list[dict]] = {}
@@ -828,10 +825,6 @@ class MainWindow(QMainWindow):
             self.cancel_clean_mask_preview()
         elif action == "open_clean_quality":
             self.open_clean_quality()
-        elif action == "review_page":
-            self.review_pages(chapter=False)
-        elif action == "review_chapter":
-            self.review_pages(chapter=True)
         elif action == "train_mask":
             self.train_mask_model()
         elif action == "restore_mask_model":
@@ -6082,140 +6075,6 @@ class MainWindow(QMainWindow):
             self._toast("Página quitada", f"«{page.name}» salió del capítulo"
                         + (" y está en la Papelera." if trashed else "; el archivo original sigue en su carpeta."))
 
-    def review_pages(self, chapter: bool) -> None:
-        """Ask Opus 5.6 to look at the finished page, or at every finished page."""
-        from core import page_reviewer
-
-        if self.current_task is not None:
-            self._toast("Proceso en curso", "Espera a que termine el proceso antes de revisar.", "warning")
-            return
-
-        def finished(page) -> bool:
-            key = page_key(page)
-            return bool(page.path) and (
-                any(str(region.get("applied_text") or "").strip() for region in self.page_regions.get(key, []))
-                or bool(self.clean_results.get(key, {}).get("patches"))
-            )
-
-        candidates = self.project.pages if chapter else [self.project.active_page] if self.project.pages else []
-        pages = [page for page in candidates if finished(page)]
-        if not pages:
-            self._toast("Sin páginas terminadas", "Limpia la página y aplica la traducción antes de revisarla.", "warning")
-            return
-        key = self.credentials.get(page_reviewer.CREDENTIAL) or os.environ.get("ANTHROPIC_API_KEY", "")
-        tiles, cost = page_reviewer.estimate_cost([(page.width, page.height) for page in pages])
-        box = QMessageBox(self)
-        box.setWindowTitle("Revisar con Opus 5.6")
-        if not key:
-            box.setText("Hace falta tu clave de API de Anthropic")
-            box.setInformativeText(
-                "Opus 5.6 compara la página original con la terminada y señala el texto mal puesto o mal borrado. "
-                "Se paga por uso con tu cuenta de Anthropic; la suscripción a Claude no lo incluye."
-            )
-            go = box.addButton("Poner la clave", QMessageBox.AcceptRole)
-            box.addButton("Cancelar", QMessageBox.RejectRole)
-            box.exec()
-            if box.clickedButton() is go:
-                self.open_settings("credentials")
-            return
-        box.setText(f"{len(pages)} página(s) · unos {self._decimal(max(0.01, cost))} US$")
-        box.setInformativeText(
-            "Se envían a Anthropic la página original, la terminada y los textos de sus cajas. "
-            f"El precio es una estimación para {tiles} parte(s); lo que no haya cambiado desde la última revisión no se paga."
-        )
-        go = box.addButton("Revisar", QMessageBox.AcceptRole)
-        box.addButton("Cancelar", QMessageBox.RejectRole)
-        box.exec()
-        if box.clickedButton() is not go:
-            return
-
-        jobs = []
-        for page in pages:
-            identity = page_key(page)
-            regions = copy.deepcopy(self.page_regions.get(identity, []))
-            clean_result = self.clean_results.get(identity)
-            if clean_result:
-                clean_result = {**clean_result, "patches": list(clean_result.get("patches", []))}
-            styles = copy.deepcopy(self.page_styles.get(identity, {}))
-            styles.pop("watermark", None)
-
-            def load(page=page, regions=regions, clean_result=clean_result, styles=styles):
-                from core.export_manager import compose_page
-                from core.psd_manager import load_source_image
-                original = load_source_image(page.path, styles.get("source_layers", {}))
-                return original, compose_page(page, regions, clean_result, styles), regions
-
-            jobs.append((identity, len(page_reviewer.page_tiles(page.width, page.height)), load))
-        reviewer = page_reviewer.PageReviewer(self.learning.path.parent.parent / "Reviews", key)
-        language = "English" if self.settings.data["general"].get("ui_language") == "en" else "Spanish"
-        self._start_task(
-            lambda progress, cancelled: reviewer.review(jobs, language, progress, cancelled),
-            "Revisión del capítulo" if chapter else "Revisión de la página", "Revisión terminada.",
-            lambda results: self._show_page_review(results, reviewer.usage),
-            stage="Opus 5.6 está mirando las páginas…", page_bound=False,
-        )
-
-    def _decimal(self, value: float) -> str:
-        text = f"{value:.2f}"
-        return text if self.settings.data["general"].get("ui_language") == "en" else text.replace(".", ",")
-
-    def _show_page_review(self, results: dict, usage: dict) -> None:
-        from core.page_reviewer import usage_cost
-        from ui.page_review_dialog import PageReviewDialog
-
-        names = {page_key(page): page.name for page in self.project.pages}
-        found = [
-            (key, names[key], issue) for key, review in results.items() if key in names for issue in review.issues
-        ]
-        cost = usage_cost(usage)
-        paid = f"unos {self._decimal(cost)} US$" if cost >= 0.005 else "menos de 0,01 US$" if cost else "sin coste, ya estaba revisado"
-        found.sort(key=lambda item: item[2]["severity"] != "high")
-        opinion = "Es una opinión: decide tú qué corregir." if found else "No encontró nada que corregir."
-        failed = [names[key] for key, review in results.items() if key in names and review.failed]
-        warning = ""
-        if failed:
-            reason = next(review.failed[0] for review in results.values() if review.failed)
-            warning = f"Sin revisar del todo: {', '.join(failed)}. {reason} Vuelve a lanzarla; solo se paga lo que falta."
-        if self._review_dialog is not None:
-            self._review_dialog.close()
-        self._review_dialog = PageReviewDialog(
-            found, f"{len(results)} página(s) revisadas · {paid}. {opinion}", warning, self,
-        )
-        self._review_dialog.issue_selected.connect(self._open_review_issue)
-        # Over the page list: the page and the tools stay in view.
-        self._review_dialog.move(self.workspace.mapToGlobal(QPoint(8, 8)))
-        self._review_dialog.show()
-
-    def _open_review_issue(self, key: str, issue: dict) -> None:
-        """Open the page of a reported problem, with the right tool in hand."""
-        index = next((number for number, page in enumerate(self.project.pages) if page_key(page) == key), None)
-        if index is None:
-            return
-        self._review_jump += 1
-        if index != self.project.active_index:
-            self.images_panel.select_page(index)
-            if index != self.project.active_index:
-                self._set_page(index)
-        self._show_review_issue(index, issue, self._review_jump)
-
-    def _show_review_issue(self, index: int, issue: dict, jump: int, waited: int = 0) -> None:
-        if jump != self._review_jump or index != self.project.active_index:
-            return  # another problem or page was chosen while this one loaded
-        if self._displayed_page_path != self.project.pages[index].path:
-            if waited < 100:
-                QTimer.singleShot(100, lambda: self._show_review_issue(index, issue, jump, waited + 1))
-            return
-        cleaning = issue["kind"] in CLEANING_KINDS
-        box = next((number for number, region in enumerate(self.regions)
-                    if issue["region_id"] and str(region.get("id", "")) == issue["region_id"]), None)
-        if box is not None:
-            self.layers.set_selected_indices([box], box)
-        if cleaning:
-            self._sidebar_changed("Procesar")
-            self.ai_panel.mode_buttons["clean"].setChecked(True)
-            self._set_brush_mode("mask")
-        self.canvas_shell.canvas.show_area(QRectF(issue["x"], issue["y"], issue["width"], issue["height"]))
-
     def save_for_upload(self) -> None:
         """Export the chapter as numbered slices of one height, plus a .zip."""
         from ui.upload_export_dialog import UploadExportDialog
@@ -6574,7 +6433,7 @@ class MainWindow(QMainWindow):
             purge_stitched_files()
         except Exception:
             pass
-        if self.current_task is not None and self._active_operation_name.startswith(("Revisión", "Reentrenamiento")):
+        if self.current_task is not None and self._active_operation_name.startswith("Reentrenamiento"):
             self.current_task.cancel()
         # A closed window may remain alive while a worker finishes. Its timers
         # must not enqueue new page/model work after the process is disposed.

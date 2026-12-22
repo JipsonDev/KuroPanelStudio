@@ -317,18 +317,6 @@ ES_TO_EN = {
     "Pinta lo que falta por borrar": "Paint what is still to be erased",
     "Hay 30 máscaras corregidas. Está en Limpiar › Motor de limpieza.":
         "There are 30 corrected masks. It is in Clean › Cleaning engine.",
-    "SIN PROBLEMAS": "NO PROBLEMS", "REVISIÓN INCOMPLETA": "INCOMPLETE REVIEW",
-    "Importante · Texto original sin borrar": "Important · Original text not erased",
-    "Importante · Dibujo o borde dañado": "Important · Damaged art or outline",
-    "Importante · El texto se sale del globo": "Important · Text crosses the balloon",
-    "Importante · Texto mal colocado": "Important · Badly placed text",
-    "Importante · Texto difícil de leer": "Important · Text hard to read",
-    "Importante · Falta la traducción": "Important · Missing translation",
-    "Anthropic rechazó la clave": "Anthropic rejected the key",
-    "La cuenta de Anthropic no tiene saldo": "The Anthropic account has no credit",
-    "Anthropic no aceptó la petición": "Anthropic did not accept the request",
-    "Anthropic está saturado o alcanzaste su límite": "Anthropic is overloaded or you reached its limit",
-    "Se cortó la conexión con Anthropic": "The connection to Anthropic was lost",
     "Diálogo, grito, narración… Cada rol trae su fuente, tamaño y color.":
         "Dialogue, shout, narration… Each role brings its font, size and color.",
     "Elige la biblioteca y el proyecto. La fuente de cada caja se elige arriba.":
@@ -336,31 +324,6 @@ ES_TO_EN = {
     "La fuente de cada caja se elige arriba. El proyecto no cambiará durante este capítulo.":
         "The font of each box is chosen above. The project will not change during this chapter.",
     "Ahora elige arriba la fuente de cada caja.": "Now choose the font of each box above.",
-    "Revisar página con Opus 5.6…": "Review page with Opus 5.6…",
-    "Revisar capítulo con Opus 5.6…": "Review chapter with Opus 5.6…",
-    "Revisar con Opus 5.6": "Review with Opus 5.6", "Revisar": "Review",
-    "Hace falta tu clave de API de Anthropic": "Your Anthropic API key is needed",
-    "Opus 5.6 compara la página original con la terminada y señala el texto mal puesto o mal borrado. "
-    "Se paga por uso con tu cuenta de Anthropic; la suscripción a Claude no lo incluye.":
-        "Opus 5.6 compares the original page with the finished one and points out badly placed or badly erased text. "
-        "It is billed by use to your Anthropic account; the Claude subscription does not include it.",
-    "Poner la clave": "Enter the key",
-    "Sin páginas terminadas": "No finished pages",
-    "Limpia la página y aplica la traducción antes de revisarla.":
-        "Clean the page and apply the translation before reviewing it.",
-    "Opus 5.6 está mirando las páginas…": "Opus 5.6 is looking at the pages…",
-    "Revisión de páginas": "Page review", "NADA PENDIENTE": "NOTHING PENDING",
-    "Texto original sin borrar": "Original text not erased",
-    "Dibujo o borde dañado": "Damaged art or outline",
-    "El texto se sale del globo": "Text crosses the balloon",
-    "Texto mal colocado": "Badly placed text",
-    "Texto difícil de leer": "Text hard to read",
-    "Falta la traducción": "Missing translation",
-    "Corregir borrado": "Fix erasing", "Ir a la caja": "Go to box", "Ver en la página": "Show on page",
-    "Resuelto": "Solved",
-    "Anthropic API key (revisión)": "Anthropic API key (review)",
-    "Para revisar páginas terminadas con Opus 5.6. Se crea en platform.claude.com y se paga por uso.":
-        "To review finished pages with Opus 5.6. Create it at platform.claude.com; it is billed by use.",
     "Arrastra para comparar limpieza y original": "Drag to compare clean and original",
     "Abre un capítulo para comenzar": "Open a chapter to begin",
     "Editando en el lienzo · Ctrl+Enter guarda · Esc cancela":
@@ -1040,31 +1003,10 @@ PATTERNS = (
     (r"^(\d+) máscara\(s\) corregidas\.$", r"\1 corrected masks."),
     (r"^Usando la IA ajustada con (\d+) máscaras \((.*)\)\. (\d+) máscara\(s\) corregidas\.$",
      r"Using the AI adjusted with \1 masks (\2). \3 corrected masks."),
-    (r"^(\d+) POR REVISAR$", r"\1 TO REVIEW"),
-    (r"^(\d+) página\(s\) · unos ([\d.,]+) US\$$", r"\1 page(s) · about US$\2"),
-    (r"^Se envían a Anthropic la página original, la terminada y los textos de sus cajas\. "
-     r"El precio es una estimación para (\d+) parte\(s\); lo que no haya cambiado desde la última revisión no se paga\.$",
-     r"The original page, the finished one and the texts of its boxes are sent to Anthropic. "
-     r"The price is an estimate for \1 part(s); what has not changed since the last review is not billed."),
-    (r"^(\d+) página\(s\) revisadas · unos ([\d.,]+) US\$\. Es una opinión: decide tú qué corregir\.$",
-     r"\1 page(s) reviewed · about US$\2. It is an opinion: you decide what to fix."),
-    (r"^(\d+) página\(s\) revisadas · unos ([\d.,]+) US\$\. No encontró nada que corregir\.$",
-     r"\1 page(s) reviewed · about US$\2. It found nothing to fix."),
-    (r"^(\d+) página\(s\) revisadas · menos de 0,01 US\$\. Es una opinión: decide tú qué corregir\.$",
-     r"\1 page(s) reviewed · less than US$0.01. It is an opinion: you decide what to fix."),
-    (r"^(\d+) página\(s\) revisadas · menos de 0,01 US\$\. No encontró nada que corregir\.$",
-     r"\1 page(s) reviewed · less than US$0.01. It found nothing to fix."),
-    (r"^(\d+) página\(s\) revisadas · sin coste, ya estaba revisado\. Es una opinión: decide tú qué corregir\.$",
-     r"\1 page(s) reviewed · free, already reviewed. It is an opinion: you decide what to fix."),
-    (r"^(\d+) página\(s\) revisadas · sin coste, ya estaba revisado\. No encontró nada que corregir\.$",
-     r"\1 page(s) reviewed · free, already reviewed. It found nothing to fix."),
-    (r"^Sin revisar del todo: (.+?)\. (.+) Vuelve a lanzarla; solo se paga lo que falta\.$",
-     r"Not fully reviewed: \1. \2 Run it again; only what is missing is billed."),
     (r"^Máscara (?:manual lista|editada) · ([\d.,]+) píxeles$", r"Mask edited · \1 pixels"),
     (r"^En cajas que no usó para aprender arregla el (\d+%) de lo que antes fallaba\. "
      r"Puedes volver a la original en Motor de limpieza\.$",
      r"On boxes it did not learn from it fixes \1 of what used to fail. You can go back in Cleaning engine."),
-    (r"^(.+) · Caja (\d+)$", r"\1 · Box \2"),
     (r"^(.+) · (\d+) rotuladas$", r"\1 · \2 typeset"),
 )
 

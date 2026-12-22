@@ -1599,23 +1599,6 @@ class CanvasView(QGraphicsView):
             if index < len(self._text_items):
                 self._text_items[index].setOpacity(value / 100.0)
 
-    def show_area(self, rect: QRectF) -> None:
-        """Bring a part of the page to the middle and outline it for a moment."""
-        # Close enough to see it, never farther than the user already was.
-        fits = 100 * min(self.viewport().width() / (rect.width() + 160),
-                         self.viewport().height() / (rect.height() + 160))
-        self.set_zoom(max(self._zoom, int(min(100, fits))))
-        self.centerOn(rect.center())
-        outline = QGraphicsRectItem(rect.adjusted(-10, -10, 10, 10))
-        pen = QPen(QColor("#E7BC64"), 3)
-        pen.setCosmetic(True)
-        outline.setPen(pen)
-        outline.setZValue(10_000)
-        outline.setAcceptedMouseButtons(Qt.NoButton)
-        outline.setAcceptHoverEvents(False)
-        self.scene.addItem(outline)
-        QTimer.singleShot(3000, lambda: outline.scene() is not None and self.scene.removeItem(outline))
-
     def select_region(self, index: int) -> None:
         self.select_regions([index], index)
 

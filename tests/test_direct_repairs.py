@@ -11,7 +11,6 @@ from PySide6.QtCore import QPoint, QPointF, QRect, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLineEdit
 
-from core.page_reviewer import PageReview
 from core.project_manager import Page
 from ui.main_window import MainWindow
 
@@ -152,29 +151,6 @@ def test_notices_leave_the_tabs_the_page_and_the_main_action_free(window, width)
         for widget in (panel.mode_selector, panel.action_footer, window.canvas_shell.canvas):
             assert not area(toast).intersects(area(widget))
         assert window.rect().contains(area(toast))
-
-
-def test_a_review_problem_opens_its_page_and_box(window):
-    second = window.project.pages[1]
-    window.page_regions[str(second.path)] = [
-        {"id": "x", "x": 10, "y": 10, "width": 90, "height": 90, "applied_text": "a"},
-        {"id": "y", "x": 300, "y": 400, "width": 200, "height": 100, "applied_text": "b"},
-    ]
-    problem = {"kind": "overflow", "severity": "low", "region_id": "y", "box": 2, "x": 300, "y": 400, "width": 200,
-               "height": 100, "explanation": "Toca el borde."}
-    window._show_page_review({str(second.path): PageReview([problem], 1)}, {"input": 0, "output": 0})
-    row = window._review_dialog.rows[0]
-    row.show_button.click()
-    wait_for(lambda: window._displayed_page_path == second.path and window.layers.current_index() == 1)
-    row.solved_button.click()
-    assert window._review_dialog.rows == []
-
-
-def test_a_review_without_a_key_asks_for_it_and_sends_nothing(window, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    with patch("ui.main_window.QMessageBox.exec"), patch.object(window, "_start_task") as start:
-        window.review_pages(chapter=False)
-    assert not start.called
 
 
 def test_strokes_survive_escape_a_busy_app_and_a_failed_cleaning(window):

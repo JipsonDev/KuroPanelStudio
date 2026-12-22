@@ -6,7 +6,6 @@
 - **Ctrl + clic selecciona varias cajas** en la página. Antes borraba la caja; para borrar usa Supr o el menú de la caja.
 - **La fuente del proyecto (diálogo, grito…) está arriba en Texto**, sin abrir ninguna sección.
 - **Los avisos ya no tapan OCR, Traducir y Limpiar**: salen al pie de la lista de páginas.
-- **Revisión con Opus 5.6** en *Exportar → Revisar página* o *Revisar capítulo*. Compara la página original con la terminada y señala texto mal puesto o mal borrado; cada aviso te lleva al sitio con la herramienta lista. Necesita tu clave de API de Anthropic, avisa del precio antes de enviar y no vuelve a cobrar lo que no cambió. Ver [docs/revision-opus.md](docs/revision-opus.md).
 - **Reentrenar la IA de borrado con tus máscaras.** Con 30 máscaras corregidas se activa el botón en *Limpiar → Motor de limpieza*. Se hace en tu equipo, solo se usa si mejora en cajas que no vio al aprender y se puede volver a la original.
 - **Aprende de tus correcciones de typeo.** Cuando corriges igual tres cajas parecidas (tipo de globo, fuente, tamaño, mayúsculas, color o contorno), **Texto** lo sugiere en las demás: *Aplicar*, *En el capítulo* o *Ignorar*. Con cinco que coincidan se aplica solo al traducir. Nunca cambia lo que elegiste a mano, y Ctrl+Z también retira lo aprendido.
 - **Aprende cuánto margen necesita el borrado.** Si añades máscara alrededor de las letras en varias cajas, las siguientes máscaras salen más anchas (hasta 6 px en globos lisos, sin tocar el contorno, y 3 px sobre dibujo).
