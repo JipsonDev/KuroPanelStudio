@@ -1,5 +1,14 @@
 # Historial de cambios
 
+## Sin publicar
+
+- **Aprende de tus correcciones de typeo.** Cuando corriges igual tres cajas parecidas (tipo de globo, fuente, tamaño, mayúsculas, color o contorno), **Texto** lo sugiere en las demás: *Aplicar*, *En el capítulo* o *Ignorar*. Con cinco que coincidan se aplica solo al traducir. Nunca cambia lo que elegiste a mano, y Ctrl+Z también retira lo aprendido.
+- **Aprende cuánto margen necesita el borrado.** Si añades máscara alrededor de las letras en varias cajas, las siguientes máscaras salen más anchas (hasta 6 px), sin tocar el contorno del globo en globos lisos.
+- Lo aprendido se guarda por proyecto en tu equipo, no se envía a ningún servicio y se puede borrar en *Configuración → Perfiles de fuentes*. Ver [docs/aprendizaje.md](docs/aprendizaje.md).
+- **Editar varias cajas a la vez** solo cambia el valor que tocas. Antes, cambiar el tamaño de un grito y un diálogo juntos les ponía a los dos la misma fuente, grosor y forma.
+- **Pintar máscara sobre un globo ya limpio** ya no hace reaparecer el texto borrado antes.
+- La revisión de limpieza muestra el globo alrededor del texto, para ver si el borde quedó dañado.
+
 ## 0.2.31 — tira continua editable y borrado de texto con IA
 
 - **Editar en la tira continua.** La tira ya no es solo para mirar: la página que ocupa el centro de la vista es el lienzo normal, así que OCR, detección, cajas, texto, traducción, limpieza, pinceles y marcas funcionan ahí sin salir de la tira. Al desplazarte hasta la página siguiente o anterior, o al hacer clic en ella, pasa a ser la editable y la vista sigue en el mismo sitio. Las vecinas se ven con sus textos y limpieza, y se actualizan al terminar un proceso del capítulo o al deshacer. Ver [docs/continuous-strip.md](docs/continuous-strip.md).

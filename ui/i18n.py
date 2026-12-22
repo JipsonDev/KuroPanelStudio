@@ -16,6 +16,13 @@ from PySide6.QtWidgets import (
 
 
 ES_TO_EN = {
+    "Aplicar": "Apply",
+    "En el capítulo": "Whole chapter",
+    "Ignorar": "Ignore",
+    "Quitar": "Remove",
+    "Aprendido de tus correcciones": "Learned from your corrections",
+    "Aplicar lo aprendido al traducir": "Apply what was learned when translating",
+    "Olvidar lo aprendido de este proyecto": "Forget what this project taught",
     "Eliminar última": "Delete last",
     "Eliminar todas": "Delete all",
     "Caja seleccionada": "Selected box",

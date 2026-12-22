@@ -214,6 +214,7 @@ QFrame#AIPanel QPushButton { font-size: 12px; }
 QFrame#AIPanel QComboBox { font-size: 12px; }
 QFrame#TextQuickCard { background: #2A2C30; border: 1px solid #33445A; border-radius: 10px; }
 QFrame#TextQuickCard QPushButton { text-align: left; padding-left: 12px; }
+QFrame#LearnedRow { background: #2A2C30; border: 1px solid #3B3D42; border-radius: 4px; }
 QLabel#TextSelectionStatus { background: #2A2C30; border: 1px solid #33445A; border-radius: 8px; color: #DEE0E4; padding: 9px 11px; }
 QLabel#TextFontPreview { background: #2A2C30; border: 1px solid #33445A; border-radius: 8px; color: #EEEFF1; padding: 6px; }
 QFrame#AIActionFooterPage { background: #222326; border-top: 1px solid #3B3D42; border: 0; border-radius: 0; }

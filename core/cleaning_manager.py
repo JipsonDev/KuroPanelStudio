@@ -25,7 +25,7 @@ from core.glyph_completion import (
 from core.bubble_mask import colour_connected_balloon_mask, protect_flat_balloon_border
 from core.ai_text_mask import (
     SEGMENT_MARGIN, ComicTextSegmenter, build_ai_text_mask, coarse_scales, complete_dashes, fit_balloon_gradient,
-    guard_flat_balloon, keep_components_near, paper_around_letters, protect_drawn_lines,
+    grow_mask, guard_flat_balloon, keep_components_near, paper_around_letters, protect_drawn_lines,
     render_balloon_gradient,
 )
 
@@ -2998,11 +2998,18 @@ class CleaningManager:
             self.ai_text_mask_active(),
         )
 
+    @staticmethod
+    def _growth_key(region: dict) -> tuple:
+        """Learned mask margins of a box; empty without them, as before."""
+        growth = region.get("mask_growth") or {}
+        return tuple(sorted((str(name), int(value)) for name, value in growth.items() if int(value) > 0))
+
     def _mask_cache_key(
         self, image_path: Path, regions: list[dict], source_states: dict[str, dict] | None = None,
     ) -> tuple:
         boxes = tuple(
-            (int(region["x"]), int(region["y"]), int(region["width"]), int(region["height"]))
+            (int(region["x"]), int(region["y"]), int(region["width"]), int(region["height"]),
+             *CleaningManager._growth_key(region))
             for region in regions
         )
         return (*self._mask_source_key(image_path, source_states), boxes)
@@ -3046,7 +3053,9 @@ class CleaningManager:
             ))
 
         source_key = self._mask_source_key(image_path, source_states)
-        entry_cache_keys = [(*source_key, box) for box in target_boxes]
+        entry_cache_keys = [
+            (*source_key, box, *self._growth_key(region)) for box, region in zip(target_boxes, regions)
+        ]
         cached_entries: dict[int, dict | None] = {}
         fresh_indices: list[int] = []
         with self._mask_cache_lock:
@@ -3476,6 +3485,32 @@ class CleaningManager:
             }
             return index, built_entry
 
+        def build_grown_entry(index: int) -> tuple[int, dict | None]:
+            index, entry = build_fresh_entry(index)
+            growth = regions[index].get("mask_growth") or {}
+            if entry is None or not growth:
+                return index, entry
+            flat = entry["method"] == "solid_fill"
+            pixels = int(growth.get("flat" if flat else "art", 0))
+            if pixels <= 0:
+                return index, entry
+            cx1, cy1, cx2, cy2 = context_boxes[index]
+            x1, y1, x2, y2 = target_boxes[index]
+            mask = np.zeros((cy2 - cy1, cx2 - cx1), np.uint8)
+            top, left = entry["y"] - cy1, entry["x"] - cx1
+            height, width = entry["mask"].shape
+            mask[top:top + height, left:left + width] = entry["mask"]
+            selection = np.zeros_like(mask)
+            selection[y1 - cy1:y2 - cy1, x1 - cx1:x2 - cx1] = 255
+            mask = grow_mask(page[cy1:cy2, cx1:cx2], mask, selection, pixels,
+                             entry["fill_color"] if flat else None)
+            left, top, width, height = cv2.boundingRect(mask)
+            return index, {
+                **entry, "x": cx1 + left, "y": cy1 + top,
+                "mask": np.ascontiguousarray(mask[top:top + height, left:left + width]),
+                "learned_growth": pixels,
+            }
+
         # Colour recovery, contour guards and component validation are CPU
         # operations. Build independent boxes concurrently after the single
         # neural batch instead of serialising dozens of OpenCV pipelines.
@@ -3485,7 +3520,7 @@ class CleaningManager:
                 max_workers=min(workers, max(1, len(fresh_indices)))
             ) as executor:
                 for completed, (index, built_entry) in enumerate(
-                    executor.map(build_fresh_entry, fresh_indices), start=1,
+                    executor.map(build_grown_entry, fresh_indices), start=1,
                 ):
                     if cancelled():
                         return {"entries": [], "targets": [], "cached": False}
@@ -3727,6 +3762,7 @@ class CleaningManager:
                     "fill_color": entry.get("fill_color"),
                     "gradient": entry.get("gradient"),
                     "gradient_origin": entry.get("gradient_origin"),
+                    "learned_growth": int(entry.get("learned_growth", 0)),
                 }
                 for entry in plan.get("entries", [])
             ],
