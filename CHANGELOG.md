@@ -1,5 +1,11 @@
 # Historial de cambios
 
+## Sin publicar
+
+**Traducción con el contexto de Gemini**
+- Cada proyecto de traducción tiene «Fuentes de la obra»: archivos exportados del cuaderno de Gemini (NotebookLM), las instrucciones y conocimientos de un Gem o notas del equipo (.txt, .md, .docx, .json, .csv, .html). Se envían con cada traducción de ese proyecto, antes del glosario, para que el modelo sepa quién habla, cómo se tratan los personajes y cómo se escriben los nombres. El glosario manda si hay contradicción.
+- Gemini recibe hasta 400 000 caracteres de fuentes; OpenAI 120 000; DeepSeek y Alibaba 60 000. Qwen-MT y DeepL no las usan.
+
 ## 0.2.31 — tira continua editable y borrado de texto con IA
 
 - **Editar en la tira continua.** La tira ya no es solo para mirar: la página que ocupa el centro de la vista es el lienzo normal, así que OCR, detección, cajas, texto, traducción, limpieza, pinceles y marcas funcionan ahí sin salir de la tira. Al desplazarte hasta la página siguiente o anterior, o al hacer clic en ella, pasa a ser la editable y la vista sigue en el mismo sitio. Las vecinas se ven con sus textos y limpieza, y se actualizan al terminar un proceso del capítulo o al deshacer. Ver [docs/continuous-strip.md](docs/continuous-strip.md).
