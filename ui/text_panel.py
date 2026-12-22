@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QFrame,
                                QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSpinBox,
@@ -24,6 +24,10 @@ class TextOptionsPanel(QScrollArea):
     font_role_selected = Signal(str, str, str, object)
     balloon_kind_selected = Signal(str)
     fit_requested = Signal()
+    profile_setup_requested = Signal()
+    learned_apply_requested = Signal()
+    learned_chapter_requested = Signal()
+    learned_ignore_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -37,6 +41,10 @@ class TextOptionsPanel(QScrollArea):
         self._font_file = ""
         self._font_role_changing = False
         self._fonts_loaded = False
+        # What the controls showed before the user's last change.
+        self._shown_style: dict = {}
+        self._preset_applied = False
+        self.previewing = False  # a font under the pointer, not chosen yet
         self._color_buttons: dict[QLineEdit, ModernButton] = {}
         content = QFrame()
         content.setObjectName("AIPanel")
@@ -52,11 +60,49 @@ class TextOptionsPanel(QScrollArea):
         self.layer_label.setWordWrap(True)
         root.addWidget(self.layer_label)
 
+        self.learned_row = QFrame()
+        self.learned_row.setObjectName("LearnedRow")
+        learned_layout = QVBoxLayout(self.learned_row)
+        learned_layout.setContentsMargins(12, 8, 12, 8)
+        learned_layout.setSpacing(8)
+        self.learned_label = QLabel("")
+        self.learned_label.setWordWrap(True)
+        self.learned_label.setTextFormat(Qt.PlainText)
+        learned_layout.addWidget(self.learned_label)
+        learned_buttons = QHBoxLayout(); learned_buttons.setSpacing(8)
+        self.learned_apply = ModernButton("Aplicar", "Primary")
+        self.learned_apply.clicked.connect(self.learned_apply_requested.emit)
+        self.learned_chapter = ModernButton("En el capítulo")
+        self.learned_chapter.setToolTip(
+            "Aplica lo aprendido a todas las cajas del capítulo que no hayas editado a mano. Se deshace con Ctrl+Z."
+        )
+        self.learned_chapter.clicked.connect(self.learned_chapter_requested.emit)
+        self.learned_ignore = ModernButton("Ignorar")
+        self.learned_ignore.clicked.connect(self.learned_ignore_requested.emit)
+        for button in (self.learned_apply, self.learned_chapter, self.learned_ignore):
+            button.setMinimumWidth(0)
+            learned_buttons.addWidget(button)
+        learned_layout.addLayout(learned_buttons)
+        self.learned_row.hide()
+        root.addWidget(self.learned_row)
+
         quick_card = QFrame()
         quick_card.setObjectName("TextQuickCard")
         quick_grid = QVBoxLayout(quick_card)
         quick_grid.setContentsMargins(11, 11, 11, 12)
         quick_grid.setSpacing(8)
+        role_label = QLabel("FUENTE DEL PROYECTO")
+        role_label.setObjectName("Caption")
+        quick_grid.addWidget(role_label)
+        self.font_role = QComboBox()
+        self.font_role.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.font_role.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon); self.font_role.setMinimumContentsLength(8)
+        self.font_role.setToolTip("Diálogo, grito, narración… Cada rol trae su fuente, tamaño y color.")
+        self.font_role.currentIndexChanged.connect(self._font_role_changed)
+        quick_grid.addWidget(self.font_role)
+        self.choose_project_button = ModernButton("Elegir proyecto de fuentes…", "Secondary", icon_name="folder")
+        self.choose_project_button.clicked.connect(self._show_project_section)
+        quick_grid.addWidget(self.choose_project_button)
         kind_label = QLabel("TIPO DE GLOBO")
         kind_label.setObjectName("Caption")
         quick_grid.addWidget(kind_label)
@@ -112,13 +158,13 @@ class TextOptionsPanel(QScrollArea):
         }
         root.addWidget(quick_card)
 
-        self.profile_section = CollapsibleSection("Proyecto y roles", False)
+        self.profile_section = CollapsibleSection("Proyecto de fuentes", False)
         profile_layout = self.profile_section.body_layout
         self.profile_summary = QLabel("Sin proyecto tipográfico")
         self.profile_summary.setObjectName("ProfileSummary")
         self.profile_summary.setWordWrap(True)
         profile_layout.addWidget(self.profile_summary)
-        self.profile_hint = QLabel("Elige la biblioteca, el proyecto y luego el rol que usará esta capa.")
+        self.profile_hint = QLabel("Elige la biblioteca y el proyecto. La fuente de cada caja se elige arriba.")
         self.profile_hint.setObjectName("Muted")
         self.profile_hint.setWordWrap(True)
         profile_layout.addWidget(self.profile_hint)
@@ -133,12 +179,6 @@ class TextOptionsPanel(QScrollArea):
         self.profile.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon); self.profile.setMinimumContentsLength(8)
         self.profile.currentIndexChanged.connect(self._profile_changed)
         profile_layout.addWidget(self.profile)
-        profile_layout.addWidget(QLabel("ROL PARA ESTA CAPA"))
-        self.font_role = QComboBox()
-        self.font_role.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        self.font_role.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon); self.font_role.setMinimumContentsLength(8)
-        self.font_role.currentIndexChanged.connect(self._font_role_changed)
-        profile_layout.addWidget(self.font_role)
 
         self.font_section = CollapsibleSection("Fuente y color", False)
         font_layout = self.font_section.body_layout
@@ -400,6 +440,7 @@ class TextOptionsPanel(QScrollArea):
             return
         merged = {**self.values(), **preset}
         self.set_layer(self._layer_index, merged, preset.get("name", "Personalizado"))
+        self._preset_applied = True
         self.style_changed.emit(self.values())
         kind = {"dialogue": "dialogue", "shout": "shout", "narrator": "caption"}.get(preset_key)
         if kind:
@@ -503,13 +544,17 @@ class TextOptionsPanel(QScrollArea):
             self.font_role.setItemData(index, alias, Qt.UserRole + 1)
             self.font_role.setItemData(index, entry.get("file", ""), Qt.UserRole + 2)
             self.font_role.setItemData(index, dict(entry.get("style", {})), Qt.UserRole + 3)
+        self.font_role.setVisible(bool(entries))
+        self.choose_project_button.setVisible(not entries)
+        self.choose_project_button.setText(
+            "Elegir proyecto de fuentes…" if project_types else "Crear proyecto de fuentes…")
         if active_type and active:
             state = "Fijo para este capítulo" if locked else "Listo para usar"
             self.profile_summary.setText(f"{active_type}  ›  {active}\n{state}")
             self.profile_summary.setProperty("active", True)
             self.profile_hint.setText(
-                "Elige el rol para la capa seleccionada. El proyecto no cambiará durante este capítulo."
-                if locked else "Ahora elige el rol que usará la capa seleccionada."
+                "La fuente de cada caja se elige arriba. El proyecto no cambiará durante este capítulo."
+                if locked else "Ahora elige arriba la fuente de cada caja."
             )
         else:
             self.profile_summary.setText("Sin proyecto tipográfico\nConfigúralo antes de comenzar el capítulo")
@@ -561,9 +606,33 @@ class TextOptionsPanel(QScrollArea):
         self._update_font_preview(normalized["font_family"])
         self._loading = False
         self._sync_control_state()
+        self._shown_style = self.values()
+        self._preset_applied = False
+
+    def take_changes(self, style: dict) -> dict:
+        """Only what the user changed in the controls since they were last shown.
+
+        With several boxes selected the controls show one of them; writing all
+        of its values gave every box the same font, weight and shape. A preset
+        is a complete look and is applied whole.
+        """
+        whole, self._preset_applied = self._preset_applied, False
+        changes = {name: value for name, value in style.items()
+                   if whole or self._shown_style.get(name) != value}
+        if not self.previewing:
+            self._shown_style = dict(style)
+        return changes
+
+    def show_learned(self, text: str, can_apply: bool = True) -> None:
+        self.learned_label.setText(text)
+        self.learned_apply.setVisible(can_apply)
+        self.learned_chapter.setVisible(can_apply)
+        self.learned_ignore.setText("Ignorar" if can_apply else "Quitar")
+        self.learned_row.setVisible(bool(text))
 
     def clear_layer(self) -> None:
         self._layer_index = -1
+        self.show_learned("")
         self.layer_label.setText("Selecciona una capa de texto")
         self._show_quick_preset("")
         self.set_balloon_kind("dialogue", False)
@@ -583,6 +652,23 @@ class TextOptionsPanel(QScrollArea):
     def _emit_balloon_kind(self, *_args) -> None:
         if not self._loading and self._layer_index >= 0:
             self.balloon_kind_selected.emit(str(self.balloon_kind.currentData() or "auto"))
+
+    def _show_project_section(self) -> None:
+        if self.project_type.count() <= 1:
+            self.profile_setup_requested.emit()  # there is nothing to choose from yet
+            return
+        self.profile_section.set_expanded(True)
+        QTimer.singleShot(0, lambda: self._scroll_to(self.profile_section))
+
+    def _scroll_to(self, widget: QWidget) -> None:
+        self.ensureWidgetVisible(widget, 0, 12)
+
+    def show_mixed_roles(self) -> None:
+        """Several boxes with different fonts: any choice, also the first, applies."""
+        self.font_role.blockSignals(True)
+        self.font_role.setPlaceholderText("Varias fuentes")
+        self.font_role.setCurrentIndex(-1)
+        self.font_role.blockSignals(False)
 
     def set_font_role(self, alias: str) -> None:
         self._loading = True
@@ -715,7 +801,11 @@ class TextOptionsPanel(QScrollArea):
         preview = self.values()
         preview["font_family"] = family
         preview["font_file"] = ""
-        self.style_changed.emit(preview)
+        self.previewing = True
+        try:
+            self.style_changed.emit(preview)
+        finally:
+            self.previewing = False
 
     def _family_editing_finished(self) -> None:
         family = commit_font_combo_text(self.family)
@@ -740,9 +830,9 @@ class TextOptionsPanel(QScrollArea):
             self.project_type_selected.emit(str(self.project_type.currentData() or ""))
 
     def _font_role_changed(self, index: int) -> None:
-        if self._loading:
+        if self._loading or index < 0:
             return
-        if index <= 0:
+        if index == 0:
             self._font_file = ""
             self.font_source_label.setText(f"Fuente manual  ·  {self.family.currentText() or 'Segoe UI'}")
             self.font_source_label.setProperty("profile", False)
@@ -774,12 +864,14 @@ class TextOptionsPanel(QScrollArea):
             self.size.setValue(normalized["font_size"])
             self._set_color(self.text_color, normalized["text_color"])
             self._loading = False
+            self._shown_style = self.values()
             self.font_role_selected.emit(alias, family, file_name, role_style)
 
     def _preset_selected(self, name: str) -> None:
         if self._loading or name not in getattr(self, "_presets", {}):
             return
         self.set_layer(max(0, self._layer_index), self._presets[name], name)
+        self._preset_applied = True
         self.style_changed.emit(self.values())
 
     def _save_preset(self) -> None:

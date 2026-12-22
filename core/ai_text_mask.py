@@ -488,6 +488,25 @@ def balloon_interior(
     return _fill_enclosed(region)
 
 
+def grow_mask(rgb: np.ndarray, mask: np.ndarray, selection: np.ndarray, pixels: int,
+              fill_color=None) -> np.ndarray:
+    """Widen a finished mask by the margin learned from the user's corrections.
+
+    On a flat balloon it only grows over the balloon's interior, and not at
+    all when the interior is not recognised: the fill must not reach the outline.
+    """
+    if pixels <= 0 or not np.any(mask):
+        return mask
+    size = 2 * int(pixels) + 1
+    grown = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size)))
+    if fill_color is not None:
+        interior = balloon_interior(rgb, mask, selection, fill_color)
+        if interior is None:
+            return mask
+        grown = np.where(interior, grown, 0).astype(np.uint8)
+    return cv2.bitwise_or(mask, grown)
+
+
 def _fill_enclosed(region: np.ndarray) -> np.ndarray:
     """Binary hole filling: add background areas that do not reach the edge."""
     background = (~region).astype(np.uint8)

@@ -16,7 +16,8 @@ from core.failure_messages import describe_failure
 class SettingsDialog(QDialog):
     PROVIDERS = ("Alibaba Cloud", "Gemini", "OpenAI", "DeepSeek", "DeepL")
 
-    def __init__(self, settings: dict, credentials, profile_manager=None, profile_locked: bool = False, parent=None) -> None:
+    def __init__(self, settings: dict, credentials, profile_manager=None, profile_locked: bool = False, parent=None,
+                 learning=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Configuración")
         self.setMinimumSize(680, 520)
@@ -187,10 +188,12 @@ class SettingsDialog(QDialog):
                 settings.get("profiles", {}).get("active_project", ""),
                 profile_locked,
                 self,
+                learning=learning,
             )
             profile_scroll = QScrollArea(); profile_scroll.setObjectName("SettingsScroll")
             profile_scroll.setWidgetResizable(True); profile_scroll.setWidget(self.profile_settings)
             tabs.insertTab(1, profile_scroll, "Perfiles de fuentes")
+            self._tab_pages["profiles"] = profile_scroll
             tabs.setCurrentIndex(0)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
@@ -202,7 +205,7 @@ class SettingsDialog(QDialog):
         layout.addWidget(buttons)
 
     def select_tab(self, name: str) -> None:
-        """Open on a tab by purpose: "credentials" or "ocr"."""
+        """Open on a tab by purpose: "credentials", "ocr" or "profiles"."""
         page = self._tab_pages.get(name)
         index = self._tabs.indexOf(page) if page is not None else -1
         if index >= 0:

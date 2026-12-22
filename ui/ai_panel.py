@@ -139,6 +139,7 @@ class AIOptionsPanel(QScrollArea):
         self._ready: dict[str, bool] = {}
         self._action_footers: dict[str, QFrame] = {}
         self.current_mode = "ocr"
+        self._mask_preview_active = False
 
         self.chapter_count = QLabel(self)
         self.chapter_count.hide()
@@ -693,24 +694,48 @@ class AIOptionsPanel(QScrollArea):
         ai_row.addWidget(ai_label)
         ai_row.addStretch()
         self.clean_settings.body_layout.addLayout(ai_row)
+        self.training_status = QLabel("")
+        self.training_status.setObjectName("Muted")
+        self.training_status.setWordWrap(True)
+        self.clean_settings.body_layout.addWidget(self.training_status)
+        self.train_mask_button = ModernButton("Reentrenar con mis máscaras", icon_name="sparkles")
+        self.train_mask_button.setToolTip(
+            "Ajusta la última capa de la IA con las máscaras que corregiste. Se hace en este equipo "
+            "y solo se activa si mejora en cajas que no usó para aprender."
+        )
+        self.train_mask_button.clicked.connect(lambda: self.action_requested.emit("train_mask"))
+        self.restore_mask_button = ModernButton("Volver a la IA original", icon_name="undo")
+        self.restore_mask_button.clicked.connect(lambda: self.action_requested.emit("restore_mask_model"))
+        for button in (self.train_mask_button, self.restore_mask_button):
+            button.setMinimumWidth(0)
+            button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            self.clean_settings.body_layout.addWidget(button)
+        self.set_training_state(0, 30, None)
         layout.addWidget(self._status("clean", "El modelo se cargará al primer uso", self.STATUS_NEUTRAL))
         self.clean_scope = self._scope_action(layout, "clean", "Preparar limpieza", ("run_clean_one", "run_clean", "run_clean_all"))
-        self.mask_preview_hint = QLabel("Primero revisa la máscara roja. Puedes borrar falsos positivos antes de aplicar la limpieza.")
+        self.mask_preview_hint = QLabel("Lo rojo se va a borrar. Pinta para añadir o quitar; Alt hace lo contrario.\n"
+                                        "Shift + mover: tamaño · Intro: aplicar · Esc: cancelar")
         self.mask_preview_hint.setObjectName("Muted")
         self.mask_preview_hint.setWordWrap(True)
         self.mask_preview_hint.setMinimumWidth(0)
         self.mask_preview_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         layout.addWidget(self.mask_preview_hint)
-        self.mask_erase_button = ModernButton("Editar máscara", icon_name="eraser")
-        self.mask_erase_button.setMinimumWidth(0)
-        self.mask_erase_button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        self.mask_erase_button.setCheckable(True)
-        self.mask_erase_button.toggled.connect(
-            lambda checked: self.action_requested.emit(
-                "mask_preview_erase_on" if checked else "mask_preview_erase_off"
+        mask_tools = QHBoxLayout()
+        mask_tools.setSpacing(8)
+        self.mask_add_button = ModernButton("Añadir", icon_name="plus")
+        self.mask_add_button.setToolTip("Pinta lo que falta por borrar (M)")
+        self.mask_erase_button = ModernButton("Quitar", icon_name="minus")
+        self.mask_erase_button.setToolTip("Pinta lo que la limpieza no debe tocar (N)")
+        for button, action in ((self.mask_add_button, "mask_brush"), (self.mask_erase_button, "mask_preview_erase")):
+            button.setMinimumWidth(0)
+            button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            button.setObjectName("MaskTool")
+            button.setCheckable(True)
+            button.toggled.connect(
+                lambda checked, name=action: self.action_requested.emit(f"{name}_on" if checked else f"{name}_off")
             )
-        )
-        layout.addWidget(self.mask_erase_button)
+            mask_tools.addWidget(button, 1)
+        layout.addLayout(mask_tools)
         preview_actions = QVBoxLayout()
         preview_actions.setSpacing(8)
         self.apply_mask_button = ModernButton("Aplicar limpieza", "Primary")
@@ -836,7 +861,9 @@ class AIOptionsPanel(QScrollArea):
 
     def sync_brush_mode(self, mode: str | None) -> None:
         """Reflect the active canvas tool without causing recursive actions."""
-        if mode is not None:
+        # The mask tools are above, next to «Aplicar limpieza», while there is
+        # a mask to review: opening this section would push them around.
+        if mode is not None and not (mode in {"mask", "mask_erase"} and self.mask_add_button.isEnabled()):
             self.retouch_section.set_expanded(True)
         for button, active in (
             (self.retouch_button, mode == "paint"),
@@ -844,6 +871,8 @@ class AIOptionsPanel(QScrollArea):
             (self.heal_button, mode == "heal"),
             (self.restore_button, mode == "restore"),
             (self.mask_brush_button, mode == "mask"),
+            (self.mask_add_button, mode == "mask"),
+            (self.mask_erase_button, mode == "mask_erase"),
         ):
             button.blockSignals(True)
             button.setChecked(active)
@@ -851,7 +880,10 @@ class AIOptionsPanel(QScrollArea):
 
     def set_mask_preview_active(self, active: bool) -> None:
         self.mask_preview_hint.setVisible(bool(active))
+        self._mask_preview_active = bool(active)
+        self._sync_footer()
         for widget in (
+            getattr(self, "mask_add_button", None),
             getattr(self, "mask_erase_button", None),
             getattr(self, "apply_mask_button", None),
             getattr(self, "cancel_mask_button", None),
@@ -859,10 +891,28 @@ class AIOptionsPanel(QScrollArea):
             if widget is not None:
                 widget.setEnabled(bool(active))
                 widget.setVisible(bool(active))
-        if not active and hasattr(self, "mask_erase_button"):
-            self.mask_erase_button.blockSignals(True)
-            self.mask_erase_button.setChecked(False)
-            self.mask_erase_button.blockSignals(False)
+        if not active:
+            for button in (self.mask_add_button, self.mask_erase_button):
+                button.blockSignals(True)
+                button.setChecked(False)
+                button.blockSignals(False)
+
+    def _sync_footer(self) -> None:
+        """Preparing again would drop the mask: only «Aplicar» while it waits."""
+        if not hasattr(self, "action_footer"):
+            return  # still being built
+        shown = not (self._mask_preview_active and self.current_mode == "clean")
+        self.action_footer.setVisible(shown)
+        self.setViewportMargins(0, 0, 0, self.action_footer.height() if shown else 0)
+
+    def set_training_state(self, samples: int, needed: int, report: dict | None) -> None:
+        """How many corrected masks there are, and whether a user model is in use."""
+        text = f"{samples} máscara(s) corregidas" + (f" de {needed} necesarias." if samples < needed else ".")
+        if report is not None:
+            text = f"Usando la IA ajustada con {report.get('samples', 0)} máscaras ({report.get('date', '')}). " + text
+        self.training_status.setText(text)
+        self.train_mask_button.setEnabled(samples >= needed)
+        self.restore_mask_button.setVisible(report is not None)
 
     def set_quality_available(self, available: bool, attention: int = 0) -> None:
         self.quality_button.setEnabled(bool(available))
@@ -996,6 +1046,7 @@ class AIOptionsPanel(QScrollArea):
         self.pages.setCurrentIndex(self._mode_index[mode])
         if hasattr(self, "action_footer"):
             self.action_footer.setCurrentIndex(self._mode_index[mode])
+            self._sync_footer()
         for index in range(self.pages.count()):
             self.pages.widget(index).setSizePolicy(
                 QSizePolicy.Ignored,

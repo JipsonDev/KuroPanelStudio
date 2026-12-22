@@ -22,6 +22,10 @@ from core.cleaning_process_manager import CleaningProcessManager
 from core.app_updater import ReleaseUpdater, UpdateInfo, check_available_update
 from core.app_version import APP_UPDATE_CHANNEL, APP_VERSION
 from core.balloon_classifier import BALLOON_KINDS, KIND_LOOK_KEYS, KIND_LOOKS, classify_balloon
+from core.correction_memory import (
+    ROLE_GROUPS, STYLE_GROUPS, CorrectionMemory, changed_groups, example_id, mark_manual, needed_growth, paper_tone,
+    save_training_sample, union_on_canvas, without_chapter_size,
+)
 from core.credential_store import CredentialStore
 from core.detection_manager import DetectionManager
 from core.chapter_detection import mark_repeated_captions, detect_chapter
@@ -47,6 +51,8 @@ from core.retouch_layers import (
     consolidate_layer, layer_counts, normalized_layer_states, patch_history, patch_layer,
 )
 from core.settings_manager import SettingsManager
+from core.ai_text_mask import MODEL_FILENAME
+from core.mask_training import MIN_SAMPLES, installed_report, remove_user_model, sample_ids
 from core.stroke_engine import StrokeEngine
 from core.text_transfer import (
     format_chapter_sections, format_numbered_entries,
@@ -122,6 +128,12 @@ class MainWindow(QMainWindow):
         self.translator = TranslationManager()
         self.watermark_asset_path = app_data / "Watermarks" / "active.png"
         self.credentials = CredentialStore(app_data / "credentials.dat")
+        self.learning = CorrectionMemory(app_data / "Learning" / "corrections.json")
+        self._learning_task: ModelTask | None = None
+        self._learning_timer = QTimer(self)
+        self._learning_timer.setSingleShot(True)
+        self._learning_timer.setInterval(1500)
+        self._learning_timer.timeout.connect(self._learn_typesetting)
         configured_profiles = self.settings.data.get("profiles", {})
         self.font_profiles = FontProfileManager(app_data / "Profiles")
         legacy_root_value = str(configured_profiles.get("root", "")).strip()
@@ -143,6 +155,7 @@ class MainWindow(QMainWindow):
         self.cleaner.set_resource_policy(self.resource_policy)
         self.cleaner.set_aggressiveness(self.settings.data["clean"].get("local_aggressiveness", 90))
         self.cleaner.set_ai_text_mask(bool(self.settings.data["clean"].get("ai_text_mask", True)))
+        self.cleaner.set_user_mask_folder(self.learning.path.parent)
         self.cleaner.set_device_mode(str(performance_settings.get("device_mode", "auto")))
         self.performance = PerformanceTracker()
         self.thread_pool = QThreadPool.globalInstance()
@@ -178,6 +191,8 @@ class MainWindow(QMainWindow):
         # and make it look permanently attached to the canvas.
         self._clean_mask_request_id = 0
         self._quality_dialog: CleaningQualityDialog | None = None
+        self._dropped_mask: dict | None = None  # cancelled with Esc; Ctrl+Z brings it back
+        self._unapplied_mask: dict | None = None  # being applied; comes back if that fails
         self._quality_review_entries: dict[str, list[dict]] = {}
         self._active_toasts: list[ToastNotification] = []
         self._page_load_token = 0
@@ -443,6 +458,7 @@ class MainWindow(QMainWindow):
         self.ai_panel.set_configuration(self.settings.data)
         self.ai_panel.set_scope(int(self.settings.data.get("general", {}).get("scope", 1)))
         self.ai_panel.scope_changed.connect(self._remember_scope)
+        self._refresh_training_state()
         self.script_panel = ScriptPanel()
         self.text_panel = TextOptionsPanel()
         self.text_panel.set_presets(self.style_presets)
@@ -515,6 +531,10 @@ class MainWindow(QMainWindow):
         self.script_panel.queue_cleared.connect(self._clear_script_translations)
         self.text_panel.style_changed.connect(self._typography_live_changed)
         self.text_panel.fit_requested.connect(self._fit_selected_text_once)
+        self.text_panel.profile_setup_requested.connect(lambda: self.open_settings("profiles"))
+        self.text_panel.learned_apply_requested.connect(self._apply_learned_to_selection)
+        self.text_panel.learned_chapter_requested.connect(self._apply_learned_to_chapter)
+        self.text_panel.learned_ignore_requested.connect(self._ignore_learned)
         self.effects_panel.effects_changed.connect(self._effects_live_changed)
         self.sfx_panel.sfx_changed.connect(self._sfx_live_changed)
         self.effects_panel.preset_save_requested.connect(self._save_effect_preset)
@@ -573,6 +593,8 @@ class MainWindow(QMainWindow):
         self.canvas_shell.canvas.retouch_committed.connect(self._commit_retouch_patch)
         self.canvas_shell.canvas.mask_stroke_committed.connect(self._add_mask_brush_stroke)
         self.canvas_shell.canvas.mask_preview_erase_committed.connect(self._erase_from_mask_preview)
+        self.canvas_shell.canvas.mask_apply_requested.connect(self.apply_clean_mask_preview)
+        self.canvas_shell.canvas.mask_cancel_requested.connect(self._leave_mask_tools)
         self.canvas_shell.canvas.color_picked.connect(self._retouch_color_picked)
         self.canvas_shell.canvas.brush_size_changed.connect(self._brush_size_changed)
         self.canvas_shell.canvas.brush_mode_toggle_requested.connect(self._toggle_brush_mode)
@@ -699,6 +721,10 @@ class MainWindow(QMainWindow):
         brush_m.triggered.connect(lambda: self._toggle_brush_mode("mask"))
         brush_m.setShortcut("M")  # single keys do not fire while a text field has the focus
         self.addAction(brush_m)
+        brush_n = QAction("Quitar de la máscara", self)
+        brush_n.triggered.connect(lambda: self._toggle_brush_mode("mask_erase"))
+        brush_n.setShortcut("N")  # single keys do not fire while a text field has the focus
+        self.addAction(brush_n)
         for label, keys, handler in (("Página anterior", "PgUp", self.previous_page),
                                      ("Página siguiente", "PgDown", self.next_page)):
             page_action = QAction(label, self)
@@ -799,6 +825,10 @@ class MainWindow(QMainWindow):
             self.cancel_clean_mask_preview()
         elif action == "open_clean_quality":
             self.open_clean_quality()
+        elif action == "train_mask":
+            self.train_mask_model()
+        elif action == "restore_mask_model":
+            self.restore_mask_model()
         elif action == "mask_preview_erase_on":
             self._set_brush_mode("mask_erase")
         elif action == "mask_preview_erase_off":
@@ -928,6 +958,11 @@ class MainWindow(QMainWindow):
         size = int(self.ai_panel.style_options("clean").get("thickness", 15))
         self.canvas_shell.canvas.set_brush_mode(mode, size)
         self.ai_panel.sync_brush_mode(mode)
+        if mode is not None and not isinstance(QApplication.focusWidget(), (QLineEdit, QTextEdit, QPlainTextEdit)) \
+                and self.canvas_shell.canvas._inline_editor is None:
+            self.canvas_shell.canvas.setFocus()  # Intro, Esc and Alt go to the brush
+        if mode == "mask" and self._pending_clean_plan is None:
+            self.ai_panel.set_status("clean", "Pinta lo que falta por borrar", self.ai_panel.STATUS_WARNING)
         if mode == "paint":
             self._toast("Pincel de color · P", "Arrastra para pintar. Shift + mover ↔ cambia el grosor. Alt + clic toma color.")
         elif mode == "clone":
@@ -936,12 +971,19 @@ class MainWindow(QMainWindow):
             self._toast("Corrector puntual · H", "Pinta sobre manchas o imperfecciones para fusionar la textura.")
         elif mode == "restore":
             self._toast("Restaurar original · R", "Pinta para recuperar exactamente los píxeles de la imagen original.")
-        elif mode == "mask":
-            self._toast("Pincel de máscara · M", "Pinta la máscara, revísala en rojo y pulsa Aplicar limpieza.")
-        elif mode == "mask_erase":
-            self._toast("Editor de máscara", "Pinta sobre las zonas rojas que la limpieza no debe modificar.")
+        elif mode == "mask" and self._pending_clean_plan is None:
+            self._toast("Pincel de máscara · M", "Pinta lo que falta por borrar y pulsa Intro. Con Alt quitas.")
+
+    def _leave_mask_tools(self) -> None:
+        """Esc: drop the mask being reviewed, or just put the brush down."""
+        if self._pending_clean_plan is not None:
+            self.cancel_clean_mask_preview()
+        else:
+            self._set_brush_mode(None)
 
     def _toggle_brush_mode(self, mode: str) -> None:
+        if mode == "mask_erase" and self._pending_clean_plan is None:
+            return  # there is no mask to take anything from
         self._set_brush_mode(None if self.canvas_shell.canvas.brush_mode == mode else mode)
 
     def _brush_size_changed(self, size: int) -> None:
@@ -1071,18 +1113,33 @@ class MainWindow(QMainWindow):
 
         pending = self._pending_clean_plan
         if not pending or pending.get("key") != key:
+            # Cleaning starts again from the source page and replaces the
+            # patches it touches, so those come back into the plan: otherwise
+            # the text they had erased reappeared around the new stroke.
+            previous = self._applied_clean_entries(key, x, y, width, height)
             plan = {
                 "image_path": str(page.path),
-                "entries": [],
-                "targets": [],
+                "entries": previous,
+                "targets": [dict(entry["target"]) for entry in previous],
+                "_source_states": copy.deepcopy(self._source_layer_states(key)),
                 "cached": True,
                 "provider": self.cleaner.provider_name,
                 "runtime": self.cleaner.runtime_label,
                 "masked_pixels": 0,
                 "manual": True,
             }
-            pending = {"key": key, "path": page.path, "plan": plan}
+            pending = {"key": key, "path": page.path, "plan": plan, "automatic": copy.deepcopy(previous),
+                       "from_stroke": True}
+            self._dropped_mask = None
             self._pending_clean_plan = pending
+        else:
+            known = {tuple(entry["target"].values()) for entry in pending["plan"]["entries"] if entry.get("target")}
+            previous = [entry for entry in self._applied_clean_entries(key, x, y, width, height)
+                        if tuple(entry["target"].values()) not in known]
+            pending["plan"]["entries"].extend(previous)
+            pending["plan"].setdefault("targets", []).extend(dict(entry["target"]) for entry in previous)
+            pending.setdefault("automatic", []).extend(copy.deepcopy(previous))
+        self._remember_mask_step(pending)
         plan = pending["plan"]
         target = {"x": x, "y": y, "width": width, "height": height}
         plan.setdefault("entries", []).append({
@@ -1093,15 +1150,16 @@ class MainWindow(QMainWindow):
         plan["masked_pixels"] = sum(
             int(np.count_nonzero(entry["mask"])) for entry in plan["entries"]
         )
-        self.canvas_shell.canvas.show_mask_preview(plan["entries"])
-        self.ai_panel.set_mask_preview_active(True)
+        self._show_mask_tools(plan)
         self.ai_panel.set_status(
             "clean",
             f"Máscara manual lista · {plan['masked_pixels']:,} píxeles",
             self.ai_panel.STATUS_WARNING,
         )
 
-    def _start_task(self, operation, title: str, message: str, finished=None, stage: str = "") -> None:
+    def _start_task(self, operation, title: str, message: str, finished=None, stage: str = "",
+                    page_bound: bool = True) -> None:
+        """``page_bound``: go back to the page where it started to show the result."""
         if self.current_task:
             self._toast("Proceso en curso", "Espera a que termine la tarea actual.")
             return
@@ -1114,7 +1172,7 @@ class MainWindow(QMainWindow):
         self._active_operation_key = f"foreground:{id(task)}"
         self._active_operation_name = title
         self._active_task_page_key = None if "capítulo" in title.casefold() else self._active_key()
-        page_bound = "capítulo" not in title.casefold() and not title.startswith("Exportación")
+        page_bound = page_bound and "capítulo" not in title.casefold() and not title.startswith("Exportación")
         self._task_origin_key = self._active_key() if page_bound else None
         self.performance.start(self._active_operation_key)
         self.task_progress.start(title, stage)
@@ -1606,6 +1664,9 @@ class MainWindow(QMainWindow):
         if hasattr(self, "script_panel"):
             rid = str(region.get("id", f"region-{index}"))
             self.script_panel.select_region(rid)
+        self._show_learned_suggestion(index)
+        if len({str(self.regions[item].get("font_role", "")) for item in selected if item < len(self.regions)}) > 1:
+            self.text_panel.show_mixed_roles()
         if len(selected) > 1:
             self.text_panel.layer_label.setText(f"Editando {len(selected)} capas · los cambios de estilo se aplican en lote")
 
@@ -2387,6 +2448,8 @@ class MainWindow(QMainWindow):
                 box = tuple(int(region.get(name, 0)) for name in ("x", "y", "width", "height"))
                 detected = classify_balloon(rgb, box)
                 region["balloon_kind"] = detected or "dialogue"
+                region["balloon_kind_detected"] = region["balloon_kind"]
+                region["paper_tone"] = paper_tone(rgb, box)
                 region["balloon_kind_source"] = "detected"
             elif previous not in BALLOON_KINDS:
                 region["balloon_kind"] = "dialogue"
@@ -2436,11 +2499,16 @@ class MainWindow(QMainWindow):
                 resolved = str(region.get("balloon_kind", "dialogue"))
             else:
                 resolved = kind if kind in BALLOON_KINDS else "dialogue"
+                region.setdefault("balloon_kind_detected", str(region.get("balloon_kind") or "dialogue"))
                 region["balloon_kind"] = resolved
                 region["balloon_kind_manual"] = True
                 region["balloon_kind_source"] = "manual"
                 self._set_kind_font(region, resolved, force=True)
             region["typeset_completed"] = bool(region.get("applied_text"))
+            # The kind brings its own look: earlier manual choices are gone.
+            for name in ("user_style", "learned_style", "learned_before", "learned_after", "learned_count",
+                         "learned_ignored"):
+                region.pop(name, None)
         self._store_active_regions(self.regions)
         self._schedule_text_render(indices=indices)
         self._layer_selected(indices[-1])
@@ -2521,6 +2589,7 @@ class MainWindow(QMainWindow):
                 style["font_file"] = str(font_path) if font_path else ""
                 self.regions[index]["style"] = TypographyManager.normalized(style)
                 self.regions[index]["typeset_completed"] = bool(self.regions[index].get("applied_text"))
+                mark_manual(self.regions[index], ROLE_GROUPS if alias else ("font",))
             self._store_active_regions(self.regions)
             self._schedule_text_render(indices=indices)
             self._history_timer.start()
@@ -2532,16 +2601,26 @@ class MainWindow(QMainWindow):
         if not indices:
             return
         selected_preset = self.text_panel.preset.currentText()
+        changes = {name: value for name, value in self.text_panel.take_changes(style).items()
+                   if name not in EFFECT_STYLE_KEYS}
+        if not changes:
+            return
+        page_default = self.page_styles.get(self._active_key() or "", {}).get("typography", {})
         for index in indices:
-            current = TypographyManager.normalized(self.regions[index].get("style", {}))
-            updated = TypographyManager.normalized(style)
-            for key in EFFECT_STYLE_KEYS:
-                updated[key] = current[key]
+            current = TypographyManager.normalized({**page_default, **self.regions[index].get("style", {})})
+            updated = TypographyManager.normalized({**current, **changes})
             if any(current.get(name) != updated.get(name) for name in (
                 "font_family", "font_file", "font_weight", "font_size", "italic",
             )):
                 self.regions[index]["balloon_font_from_kind"] = False
+            if "font_size" in changes:
+                updated = without_chapter_size({**updated, "chapter_font_applied": None})
             self.regions[index]["style"] = updated
+            if self.text_panel.previewing:
+                continue  # only looking: the choice comes when the menu closes
+            if "font_family" in changes:
+                self.regions[index].pop("font_role", None)
+            mark_manual(self.regions[index], changed_groups(changes))
             self.regions[index]["typeset_completed"] = bool(self.regions[index].get("applied_text"))
             if selected_preset in self.style_presets:
                 self.regions[index]["style_preset"] = selected_preset
@@ -2550,6 +2629,281 @@ class MainWindow(QMainWindow):
         self._store_active_regions(self.regions)
         self._schedule_text_render(indices=indices)
         self._history_timer.start()
+
+    # Learning from corrections -------------------------------------------
+
+    LEARNED_NAMES = {"font": "fuente", "case": "mayúsculas", "color": "color",
+                     "stroke": "contorno", "size": "tamaño"}
+    KIND_NAMES = {"dialogue": "Diálogo", "shout": "Grito", "thought": "Pensamiento",
+                  "caption": "Cuadro", "sfx": "SFX"}
+
+    def _learning_project(self) -> str:
+        return CorrectionMemory.project_key(self.active_font_type, self.active_font_profile)
+
+    def _learn_typesetting(self, exported: bool = False) -> None:
+        """Read the examples from the boxes themselves, so undo withdraws them."""
+        project = self._learning_project()
+        for page in self.project.pages:
+            key = page_key(page)
+            for region in self.page_regions.get(key, []):
+                self.learning.learn_region(
+                    project, example_id(key, region.get("id", "")), region, page.width, kept=exported,
+                )
+        self.learning.save()
+
+    def _hand_made_groups(self, key: str, region: dict) -> set[str]:
+        """Looks no default explains: made by hand before choices were recorded."""
+        style = region.get("style") or {}
+        expected = {"style": style}
+        self._set_kind_font(expected, str(region.get("balloon_kind") or "dialogue"), force=True)
+        page_default = self.page_styles.get(key, {}).get("typography", {})
+        plain = without_chapter_size(TypographyManager.normalized(style))
+        # The kind's font leaves the size alone, unless the project's role sets it.
+        role_size = self._kind_font_defaults(str(region.get("balloon_kind") or "dialogue"))[3].get("font_size")
+        defaults = [{**DEFAULT_STYLE, **page_default}, DEFAULT_STYLE,
+                    {**expected["style"], "font_size": role_size or DEFAULT_STYLE["font_size"]}]
+        return {group for group, names in STYLE_GROUPS.items() if group not in region.get("learned_style", [])
+                and not any(all(plain.get(name) == default.get(name) for name in names) for default in defaults)}
+
+    def _learned_choice(self, key: str, region: dict, automatic: bool = False,
+                        attended: bool = True) -> tuple[dict, dict] | None:
+        """(the box as learning would leave it, what changes), or None.
+
+        ``attended`` is a person looking at this very box: only then may a
+        look of unknown origin be replaced.
+        """
+        page = next((page for page in self.project.pages if page_key(page) == key), None)
+        if page is None or (region.get("style") or {}).get("sfx_enabled"):
+            return None
+        project, identity = self._learning_project(), example_id(key, region.get("id", ""))
+        preview = copy.deepcopy(region)
+        summary = {"names": [], "count": 0}
+        # A box with a hand-made look keeps its kind: changing it resets that look.
+        hand_made = set() if attended else self._hand_made_groups(key, region)
+        kind = None if region.get("user_style") or hand_made else self.learning.suggest_kind(
+            project, identity, region, page.width, automatic)
+        if kind is not None:
+            preview["balloon_kind"] = kind[0]
+            preview.setdefault("balloon_kind_detected", str(region.get("balloon_kind") or "dialogue"))
+            self._set_kind_font(preview, kind[0], force=True)
+            summary["names"].append(self.KIND_NAMES.get(kind[0], kind[0]))
+            summary["count"] = kind[1]
+        entries = self.font_profiles.font_entries(self.active_font_type, self.active_font_profile)
+        style = self.learning.suggest_style(project, identity, preview, page.width, automatic, tuple(entries),
+                                            locked=hand_made)
+        if style is not None:
+            values = {**preview.get("style", {}), **style["style"]}
+            if "size" in style["groups"]:
+                for name in ("font_size_requested", "chapter_font_size", "chapter_font_applied"):
+                    values.pop(name, None)
+                summary["names"].append(f"{values['font_size']} px")
+            if style["role"] is not None:
+                preview["balloon_font_from_kind"] = False
+                if style["role"]:
+                    preview["font_role"] = style["role"]
+                else:
+                    preview.pop("font_role", None)
+                summary["names"].append(style["role"] or values["font_family"])
+            preview["style"] = TypographyManager.normalized(values)
+            summary["names"].extend(self.LEARNED_NAMES[group] for group in style["groups"]
+                                    if group not in {"font", "size"})
+            summary["count"] = min(summary["count"] or style["count"], style["count"])
+        if not summary["names"]:
+            return None
+        preview["learned_style"] = [*(["kind"] if kind is not None else []), *(style["groups"] if style else [])]
+        # What «Quitar» returns to; a second suggestion keeps the first original.
+        preview.setdefault("learned_before", {
+            "style": copy.deepcopy(region.get("style", {})), "font_role": region.get("font_role", ""),
+            "balloon_kind": region.get("balloon_kind", "dialogue"),
+            "balloon_font_from_kind": bool(region.get("balloon_font_from_kind")),
+        })
+        for group in region.get("learned_style", []):
+            if group not in preview["learned_style"]:
+                preview["learned_style"].append(group)
+        preview["learned_count"] = summary["count"]
+        before, after = without_chapter_size(preview["learned_before"]["style"]), without_chapter_size(preview["style"])
+        preview["learned_after"] = {name: after.get(name) for name in {*before, *after}
+                                    if before.get(name) != after.get(name)}
+        preview.pop("balloon_layout_snapshot", None)
+        preview.pop("layout_snapshot", None)
+        return preview, summary
+
+    def _apply_learned_style(self, regions_by_page: dict, automatic: bool = False, attended: bool = False) -> int:
+        """Apply what was learned to boxes the user has not styled by hand."""
+        if automatic and not self.learning.automatic:
+            return 0
+        changed = 0
+        for key, regions in regions_by_page.items():
+            for region in regions:
+                if region.get("learned_ignored"):
+                    continue
+                choice = self._learned_choice(key, region, automatic, attended)
+                if choice is not None:
+                    region.clear()
+                    region.update(choice[0])
+                    changed += 1
+        return changed
+
+    def _show_learned_suggestion(self, index: int) -> None:
+        region, key = self.regions[index], self._active_key()
+        text, can_apply = "", True
+        if key and not region.get("learned_ignored"):
+            choice = self._learned_choice(key, region)
+            if choice is not None:
+                text = f"Sugerido: {' · '.join(dict.fromkeys(choice[1]['names']))}\nPor {choice[1]['count']} correcciones tuyas parecidas"
+            elif region.get("learned_style"):
+                text = f"Estilo aprendido de {region.get('learned_count', 0)} correcciones tuyas"
+                can_apply = False
+        self.text_panel.show_learned(text, can_apply)
+
+    def _learned_style_applied(self, indices: list[int]) -> None:
+        self._store_active_regions(self.regions)
+        self._schedule_text_render(indices=indices)
+        current = self.layers.current_index()
+        if 0 <= current < len(self.regions):
+            self._layer_selected(current)
+        self._record_history()
+
+    def _apply_learned_to_selection(self) -> None:
+        indices, key = self._selected_layer_indices(), self._active_key()
+        if key and self._apply_learned_style({key: [self.regions[index] for index in indices]}, attended=True):
+            self._learned_style_applied(indices)
+
+    def _apply_learned_to_chapter(self) -> None:
+        changed = self._apply_learned_style(self.page_regions)
+        if not changed:
+            return
+        for key in self.page_regions:
+            self._refresh_page_text(key)
+        self.canvas_shell.canvas.invalidate_strip_previews()
+        self._learned_style_applied(list(range(len(self.regions))))
+        self._toast("Estilo aprendido aplicado", f"{changed} caja(s) del capítulo. Ctrl+Z lo deshace.", kind="success")
+
+    def _ignore_learned(self) -> None:
+        """Reject a suggestion, or give back what an applied one replaced."""
+        indices = self._selected_layer_indices()
+        for index in indices:
+            region = self.regions[index]
+            region["learned_ignored"] = True
+            groups, before = region.pop("learned_style", []), region.pop("learned_before", None)
+            region.pop("learned_count", None)
+            after = region.pop("learned_after", {})
+            if groups and before:
+                kept = {name for group in region.get("user_style", []) for name in STYLE_GROUPS[group]}
+                current, original = without_chapter_size(region["style"]), without_chapter_size(before["style"])
+                # Whatever was edited after applying it belongs to the user.
+                names = {name for name, value in after.items() if name not in kept and current.get(name) == value}
+                values = {name: value for name, value in (current if names else region["style"]).items()
+                          if name not in names}
+                region["style"] = TypographyManager.normalized({
+                    **values, **{name: original[name] for name in names if name in original},
+                })
+                if "kind" in groups and not region.get("balloon_kind_manual"):
+                    region["balloon_kind"] = before["balloon_kind"]
+                if "font" in groups or ("kind" in groups and "font" not in region.get("user_style", [])):
+                    region["font_role"] = before["font_role"]
+                    region["balloon_font_from_kind"] = before["balloon_font_from_kind"]
+                region.pop("balloon_layout_snapshot", None)
+        if indices:
+            self._learned_style_applied(indices)
+
+    def _with_learned_margin(self, regions: list[dict]) -> list[dict]:
+        growth = self.learning.mask_growth(self._learning_project())
+        return [{**region, "mask_growth": growth} for region in regions] if growth else regions
+
+    def _applied_clean_entries(self, key: str, x: int, y: int, width: int, height: int) -> list[dict]:
+        """Masks already applied where a new stroke lands, and those chained to them."""
+        def rectangle(patch):
+            rows, columns = np.asarray(patch["mask"]).shape[:2]
+            return int(patch["x"]), int(patch["y"]), int(patch["x"]) + columns, int(patch["y"]) + rows
+
+        def touches(first, second):
+            return min(first[2], second[2]) > max(first[0], second[0]) and min(first[3], second[3]) > max(first[1], second[1])
+
+        pending = [patch for patch in self.clean_results.get(key, {}).get("patches", [])
+                   if patch_layer(patch) == "automatic" and patch.get("mask") is not None]
+        reached, found = [(x, y, x + width, y + height)], []
+        while True:
+            near = [patch for patch in pending if any(touches(rectangle(patch), box) for box in reached)]
+            if not near:
+                break
+            found.extend(near)
+            reached.extend(rectangle(patch) for patch in near)
+            pending = [patch for patch in pending if not any(patch is item for item in near)]
+        review, entries, used = self._quality_review_entries.get(key, []), [], set()
+        for patch in found:
+            box = rectangle(patch)
+            # The reviewed entry knows how it was filled; the patch does not.
+            matches = [entry for entry in review if touches(rectangle(entry), box)
+                       and np.array_equal(union_on_canvas([entry], box) > 8,
+                                          (union_on_canvas([entry], box) > 8) & (np.asarray(patch["mask"]) > 8))]
+            covered = union_on_canvas(matches, box) > 8
+            if matches and np.array_equal(covered, np.asarray(patch["mask"]) > 8):
+                for entry in matches:
+                    if id(entry) not in used:
+                        used.add(id(entry))
+                        entries.append(copy.deepcopy(entry))
+                continue
+            target = {"x": box[0], "y": box[1], "width": box[2] - box[0], "height": box[3] - box[1]}
+            method, colour = "lama", None
+            painted = np.asarray(patch["pixels"])[np.asarray(patch["mask"]) > 8] if "pixels" in patch else np.empty((0, 3))
+            if len(painted) and int(np.ptp(painted[:, :3], axis=0).max()) <= 2:
+                # A single colour was painted: keep filling it, not inventing it.
+                method, colour = "solid_fill", [int(value) for value in np.median(painted[:, :3], axis=0)]
+            entries.append({"x": box[0], "y": box[1], "mask": np.ascontiguousarray(np.asarray(patch["mask"]).copy()),
+                            "target": target, "method": method, "fill_color": colour})
+        for entry in entries:
+            entry["applied_before"] = True
+        return entries
+
+    def _learn_masks(self, key: str, automatic: list[dict], final: list[dict]) -> None:
+        """Compare the masks proposed with the ones the user applied."""
+        if key != self._active_key() or not automatic:
+            return
+        project = self._learning_project()
+        original = self.canvas_shell.canvas.original_image()
+        if original.isNull():
+            return
+        samples = []
+        for entry in automatic:
+            height, width = np.asarray(entry["mask"]).shape
+            x, y = int(entry["x"]), int(entry["y"])
+            box = (max(0, x - 40), max(0, y - 40),
+                   min(original.width(), x + width + 40), min(original.height(), y + height + 40))
+            if box[2] <= box[0] or box[3] <= box[1]:
+                continue
+            # Neighbouring masks count as already covered, not as corrections.
+            before, after = union_on_canvas(automatic, box), union_on_canvas(final, box)
+            corrected = not np.array_equal(before > 8, after > 8)
+            target = entry.get("target", {})
+            identity = example_id(key, target.get("x", x), target.get("y", y))
+            rgb = None
+            if corrected:
+                rgb = self.canvas_shell.canvas._qimage_rgb_array(
+                    original.copy(box[0], box[1], box[2] - box[0], box[3] - box[1]))
+                samples.append((identity, rgb, before, after))
+            method = str(entry.get("method", "lama"))
+            if method == "gradient_fill":
+                continue  # never widened, so there is no margin to learn
+            applied = int(entry.get("learned_growth", 0))
+            known = self.learning.learned_mask(project, identity)
+            if known is not None and entry.get("applied_before"):
+                applied = int(known["growth"])  # already inside this mask
+            growth = needed_growth(before, after, applied, rgb,
+                                   entry.get("fill_color") if method == "solid_fill" else None)
+            if growth is not None:
+                self.learning.learn_mask(project, identity, method, growth, corrected)
+        folder = self.learning.path.parent / "Masks"
+
+        def store(_progress, _cancelled):
+            self.learning.save()
+            for sample in samples:
+                save_training_sample(folder, *sample)
+
+        self._learning_task = ModelTask(store)
+        if samples:
+            self._learning_task.signals.completed.connect(lambda _result: self._training_samples_saved())
+        self.io_pool.start(self._learning_task)
 
     def _fit_selected_text_once(self) -> None:
         """Fit selected layers once, then keep their resulting size manual."""
@@ -2560,6 +2914,7 @@ class MainWindow(QMainWindow):
             return
         for index in indices:
             style = TypographyManager.normalized(self.regions[index].get("style", {}))
+            mark_manual(self.regions[index], ("size",))
             style["fit_once"] = True
             style["auto_fit"] = False
             self.regions[index]["style"] = style
@@ -2582,6 +2937,8 @@ class MainWindow(QMainWindow):
             return
         for index in indices:
             current = TypographyManager.normalized(self.regions[index].get("style", {}))
+            mark_manual(self.regions[index], changed_groups(
+                name for name, value in effects.items() if current.get(name) != value))
             current.update(effects)
             self.regions[index]["style"] = TypographyManager.normalized(current)
             self.regions[index].pop("effect_preset", None)
@@ -2681,12 +3038,20 @@ class MainWindow(QMainWindow):
             for key in self._effect_preset_keys():
                 if key in normalized:
                     current[key] = normalized[key]
-            self.regions[index]["style"] = TypographyManager.normalized(current)
+            self._set_manual_style(self.regions[index], current)
             self.regions[index]["effect_preset"] = name
             self.regions[index]["typeset_completed"] = bool(self.regions[index].get("applied_text"))
         self._store_active_regions(self.regions)
         self.canvas_shell.canvas.add_text([r.get("applied_text", "") for r in self.regions], self.regions)
         self._record_history()
+
+    @staticmethod
+    def _set_manual_style(region: dict, style: dict) -> None:
+        """Give a box the look the user chose, recording which parts changed."""
+        previous = TypographyManager.normalized(region.get("style", {}))
+        region["style"] = TypographyManager.normalized(style)
+        mark_manual(region, changed_groups(
+            name for name, value in region["style"].items() if previous.get(name) != value))
 
     def _copy_effects(self) -> None:
         indices = self._selected_layer_indices()
@@ -2705,7 +3070,7 @@ class MainWindow(QMainWindow):
         for index in indices:
             current = TypographyManager.normalized(self.regions[index].get("style", {}))
             current.update(self._effects_clipboard)
-            self.regions[index]["style"] = TypographyManager.normalized(current)
+            self._set_manual_style(self.regions[index], current)
             self.regions[index].pop("effect_preset", None)
         self._store_active_regions(self.regions)
         self.canvas_shell.canvas.add_text([r.get("applied_text", "") for r in self.regions], self.regions)
@@ -2721,7 +3086,7 @@ class MainWindow(QMainWindow):
                 preset[key] = current[key]
         self.style_presets[name] = preset
         for index in indices:
-            self.regions[index]["style"] = dict(self.style_presets[name])
+            self._set_manual_style(self.regions[index], self.style_presets[name])
             self.regions[index]["style_preset"] = name
             self.regions[index]["typeset_completed"] = bool(self.regions[index].get("applied_text"))
         if indices:
@@ -2744,7 +3109,10 @@ class MainWindow(QMainWindow):
                 # tearing down an item. Ignore that stale wrapper.
                 continue
         if selected:
-            current = selected[-1]
+            canvas = self.canvas_shell.canvas
+            # With Ctrl + click the panels show the box just added.
+            toggled, canvas.last_toggled = canvas.last_toggled, None
+            current = next((index for index in selected if canvas._regions[index] is toggled), selected[-1])
             self.layers.set_selected_indices(selected, current)
 
     def _update_provider_statuses(self) -> None:
@@ -2924,7 +3292,7 @@ class MainWindow(QMainWindow):
         register_profile_fonts(self.font_profiles)
         dialog = SettingsDialog(
             self.settings.data, self.credentials, self.font_profiles,
-            False, self,
+            False, self, learning=self.learning,
         )
         if tab:
             dialog.select_tab(tab)
@@ -3240,8 +3608,8 @@ class MainWindow(QMainWindow):
         existing_style = TypographyManager.normalized(region.get("style", {}))
         for effect_key in EFFECT_STYLE_KEYS:
             style[effect_key] = existing_style[effect_key]
-        style = TypographyManager.normalized(style)
-        region["style"] = style
+        self._set_manual_style(region, style)
+        style = region["style"]
         if preset_name:
             self.style_presets[preset_name] = dict(style)
             region["style_preset"] = preset_name
@@ -3270,10 +3638,12 @@ class MainWindow(QMainWindow):
 
     def _record_history(self) -> None:
         if not self._restoring_state:
+            self._dropped_mask = None
             if self.history.record(self._snapshot()):
                 self._dirty = True
             self._update_history_actions()
             self._refresh_page_statuses()
+            self._learning_timer.start()
 
     def _update_history_actions(self) -> None:
         if hasattr(self, "undo_action"):
@@ -3371,6 +3741,7 @@ class MainWindow(QMainWindow):
                 self._sync_script_panel()
         finally:
             self._restoring_state = False
+        self._learning_timer.start()
         # Undo/redo may change any page of the chapter, not only the active one.
         self.canvas_shell.canvas.invalidate_strip_previews()
         self._update_history_actions()
@@ -3378,6 +3749,8 @@ class MainWindow(QMainWindow):
     def undo(self) -> None:
         if self.current_task is not None:
             self._toast("Proceso en curso", "Espera a que termine la limpieza, OCR o traducción antes de deshacer.")
+            return
+        if self._undo_mask_step():
             return
         if self._history_timer.isActive():
             self._history_timer.stop()
@@ -3450,6 +3823,9 @@ class MainWindow(QMainWindow):
                 completed = completed or set(warning[2])
             if completed:
                 self._refresh_page_statuses()
+        if warning and not category:
+            self._toast(warning[0], warning[1], "warning")
+            return
         if warning:
             self._toast(f"{title} incompleto", f"{warning[0]}. Vuelve a ejecutarlo para completar solo lo pendiente.", "warning")
             return
@@ -3486,9 +3862,11 @@ class MainWindow(QMainWindow):
         self.inspector.set_progress(0, active=False)
         cancelled = message == "Operación cancelada"
         self.task_progress.finish(error="" if cancelled else message, cancelled=cancelled)
+        self._refresh_training_state()
         if cancelled:
             if operation_name in {"Máscara de texto", "Limpieza"}:
                 self.cancel_clean_mask_preview(silent=True)
+                self._restore_unapplied_mask()
             if metric:
                 self.status.set_operation_time(metric.name, metric.seconds)
                 self._refresh_performance_monitor()
@@ -3514,6 +3892,7 @@ class MainWindow(QMainWindow):
             # Every error path must release the editable overlay too.  Model
             # errors previously skipped the normal completion callback.
             self.cancel_clean_mask_preview(silent=True)
+            self._restore_unapplied_mask()
         if metric:
             self.status.set_operation_time(metric.name, metric.seconds)
             self._refresh_performance_monitor()
@@ -4784,6 +5163,9 @@ class MainWindow(QMainWindow):
                     region["applied_text"] = values[region["id"]]
                     region["translation_completed"] = True
             self._enable_adaptive_typesetting(self.page_regions.get(key, []))
+            self._apply_learned_style({key: [
+                region for region in self.page_regions.get(key, []) if region.get("id") in values
+            ]}, automatic=True)
             self._refresh_page_text(key)
         terms = payload.get("terms", [])
         profile_type = str(payload.get("profile_type", ""))
@@ -4839,6 +5221,9 @@ class MainWindow(QMainWindow):
                 region["applied_text"] = values[region["id"]]
                 region["translation_completed"] = True
         self._enable_adaptive_typesetting(self.regions)
+        self._apply_learned_style({self._active_key(): [
+            region for region in self.regions if region.get("id") in values
+        ]}, automatic=True)
         self._store_active_regions(self.regions)
         self._refresh_page_text(self._active_key())
         self._render_page_layers(self._active_key())
@@ -5017,6 +5402,7 @@ class MainWindow(QMainWindow):
         page = self.project.active_page
         key = self._active_key()
         source_states = copy.deepcopy(self._source_layer_states(key))
+        regions = self._with_learned_margin(regions)
         self._start_task(
             lambda progress, cancelled: self.cleaner.prepare_masks(
                 page.path, regions, progress, cancelled, source_states
@@ -5041,9 +5427,14 @@ class MainWindow(QMainWindow):
             self.cancel_clean_mask_preview(silent=True)
             self._toast("Sin máscara", "No se detectó tinta de texto dentro de las cajas.")
             return
-        self._pending_clean_plan = {"key": key, "path": image_path, "plan": plan}
-        self.canvas_shell.canvas.show_mask_preview(plan["entries"])
-        self.ai_panel.set_mask_preview_active(True)
+        self._dropped_mask = None
+        self._pending_clean_plan = {
+            "key": key, "path": image_path, "plan": plan, "automatic": copy.deepcopy(plan["entries"]),
+        }
+        self._show_mask_tools(plan)
+        if self.canvas_shell.canvas.brush_mode not in {"mask", "mask_erase"}:
+            self._pending_clean_plan["auto_brush"] = True
+            self._set_brush_mode("mask")
         solid = int(plan.get("solid_entries", 0))
         total = len(plan.get("entries", []))
         if solid and solid == total:
@@ -5066,10 +5457,12 @@ class MainWindow(QMainWindow):
         if mask is not None and StrokeEngine.is_suspicious_connector(mask):
             self._toast("Trazo descartado", "El borrador salió del lienzo y no se aplicó.", "warning")
             return
+        before = [np.array(entry["mask"]) for entry in pending["plan"].get("entries", [])]
         changed = StrokeEngine.erase_mask_entries(
             pending["plan"].get("entries", []), stroke
         )
         if changed:
+            self._remember_mask_step(pending, before)
             entries = pending["plan"].get("entries", [])
             pending["plan"]["masked_pixels"] = sum(
                 int(np.count_nonzero(entry["mask"])) for entry in entries
@@ -5081,16 +5474,127 @@ class MainWindow(QMainWindow):
                 self.ai_panel.STATUS_WARNING,
             )
 
+    def _show_mask_tools(self, plan: dict) -> None:
+        self.canvas_shell.canvas.show_mask_preview(plan["entries"])
+        self.ai_panel.set_mask_preview_active(True)
+        self.ai_panel.sync_brush_mode(self.canvas_shell.canvas.brush_mode)
+
+    def _reopen_mask(self, pending: dict | None) -> bool:
+        if not pending or pending.get("key") != self._active_key() or self._pending_clean_plan is not None:
+            return False
+        self._pending_clean_plan = pending
+        self._show_mask_tools(pending["plan"])
+        self._set_brush_mode("mask")
+        self.ai_panel.set_status(
+            "clean", f"Máscara editada · {pending['plan'].get('masked_pixels', 0):,} píxeles",
+            self.ai_panel.STATUS_WARNING,
+        )
+        return True
+
+    def _restore_unapplied_mask(self) -> None:
+        """The cleaning failed or was cancelled: its strokes are still good."""
+        pending, self._unapplied_mask = self._unapplied_mask, None
+        self._reopen_mask(pending)
+
+    @staticmethod
+    def _remember_mask_step(pending: dict, masks: list | None = None) -> None:
+        """Keep the masks before a stroke, so Ctrl+Z takes back only that stroke."""
+        entries = pending["plan"].get("entries", [])
+        steps = pending.setdefault("steps", [])
+        steps.append((
+            [{**entry, "mask": np.array(entry["mask"]) if masks is None else masks[index]}
+             for index, entry in enumerate(entries)],
+            [dict(target) for target in pending["plan"].get("targets", [])],
+        ))
+        del steps[:-20]
+
+    def _undo_mask_step(self) -> bool:
+        pending = self._pending_clean_plan
+        if pending is None and self._dropped_mask is not None:
+            dropped, self._dropped_mask = self._dropped_mask, None
+            return self._reopen_mask(dropped)
+        if not pending or pending.get("key") != self._active_key() or not pending.get("steps"):
+            return False
+        entries, targets = pending["steps"].pop()
+        plan = pending["plan"]
+        plan["entries"] = entries
+        plan["targets"] = targets
+        plan["masked_pixels"] = sum(int(np.count_nonzero(entry["mask"])) for entry in entries)
+        if pending["steps"] or not pending.get("from_stroke"):
+            self._show_mask_tools(plan)
+            self.ai_panel.set_status(
+                "clean", f"Máscara editada · {plan['masked_pixels']:,} píxeles", self.ai_panel.STATUS_WARNING)
+        else:
+            # Back to before the first stroke: nothing is waiting to be applied.
+            mode = self.canvas_shell.canvas.brush_mode
+            self.cancel_clean_mask_preview(silent=True)
+            self._set_brush_mode("mask" if mode == "mask_erase" else mode)
+        return True
+
+    def _mask_samples(self) -> Path:
+        return self.learning.path.parent / "Masks"
+
+    def _refresh_training_state(self) -> None:
+        self.ai_panel.set_training_state(
+            len(sample_ids(self._mask_samples())), MIN_SAMPLES,
+            installed_report(self.learning.path.parent, self.models_root / MODEL_FILENAME),
+        )
+
+    def _training_samples_saved(self) -> None:
+        ready = self.ai_panel.train_mask_button.isEnabled()
+        self._refresh_training_state()
+        if self.ai_panel.train_mask_button.isEnabled() and not ready:
+            self._toast(
+                "Ya puedes reentrenar la IA de borrado",
+                f"Hay {MIN_SAMPLES} máscaras corregidas. Está en Limpiar › Motor de limpieza.", "info",
+            )
+
+    def train_mask_model(self) -> None:
+        self._start_task(
+            lambda progress, cancelled: self.cleaner.train_text_mask(self._mask_samples(), progress, cancelled),
+            "Reentrenamiento de la IA de borrado", "La IA de borrado se reentrenó con tus máscaras.",
+            self._mask_model_trained, stage="Reentrenando la IA de borrado…", page_bound=False,
+        )
+
+    def _mask_model_trained(self, report: dict) -> None:
+        self._refresh_training_state()
+        if not report.get("accepted"):
+            self._task_warning = (
+                "El reentrenamiento no mejoró la IA",
+                f"Se probó con {report.get('used', 0)} máscaras corregidas, pero en las cajas que se dejaron fuera "
+                "para comprobar no mejoró lo suficiente. Se sigue usando la de antes. Corrige más máscaras y vuelve a intentarlo.",
+                {},
+            )
+            return
+        self._toast(
+            "IA de borrado ajustada",
+            f"En cajas que no usó para aprender arregla el {report['repaired']:.0%} de lo que antes fallaba. "
+            "Puedes volver a la original en Motor de limpieza.", kind="success",
+        )
+
+    def restore_mask_model(self) -> None:
+        remove_user_model(self.learning.path.parent)
+        self._refresh_training_state()
+        self._toast("IA original activa", "Tus máscaras corregidas se conservan para otro intento.", kind="success")
+
     def apply_clean_mask_preview(self) -> None:
         pending = self._pending_clean_plan
         if not pending or pending.get("key") != self._active_key():
             self._toast("Sin máscara", "Primero genera y revisa la máscara OCR.")
             return
+        if self.current_task is not None:
+            self._toast("Proceso en curso", "Espera a que termine para aplicar la máscara; no se pierde.", "warning")
+            return
         image_path, plan = pending["path"], pending["plan"]
         keep_mask_brush = bool(plan.get("manual"))
+        automatic = pending.get("automatic", [])
+        key = pending["key"]
 
         def finish(result: dict) -> None:
-            self._show_cleaning(result)
+            self._unapplied_mask = None
+            self._learn_masks(key, automatic, plan.get("entries", []))
+            # A repair is one stroke after another: the review stays a button.
+            self._show_cleaning(result, review=not keep_mask_brush)
             if keep_mask_brush:
                 self._set_brush_mode("mask")
 
@@ -5099,6 +5603,7 @@ class MainWindow(QMainWindow):
         # failed inference leaves the red mask apparently stuck on the page.
         self.cancel_clean_mask_preview(silent=True)
         self._set_brush_mode(None)
+        self._unapplied_mask = pending
         self._start_task(
             lambda progress, cancelled: self.cleaner.clean_prepared(
                 image_path, plan, progress, cancelled, plan.get("_source_states")
@@ -5111,13 +5616,24 @@ class MainWindow(QMainWindow):
 
     def cancel_clean_mask_preview(self, silent: bool = False) -> None:
         self._clean_mask_request_id += 1
-        self._pending_clean_plan = None
+        # A brush the user did not pick goes away with the mask it was for.
+        auto_brush = bool((self._pending_clean_plan or {}).get("auto_brush"))
+        dropped, self._pending_clean_plan = self._pending_clean_plan, None
+        # An Esc by mistake is undone with Ctrl+Z, like any other step.
+        self._dropped_mask = dropped if not silent and dropped and dropped.get("steps") else None
         self.canvas_shell.canvas.clear_mask_preview()
         self.ai_panel.set_mask_preview_active(False)
-        if self.canvas_shell.canvas.brush_mode == "mask_erase":
+        if dropped:
+            self.ai_panel.set_status("clean", "Sin máscara pendiente", self.ai_panel.STATUS_NEUTRAL)
+        if self.canvas_shell.canvas.brush_mode == "mask_erase" or (
+            (auto_brush or not silent) and self.canvas_shell.canvas.brush_mode == "mask"
+        ):
             self._set_brush_mode(None)
         if not silent:
-            self._toast("Máscara cancelada", "No se aplicó ninguna limpieza.")
+            self._toast(
+                "Máscara cancelada",
+                "Ctrl+Z la recupera." if self._dropped_mask else "No se aplicó ninguna limpieza.", "info",
+            )
 
     def clean_chapter(self) -> None:
         if not self.project.pages:
@@ -5135,6 +5651,8 @@ class MainWindow(QMainWindow):
             self._toast("No hay cajas en el capítulo", "Detecta o dibuja cajas en las páginas antes de ejecutar el lote.")
             return
 
+        learned = {str(page.path): self._with_learned_margin(self.page_regions[str(page.path)]) for page in pages}
+
         def clean_pages(progress, cancelled):
             results = {}
             for index, page in enumerate(pages, start=1):
@@ -5146,7 +5664,7 @@ class MainWindow(QMainWindow):
                 progress(start, page_stage, page_key(page))
                 results[str(page.path)] = self.cleaner.clean(
                     page.path,
-                    self.page_regions[str(page.path)],
+                    learned[str(page.path)],
                     lambda value, offset=start, amount=span, label=page_stage, current=page_key(page): progress(
                         min(99, offset + int(value * amount / 100)), label, current,
                     ),
@@ -5162,7 +5680,7 @@ class MainWindow(QMainWindow):
             self._show_chapter_cleaning, stage="Limpiando capítulo en proceso aislado…",
         )
 
-    def _show_cleaning(self, result: dict) -> None:
+    def _show_cleaning(self, result: dict, review: bool = True) -> None:
         active_key = self._active_key()
         if active_key and self._retouch_layer_state(active_key)["automatic"].get("locked", False):
             self._toast("Limpieza bloqueada", "Desbloquea la capa Limpieza automática para aplicar el resultado.")
@@ -5210,7 +5728,8 @@ class MainWindow(QMainWindow):
             self._toast("Sin tinta detectada", "Ajusta las cajas al texto antes de limpiar.")
         else:
             self._record_history()
-            QTimer.singleShot(0, self.open_clean_quality)
+            if review:
+                QTimer.singleShot(0, self.open_clean_quality)
 
     def open_clean_quality(self) -> None:
         key = self._active_key()
@@ -5574,6 +6093,7 @@ class MainWindow(QMainWindow):
         self.settings.data["upload"] = dialog.settings()
         self.settings.save()
         options, destination = dialog.options(), dialog.destination()
+        self._learn_typesetting(exported=True)
         self._remember_export_folder(destination.parent)
         pages = [page for page in self.project.pages if page.path]
         regions_by_page = copy.deepcopy(self.page_regions)
@@ -5627,6 +6147,7 @@ class MainWindow(QMainWindow):
         filename, _ = QFileDialog.getSaveFileName(self, "Exportar capítulo como tira", str(default), "PNG (*.png)")
         if not filename:
             return
+        self._learn_typesetting(exported=True)
         source = self._strip_source(include_watermarks=True)
         destination = Path(filename).with_suffix(".png")
         self._remember_export_folder(destination.parent)
@@ -5685,6 +6206,7 @@ class MainWindow(QMainWindow):
         if not folder:
             return
         self._remember_export_folder(Path(folder))
+        self._learn_typesetting(exported=True)
         format_name = self.inspector.export_format()
         extension = ".jpg" if format_name == "JPG" else f".{format_name.lower()}"
         pages = list(self.project.pages)
@@ -5906,10 +6428,13 @@ class MainWindow(QMainWindow):
             elif choice == "cancel":
                 event.ignore()
                 return
+        self._learn_typesetting()
         try:
             purge_stitched_files()
         except Exception:
             pass
+        if self.current_task is not None and self._active_operation_name.startswith("Reentrenamiento"):
+            self.current_task.cancel()
         # A closed window may remain alive while a worker finishes. Its timers
         # must not enqueue new page/model work after the process is disposed.
         for timer in self.findChildren(QTimer):
@@ -5955,8 +6480,8 @@ class MainWindow(QMainWindow):
         normalized = f"{title} {detail}".casefold()
         if any(word in normalized for word in ("error", "falló", "no se pudo", "cerró inesperadamente")):
             return "error"
-        if any(word in normalized for word in (
-            "sin ", "no hay", "bloqueado", "faltante", "espera", "configura",
+        if title.casefold().startswith("sin ") or any(word in normalized for word in (
+            "no hay", "bloqueado", "faltante", "espera", "configura",
             "cancelad", "selecciona", "primero", "agrega",
         )):
             return "warning"
@@ -5967,19 +6492,27 @@ class MainWindow(QMainWindow):
     def _layout_toasts(self) -> None:
         if not self._active_toasts:
             return
-        # Notifications live over the right inspector, never over the page.
-        # This is particularly important on long webtoons where a wide toast
-        # previously hid the box being painted.
-        anchor = self.inspector if hasattr(self, "inspector") else self
+        # Never over the page (a wide toast hid the box being painted) nor over
+        # the tabs and the main action of the tools: at the foot of the page
+        # list, or above the fixed action when that list is not on screen.
+        assets, dock = self.workspace.assets, self.workspace.dock
+        beside_pages = not self.workspace.compact and assets.isVisible()
+        anchor = assets if beside_pages else dock if dock.isVisible() else self
         origin = anchor.mapTo(self, QPoint(0, 0)) if anchor is not self else QPoint(0, 0)
-        left = max(8, min(origin.x(), self.width() - 188))
-        width = max(180, min(300, self.width() - left - 8))
-        top = origin.y() + 8
+        width = max(180, min(300, anchor.width() - 16))
+        left = min(origin.x() + (anchor.width() - width) // 2, self.width() - width - 8) if anchor is not self else 8
+        bottom = origin.y() + anchor.height() - 8
+        footer = self.ai_panel.action_footer
+        if anchor is dock and footer.isVisible():
+            bottom = min(bottom, footer.mapTo(self, QPoint(0, 0)).y() - 8)
+        if anchor is self:
+            bottom -= self.status.height()
         for toast in reversed(self._active_toasts):
             toast.setFixedWidth(width)
             toast.adjustSize()
-            toast.move(self.width() - toast.width() - 8, top)
-            top += toast.height() + 6
+            bottom -= toast.height()
+            toast.move(max(8, left), max(8, bottom))
+            bottom -= 6
 
     def _remove_toast(self, toast: ToastNotification) -> None:
         if toast not in self._active_toasts:
@@ -5997,7 +6530,9 @@ class MainWindow(QMainWindow):
                 self._remove_toast(current)
         toast = ToastNotification(title, detail, self, semantic_kind)
         self._active_toasts.append(toast)
-        while len(self._active_toasts) > 2:
+        # Without the page list they sit over the tools, so only the last one.
+        limit = 1 if self.workspace.compact else 2
+        while len(self._active_toasts) > limit:
             self._remove_toast(self._active_toasts[0])
         toast.adjustSize()
         toast.dismissed.connect(lambda current=toast: self._remove_toast(current))

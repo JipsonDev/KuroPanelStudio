@@ -29,10 +29,12 @@ class ProfileSettingsWidget(QWidget):
         active_project: str,
         locked: bool,
         parent=None,
+        learning=None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("SettingsPanel")
         self.manager = manager
+        self.learning = learning
         self.active_type = active_type
         self.active_project = active_project
         self.locked = locked
@@ -299,6 +301,25 @@ class ProfileSettingsWidget(QWidget):
         self.translation_status.setWordWrap(True)
         translation_layout.addWidget(self.translation_status)
         root.addWidget(translation)
+
+        self.learned_group = QGroupBox("Aprendido de tus correcciones")
+        self.learned_group.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        learned_layout = QVBoxLayout(self.learned_group)
+        self.learned_summary = QLabel("")
+        self.learned_summary.setWordWrap(True); self.learned_summary.setObjectName("Muted")
+        learned_layout.addWidget(self.learned_summary)
+        self.learned_automatic = QCheckBox("Aplicar lo aprendido al traducir")
+        self.learned_automatic.setToolTip(
+            "Solo en cajas que no hayas editado a mano y con al menos cinco correcciones que coincidan."
+        )
+        self.learned_automatic.setChecked(bool(learning and learning.automatic))
+        self.learned_automatic.toggled.connect(self._learned_automatic_changed)
+        learned_layout.addWidget(self.learned_automatic)
+        self.forget_learned_button = QPushButton("Olvidar lo aprendido de este proyecto")
+        self.forget_learned_button.clicked.connect(self._forget_learned)
+        learned_layout.addWidget(self.forget_learned_button)
+        self.learned_group.setVisible(learning is not None)
+        root.addWidget(self.learned_group)
         root.addStretch()
 
         self._refresh_types()
@@ -477,6 +498,38 @@ class ProfileSettingsWidget(QWidget):
     def _type_selected(self, project_type: str) -> None:
         self._refresh_projects(project_type)
 
+    def _learned_automatic_changed(self, enabled: bool) -> None:
+        if self.learning is not None:
+            self.learning.set_automatic(enabled)
+            self.learning.save()
+
+    def _refresh_learned(self) -> None:
+        if self.learning is None:
+            return
+        key = self.learning.project_key(self._current_type(), self._current_project())
+        boxes, masks = self.learning.counts(key)
+        growth = self.learning.mask_growth(key)
+        margin = " · ".join(f"+{growth[name]} px en {label}" for name, label in
+                            (("flat", "globos lisos"), ("art", "fondos con dibujo")) if name in growth)
+        self.learned_summary.setText(
+            f"{boxes} caja(s) y {masks} máscara(s) corregidas. "
+            f"Margen de borrado aprendido: {margin or 'ninguno todavía'}. "
+            "Se guarda en este equipo y no se envía a ningún servicio."
+        )
+        self.forget_learned_button.setEnabled(self.learning.has_examples(key))
+
+    def _forget_learned(self) -> None:
+        if self.learning is None:
+            return
+        answer = QMessageBox.question(
+            self, "Olvidar lo aprendido",
+            "Se borrarán los ejemplos de este proyecto. Las cajas ya rotuladas no cambian. ¿Continuar?",
+        )
+        if answer == QMessageBox.Yes:
+            self.learning.forget(self.learning.project_key(self._current_type(), self._current_project()))
+            self.learning.save()
+            self._refresh_learned()
+
     def _project_selected(self, project: str) -> None:
         self._refresh_fonts(self._current_type(), project)
         if self._current_type() and project:
@@ -566,6 +619,7 @@ class ProfileSettingsWidget(QWidget):
         self._load_translation_profile(project_type, project)
 
     def _load_translation_profile(self, project_type: str, project: str) -> None:
+        self._refresh_learned()
         self._translation_save_timer.stop()
         self._updating_translation = True
         try:

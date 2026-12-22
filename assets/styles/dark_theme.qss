@@ -42,6 +42,7 @@ QPushButton:pressed { background: #222326; border-color: #B8BCC3; }
 QPushButton:focus { border: 1px solid #E7BC64; }
 QToolButton:focus { border: 1px solid #E7BC64; }
 QPushButton:checked { background: #3B3D42; border-color: #B8BCC3; color: #EEEFF1; }
+QPushButton#MaskTool:checked { border-color: #E7BC64; color: #E7BC64; }
 QPushButton#ToolActive { background: #3B3D42; border-color: #B8BCC3; color: #EEEFF1; }
 QPushButton:disabled { background: #222326; border-color: #2A2C30; color: #9197A1; }
 QPushButton#Primary { background: #E7BC64; border: 1px solid #E7BC64; color: #191A1C; font-weight: 600; min-height: 28px; border-radius: 4px; }
@@ -214,6 +215,7 @@ QFrame#AIPanel QPushButton { font-size: 12px; }
 QFrame#AIPanel QComboBox { font-size: 12px; }
 QFrame#TextQuickCard { background: #2A2C30; border: 1px solid #33445A; border-radius: 10px; }
 QFrame#TextQuickCard QPushButton { text-align: left; padding-left: 12px; }
+QFrame#LearnedRow { background: #2A2C30; border: 1px solid #3B3D42; border-radius: 4px; }
 QLabel#TextSelectionStatus { background: #2A2C30; border: 1px solid #33445A; border-radius: 8px; color: #DEE0E4; padding: 9px 11px; }
 QLabel#TextFontPreview { background: #2A2C30; border: 1px solid #33445A; border-radius: 8px; color: #EEEFF1; padding: 6px; }
 QFrame#AIActionFooterPage { background: #222326; border-top: 1px solid #3B3D42; border: 0; border-radius: 0; }

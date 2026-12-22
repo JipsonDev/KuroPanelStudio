@@ -16,6 +16,13 @@ from PySide6.QtWidgets import (
 
 
 ES_TO_EN = {
+    "Aplicar": "Apply",
+    "En el capítulo": "Whole chapter",
+    "Ignorar": "Ignore",
+    "Quitar": "Remove",
+    "Aprendido de tus correcciones": "Learned from your corrections",
+    "Aplicar lo aprendido al traducir": "Apply what was learned when translating",
+    "Olvidar lo aprendido de este proyecto": "Forget what this project taught",
     "Eliminar última": "Delete last",
     "Eliminar todas": "Delete all",
     "Caja seleccionada": "Selected box",
@@ -193,7 +200,7 @@ ES_TO_EN = {
     "Preparar limpieza": "Prepare cleaning",
     "Primero revisa la máscara roja. Puedes borrar falsos positivos antes de aplicar LaMa.":
         "Review the red mask first. You can erase false positives before applying LaMa.",
-    "Editar máscara": "Edit mask", "Aplicar limpieza": "Apply cleaning",
+    "Aplicar limpieza": "Apply cleaning",
     "Control de calidad": "Quality control",
     "Comparar original, máscara protegida y resultado caja por caja":
         "Compare original, protected mask and result box by box",
@@ -280,8 +287,43 @@ ES_TO_EN = {
         "Drag to move · Ctrl + click or Delete to remove",
     "Arrastra para mover · Esquinas para redimensionar · Ctrl + clic para borrar":
         "Drag to move · Corners to resize · Ctrl + click to remove",
-    "Arrastra para mover · Esquinas para redimensionar · Ctrl + arrastrar esquina para escalar texto · Ctrl + clic dentro para borrar":
-        "Drag to move · Corners to resize · Ctrl + drag a corner to scale text · Ctrl + click inside to remove",
+    "Arrastra para mover · Esquinas para redimensionar · Ctrl + arrastrar esquina para escalar texto · Ctrl + clic para seleccionar varias · Supr para borrar":
+        "Drag to move · Corners to resize · Ctrl + drag a corner to scale text · Ctrl + click to select several · Delete to remove",
+    "Lo rojo se va a borrar. Pinta para añadir o quitar; Alt hace lo contrario.\n"
+    "Shift + mover: tamaño · Intro: aplicar · Esc: cancelar":
+        "Red areas will be erased. Paint to add or remove; Alt does the opposite.\n"
+        "Shift + move: size · Enter: apply · Esc: cancel",
+    "Añadir": "Add",
+    "Pinta lo que falta por borrar (M)": "Paint what is still to be erased (M)",
+    "Pinta lo que la limpieza no debe tocar (N)": "Paint what cleaning must not touch (N)",
+    "Pinta lo que falta por borrar y pulsa Intro. Con Alt quitas.":
+        "Paint what is still to be erased and press Enter. Hold Alt to remove.",
+    "Reentrenar con mis máscaras": "Retrain with my masks",
+    "Volver a la IA original": "Go back to the original AI",
+    "Ajusta la última capa de la IA con las máscaras que corregiste. Se hace en este equipo "
+    "y solo se activa si mejora en cajas que no usó para aprender.":
+        "Adjusts the last layer of the AI with the masks you corrected. It runs on this computer "
+        "and is only used if it does better on boxes it did not learn from.",
+    "Reentrenando la IA de borrado…": "Retraining the erasing AI…",
+    "El reentrenamiento no mejoró la IA": "Retraining did not improve the AI",
+    "IA de borrado ajustada": "Erasing AI adjusted",
+    "IA original activa": "Original AI in use",
+    "Tus máscaras corregidas se conservan para otro intento.": "Your corrected masks are kept for another try.",
+    "Ya puedes reentrenar la IA de borrado": "You can now retrain the erasing AI",
+    "FUENTE DEL PROYECTO": "PROJECT FONT",
+    "Elegir proyecto de fuentes…": "Choose font project…",
+    "Crear proyecto de fuentes…": "Create font project…", "Varias fuentes": "Several fonts",
+    "Sin máscara pendiente": "No pending mask", "Ctrl+Z la recupera.": "Ctrl+Z brings it back.",
+    "Pinta lo que falta por borrar": "Paint what is still to be erased",
+    "Hay 30 máscaras corregidas. Está en Limpiar › Motor de limpieza.":
+        "There are 30 corrected masks. It is in Clean › Cleaning engine.",
+    "Diálogo, grito, narración… Cada rol trae su fuente, tamaño y color.":
+        "Dialogue, shout, narration… Each role brings its font, size and color.",
+    "Elige la biblioteca y el proyecto. La fuente de cada caja se elige arriba.":
+        "Choose the library and the project. The font of each box is chosen above.",
+    "La fuente de cada caja se elige arriba. El proyecto no cambiará durante este capítulo.":
+        "The font of each box is chosen above. The project will not change during this chapter.",
+    "Ahora elige arriba la fuente de cada caja.": "Now choose the font of each box above.",
     "Arrastra para comparar limpieza y original": "Drag to compare clean and original",
     "Abre un capítulo para comenzar": "Open a chapter to begin",
     "Editando en el lienzo · Ctrl+Enter guarda · Esc cancela":
@@ -352,7 +394,7 @@ ES_TO_EN = {
     "ESTILOS RÁPIDOS": "QUICK STYLES",
     "Diálogo": "Dialogue", "Grito": "Shout", "Pensamiento": "Thought",
     "Susurro": "Whisper", "Narración": "Narration",
-    "Proyecto y roles": "Project and roles", "Fuente y color": "Font and color",
+    "Proyecto de fuentes": "Font project", "Fuente y color": "Font and color",
     "Ajuste al globo": "Balloon fit", "Opciones avanzadas": "Advanced options",
     "Estilos guardados": "Saved styles", "FUENTE": "FONT",
     "TAMAÑO MÁXIMO": "MAXIMUM SIZE", "TAMAÑO FIJO": "FIXED SIZE",
@@ -957,6 +999,14 @@ PATTERNS = (
     (r"^Última: (.+) · (.+)$", r"Last: \1 · \2"),
     (r"^Detectado: ([\d.]+) GB RAM · (\d+) núcleos físicos · perfil recomendado (.+)\.$",
      r"Detected: \1 GB RAM · \2 physical cores · recommended profile \3."),
+    (r"^(\d+) máscara\(s\) corregidas de (\d+) necesarias\.$", r"\1 corrected masks of \2 needed."),
+    (r"^(\d+) máscara\(s\) corregidas\.$", r"\1 corrected masks."),
+    (r"^Usando la IA ajustada con (\d+) máscaras \((.*)\)\. (\d+) máscara\(s\) corregidas\.$",
+     r"Using the AI adjusted with \1 masks (\2). \3 corrected masks."),
+    (r"^Máscara (?:manual lista|editada) · ([\d.,]+) píxeles$", r"Mask edited · \1 pixels"),
+    (r"^En cajas que no usó para aprender arregla el (\d+%) de lo que antes fallaba\. "
+     r"Puedes volver a la original en Motor de limpieza\.$",
+     r"On boxes it did not learn from it fixes \1 of what used to fail. You can go back in Cleaning engine."),
     (r"^(.+) · (\d+) rotuladas$", r"\1 · \2 typeset"),
 )
 
