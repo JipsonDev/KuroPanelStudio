@@ -53,13 +53,14 @@ ES_TO_EN = {
         "Reduces the count in long chapters. Does not limit manual positions or the fixed count.",
     "Tira continua": "Continuous strip",
     "Exportar tira": "Export strip",
-    "Ver el capítulo completo sin unir los archivos · doble clic para editar una página":
-        "View the full chapter without joining files · double-click to edit a page",
+    "Ver y editar el capítulo como una tira continua · la página del centro se edita igual que una página normal":
+        "View and edit the chapter as a continuous strip · the page in the middle edits like a normal page",
     "Guardar todo el capítulo en un solo PNG a resolución original":
         "Save the full chapter as one PNG at original resolution",
     "Exportar capítulo como tira": "Export chapter as a strip",
-    "Arrastra las marcas aquí. Doble clic en una página para editarla; Exportar tira guarda un solo PNG.":
-        "Drag watermarks here. Double-click a page to edit it; Export strip saves one PNG.",
+    "Desplázate o haz clic en otra página para editarla aquí mismo: OCR, cajas, texto y limpieza funcionan igual que en una página.":
+        "Scroll or click another page to edit it right here: OCR, boxes, text and cleaning work just like on a single page.",
+    "Abre un capítulo para ver sus páginas en tira.": "Open a chapter to see its pages as a strip.",
     "●  El modelo se cargará al primer uso": "●  The model will load on first use",
     "Primero revisa la máscara roja. Puedes borrar falsos positivos antes de aplicar la limpieza.":
         "Review the red mask first. You can erase false positives before cleaning.",

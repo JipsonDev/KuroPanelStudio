@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Descargar la última versión / Download the latest release
+    url: https://github.com/JipsonDev/KuroPanelStudio/releases/latest
+    about: Comprueba si el error ya está corregido en la versión más reciente. / Check whether it's already fixed.
+  - name: Historial de cambios / Changelog
+    url: https://github.com/JipsonDev/KuroPanelStudio/blob/main/CHANGELOG.md
+    about: Cambios y correcciones de cada versión. / Changes and fixes in each version.

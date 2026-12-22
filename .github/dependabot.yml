@@ -1,0 +1,9 @@
+version: 2
+updates:
+  # Mantiene al día las acciones usadas en los flujos de GitHub Actions.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: ci

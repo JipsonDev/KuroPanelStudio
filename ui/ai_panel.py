@@ -90,6 +90,7 @@ class AIOptionsPanel(QScrollArea):
     action_requested = Signal(str)
     mode_changed = Signal(str)
     provider_changed = Signal(str, str, str)
+    ai_text_mask_changed = Signal(bool)
     scope_changed = Signal(int)
     # NEW: thickness / margin / opacity / manga-mode now actually reach the rest
     # of the app instead of living only inside the widgets that display them.
@@ -239,6 +240,7 @@ class AIOptionsPanel(QScrollArea):
             self._select(self.translate_model, settings["translate"]["model"])
             self._select(self.clean_provider, settings["clean"]["platform"])
             self._select(self.clean_model, settings["clean"]["model"])
+            self.ai_text_mask.setChecked(bool(settings["clean"].get("ai_text_mask", True)))
         finally:
             for combo, was_blocked in zip(combos, blocked):
                 combo.blockSignals(was_blocked)
@@ -676,6 +678,21 @@ class AIOptionsPanel(QScrollArea):
         self.clean_provider.hide()
         self.clean_settings.body_layout.addWidget(QLabel("Modelo local"))
         self.clean_settings.body_layout.addWidget(self.clean_model)
+        ai_row = QHBoxLayout()
+        ai_row.setSpacing(7)
+        self.ai_text_mask = Toggle(True)
+        self.ai_text_mask.setAccessibleName("Máscara de texto con IA")
+        self.ai_text_mask.setToolTip(
+            "Usa comictextdetector_seg.onnx para encontrar cada letra, con su contorno "
+            "y brillo, y no pintar nunca el borde del globo"
+        )
+        self.ai_text_mask.toggled.connect(self.ai_text_mask_changed.emit)
+        ai_row.addWidget(self.ai_text_mask)
+        ai_label = QLabel("Máscara de texto con IA")
+        ai_label.setToolTip(self.ai_text_mask.toolTip())
+        ai_row.addWidget(ai_label)
+        ai_row.addStretch()
+        self.clean_settings.body_layout.addLayout(ai_row)
         layout.addWidget(self._status("clean", "El modelo se cargará al primer uso", self.STATUS_NEUTRAL))
         self.clean_scope = self._scope_action(layout, "clean", "Preparar limpieza", ("run_clean_one", "run_clean", "run_clean_all"))
         self.mask_preview_hint = QLabel("Primero revisa la máscara roja. Puedes borrar falsos positivos antes de aplicar la limpieza.")

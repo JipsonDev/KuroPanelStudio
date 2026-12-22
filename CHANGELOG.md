@@ -6,6 +6,23 @@
 - Cada proyecto de traducción tiene «Fuentes de la obra»: archivos exportados del cuaderno de Gemini (NotebookLM), las instrucciones y conocimientos de un Gem o notas del equipo (.txt, .md, .docx, .json, .csv, .html). Se envían con cada traducción de ese proyecto, antes del glosario, para que el modelo sepa quién habla, cómo se tratan los personajes y cómo se escriben los nombres. El glosario manda si hay contradicción.
 - Gemini recibe hasta 400 000 caracteres de fuentes; OpenAI 120 000; DeepSeek y Alibaba 60 000. Qwen-MT y DeepL no las usan.
 
+## 0.2.31 — tira continua editable y borrado de texto con IA
+
+- **Editar en la tira continua.** La tira ya no es solo para mirar: la página que ocupa el centro de la vista es el lienzo normal, así que OCR, detección, cajas, texto, traducción, limpieza, pinceles y marcas funcionan ahí sin salir de la tira. Al desplazarte hasta la página siguiente o anterior, o al hacer clic en ella, pasa a ser la editable y la vista sigue en el mismo sitio. Las vecinas se ven con sus textos y limpieza, y se actualizan al terminar un proceso del capítulo o al deshacer. Ver [docs/continuous-strip.md](docs/continuous-strip.md).
+
+- **Máscara de texto con IA.** La limpieza usa `comictextdetector_seg.onnx`, una red entrenada con manga y cómics que marca cada letra píxel a píxel, en lugar de partir del rectángulo de la línea. Añade el contorno blanco y el brillo de las letras, y rellena el hueco de las onomatopeyas con contorno.
+- **El borde del globo no se pinta.** En globos planos la máscara se recorta al interior del globo; si el globo no se reconoce, se usan las protecciones anteriores.
+- Interruptor «Máscara de texto con IA» en *Limpiar página*, activo por defecto. Sin el modelo, o si no carga, la limpieza sigue como antes.
+- **Más rápida en CPU.** Con la copia INT8 del modelo (`--calibration`), un capítulo largo de 49 cajas tarda 21 s, frente a 85 s con FP32 y 39 s antes de la IA. En GPU se usa FP32.
+- **Onomatopeyas con contorno blanco y centro negro** se borran enteras: se rellena lo que encierra el contorno.
+- **Globos con degradado** se rellenan con su degradado ajustado en lugar de pasar por LaMa.
+- `build_windows.ps1` genera el modelo si falta (`-TextMaskCalibration <carpeta>` para la copia INT8, `-SkipTextSegmenter` para no incluirlo) y el instalador lleva su licencia GPL-3.0.
+- **Globos de pensamiento puntiagudos o con huecos.** La red confundía el borde en zigzag con letras. Ahora se descartan los trazos largos y poco densos fuera de las líneas de texto, y los trazos de tinta del borde no entran en la máscara. Con la caja ajustada al texto ya no queda texto sin borrar (antes quedaba una palabra entera en estos globos).
+- **Onomatopeyas con contorno blanco sobre dibujo** ya no se tapan con una mancha blanca: si alrededor de las letras no hay papel del globo, se reconstruye el fondo.
+- **Onomatopeyas gigantes**: en cajas grandes la IA también mira una copia reducida, donde reconoce letras de cientos de píxeles, y sus trazos gruesos ya no se confunden con líneas dibujadas.
+- **Rayas «——» y trazos largos al final de una frase** se borran enteros, y un carácter suelto junto a puntos suspensivos («金丹二重……») ya no se queda sin borrar.
+- Detalles y medidas en [docs/ai-text-mask.md](docs/ai-text-mask.md).
+
 ## 0.2.28 — revisión completa: no perder trabajo, gastar menos y menos clics
 
 Resultado de una revisión del programa entero. Comprobado con las tiras del capítulo 185.

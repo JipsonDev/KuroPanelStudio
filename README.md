@@ -1,11 +1,19 @@
 # KuroPanel Studio
 
+[![Release](https://img.shields.io/github/v/release/JipsonDev/KuroPanelStudio?label=versi%C3%B3n)](https://github.com/JipsonDev/KuroPanelStudio/releases/latest)
+[![Tests](https://github.com/JipsonDev/KuroPanelStudio/actions/workflows/tests.yml/badge.svg)](https://github.com/JipsonDev/KuroPanelStudio/actions/workflows/tests.yml)
+[![Descargas](https://img.shields.io/github/downloads/JipsonDev/KuroPanelStudio/total?label=descargas)](https://github.com/JipsonDev/KuroPanelStudio/releases)
+![Windows x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D6)
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)
+
+**Español** · [English](README.en.md)
+
 Editor de escritorio para OCR, traducción, limpieza y typpeo de manhua, manhwa
 y manga. Está construido con Python, PySide6, OpenCV y ONNX Runtime.
 
-**Versión 0.2.28** corrige los fallos encontrados en la revisión completa: ya no se pierde trabajo al abrir otro capítulo ni se aplica un resultado en la página equivocada, gasta menos en OCR y traducción, separa las narraciones largas y añade «Procesar capítulo completo».
+**Versión 0.2.31** permite editar directamente en la tira continua (OCR, cajas, texto y limpieza sin salir de ella) y borra el texto con una máscara de IA que respeta el borde de los globos.
 
-[Descargar instalador para Windows x64](https://github.com/JipsonDev/KuroPanelStudio/releases/download/v0.2.28/KuroPanelStudio-Setup-0.2.28-Windows-x64.exe)
+[Descargar instalador para Windows x64](https://github.com/JipsonDev/KuroPanelStudio/releases/download/v0.2.31/KuroPanelStudio-Setup-0.2.31-Windows-x64.exe)
 · [Última versión](https://github.com/JipsonDev/KuroPanelStudio/releases/latest)
 · [Historial de cambios](CHANGELOG.md)
 
@@ -96,9 +104,13 @@ con un límite espacial por inferencia. [Detalles y verificación](docs/cleaning
 
 ### Tira continua
 
-**Tira continua** permite recorrer el capítulo y mover sus marcas de agua sin
-unir las imágenes en memoria. Doble clic abre una página para editarla.
-La vista adapta el detalle al zoom y a la densidad de pantalla.
+**Tira continua** muestra el capítulo como una sola tira y permite editarlo
+ahí mismo. La página que ocupa el centro de la vista es el lienzo normal: OCR,
+cajas, texto, limpieza, pinceles y marcas de agua funcionan igual que en una
+página suelta. Las páginas de arriba y abajo se ven con sus textos y
+limpieza; al desplazarte hasta una, o al hacer clic en ella, pasa a ser la
+página editable sin perder tu sitio. Las páginas siguen siendo archivos
+separados en el proyecto.
 **Exportar → Tira continua en PNG…** guarda todo a resolución original,
 página a página, incluyendo textos, retoques y marcas de agua.
 [Uso, límites y pruebas de rendimiento](docs/continuous-strip.md).
@@ -133,7 +145,7 @@ páginas en publicaciones públicas, confirma que tienes los derechos necesarios
 - Orden de lectura occidental o manga de derecha a izquierda.
 - Importación de PNG, JPEG, WebP, PSD y PSB.
 - Proyectos persistentes `.mseproj`, autoguardado y copias incrementales.
-- Vista de tira continua con carga de teselas y caché limitada.
+- Tira continua editable: OCR, cajas, texto y limpieza sin salir de la tira.
 - Marcas de agua movibles y reparto continuo con límite por capítulo.
 - Exportación por página, capítulo o tira única en PNG a resolución original.
 - Comparación antes/después con divisor arrastrable.
@@ -289,7 +301,7 @@ que puedas compartir legalmente.
 La aplicación instalable se construye con:
 
 ```powershell
-.\build_windows.ps1 -Version 0.2.28
+.\build_windows.ps1 -Version 0.2.31
 ```
 
 La edición compacta CPU-first se construye con:
@@ -301,12 +313,12 @@ La edición compacta CPU-first se construye con:
 Para crear el instalador x64 con Inno Setup 6:
 
 ```powershell
-.\build_installer.ps1 -Version 0.2.28
+.\build_installer.ps1 -Version 0.2.31
 ```
 
-El instalador para GitHub se genera en `github-release/KuroPanelStudio-v0.2.28/`.
+El instalador para GitHub se genera en `github-release/KuroPanelStudio-v0.2.31/`.
 Usa `-LocalOnly` en ambos comandos para generar un instalador local registrado en
-`local-builds/KuroPanelStudio-v0.2.28/`.
+`local-builds/KuroPanelStudio-v0.2.31/`.
 En GitHub, una etiqueta `vX.Y.Z` inicia el flujo de Windows que compila,
 prueba y adjunta el instalador y las notas de cambios a la Release sin subirlos manualmente.
 Consulta [la guía de publicación](docs/actualizaciones.md).
@@ -331,9 +343,12 @@ modificado con IA. Una contribución debe explicar qué cambia, cómo fue probad
 y qué riesgos conocidos conserva. No incluyas claves API, material con derechos
 de terceros ni archivos personales.
 
+Consulta la [guía de contribución](CONTRIBUTING.md) para preparar el entorno y
+enviar un pull request. Los problemas de seguridad se reportan de forma privada
+según [SECURITY.md](SECURITY.md).
+
 ## Licencia
 
-La licencia pública todavía debe ser elegida por el propietario antes de abrir
-el repositorio. Hasta que exista un archivo `LICENSE`, el código conserva los
+La licencia del código todavía no está definida. Hasta que exista un archivo `LICENSE`, el código conserva los
 derechos predeterminados de autor y no se concede automáticamente permiso para
 redistribuirlo o modificarlo.

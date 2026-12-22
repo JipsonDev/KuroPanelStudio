@@ -30,6 +30,7 @@ def _cleaning_process_main(connection, cancel_event, models_root: str) -> None:
             args = tuple(request.get("args", ()))
             engine.set_inpaint_model(str(request.get("inpaint_model", "migan")))
             engine.set_aggressiveness(int(request.get("aggressiveness", 90)))
+            engine.set_ai_text_mask(bool(request.get("ai_text_mask", True)))
             engine.set_device_mode(str(request.get("device_mode", "auto")))
             engine.set_resource_profile(str(request.get("resource_profile", "balanced")))
 
@@ -80,6 +81,7 @@ class CleaningProcessManager:
     def __init__(self, models_root: Path) -> None:
         self.models_root = Path(models_root).resolve()
         self.aggressiveness = 90
+        self.ai_text_mask = True
         self.inpaint_model = "migan"
         self.provider_name = "Modelo no cargado"
         self.runtime_label = "Proceso aislado sin iniciar"
@@ -103,6 +105,9 @@ class CleaningProcessManager:
 
     def set_aggressiveness(self, value: int) -> None:
         self.aggressiveness = max(1, min(100, int(value)))
+
+    def set_ai_text_mask(self, enabled: bool) -> None:
+        self.ai_text_mask = bool(enabled)
 
     def set_device_mode(self, mode: str) -> None:
         from core.performance_manager import normalize_device_mode
@@ -163,6 +168,7 @@ class CleaningProcessManager:
                     "command": command,
                     "args": args,
                     "aggressiveness": self.aggressiveness,
+                    "ai_text_mask": self.ai_text_mask,
                     "inpaint_model": self.inpaint_model,
                     "device_mode": self.device_mode,
                     "resource_profile": self.resource_profile,
