@@ -24,6 +24,9 @@ class TextOptionsPanel(QScrollArea):
     font_role_selected = Signal(str, str, str, object)
     balloon_kind_selected = Signal(str)
     fit_requested = Signal()
+    learned_apply_requested = Signal()
+    learned_chapter_requested = Signal()
+    learned_ignore_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -37,6 +40,10 @@ class TextOptionsPanel(QScrollArea):
         self._font_file = ""
         self._font_role_changing = False
         self._fonts_loaded = False
+        # What the controls showed before the user's last change.
+        self._shown_style: dict = {}
+        self._preset_applied = False
+        self.previewing = False  # a font under the pointer, not chosen yet
         self._color_buttons: dict[QLineEdit, ModernButton] = {}
         content = QFrame()
         content.setObjectName("AIPanel")
@@ -51,6 +58,32 @@ class TextOptionsPanel(QScrollArea):
         self.layer_label.setObjectName("TextSelectionStatus")
         self.layer_label.setWordWrap(True)
         root.addWidget(self.layer_label)
+
+        self.learned_row = QFrame()
+        self.learned_row.setObjectName("LearnedRow")
+        learned_layout = QVBoxLayout(self.learned_row)
+        learned_layout.setContentsMargins(12, 8, 12, 8)
+        learned_layout.setSpacing(8)
+        self.learned_label = QLabel("")
+        self.learned_label.setWordWrap(True)
+        self.learned_label.setTextFormat(Qt.PlainText)
+        learned_layout.addWidget(self.learned_label)
+        learned_buttons = QHBoxLayout(); learned_buttons.setSpacing(8)
+        self.learned_apply = ModernButton("Aplicar", "Primary")
+        self.learned_apply.clicked.connect(self.learned_apply_requested.emit)
+        self.learned_chapter = ModernButton("En el capítulo")
+        self.learned_chapter.setToolTip(
+            "Aplica lo aprendido a todas las cajas del capítulo que no hayas editado a mano. Se deshace con Ctrl+Z."
+        )
+        self.learned_chapter.clicked.connect(self.learned_chapter_requested.emit)
+        self.learned_ignore = ModernButton("Ignorar")
+        self.learned_ignore.clicked.connect(self.learned_ignore_requested.emit)
+        for button in (self.learned_apply, self.learned_chapter, self.learned_ignore):
+            button.setMinimumWidth(0)
+            learned_buttons.addWidget(button)
+        learned_layout.addLayout(learned_buttons)
+        self.learned_row.hide()
+        root.addWidget(self.learned_row)
 
         quick_card = QFrame()
         quick_card.setObjectName("TextQuickCard")
@@ -400,6 +433,7 @@ class TextOptionsPanel(QScrollArea):
             return
         merged = {**self.values(), **preset}
         self.set_layer(self._layer_index, merged, preset.get("name", "Personalizado"))
+        self._preset_applied = True
         self.style_changed.emit(self.values())
         kind = {"dialogue": "dialogue", "shout": "shout", "narrator": "caption"}.get(preset_key)
         if kind:
@@ -561,9 +595,33 @@ class TextOptionsPanel(QScrollArea):
         self._update_font_preview(normalized["font_family"])
         self._loading = False
         self._sync_control_state()
+        self._shown_style = self.values()
+        self._preset_applied = False
+
+    def take_changes(self, style: dict) -> dict:
+        """Only what the user changed in the controls since they were last shown.
+
+        With several boxes selected the controls show one of them; writing all
+        of its values gave every box the same font, weight and shape. A preset
+        is a complete look and is applied whole.
+        """
+        whole, self._preset_applied = self._preset_applied, False
+        changes = {name: value for name, value in style.items()
+                   if whole or self._shown_style.get(name) != value}
+        if not self.previewing:
+            self._shown_style = dict(style)
+        return changes
+
+    def show_learned(self, text: str, can_apply: bool = True) -> None:
+        self.learned_label.setText(text)
+        self.learned_apply.setVisible(can_apply)
+        self.learned_chapter.setVisible(can_apply)
+        self.learned_ignore.setText("Ignorar" if can_apply else "Quitar")
+        self.learned_row.setVisible(bool(text))
 
     def clear_layer(self) -> None:
         self._layer_index = -1
+        self.show_learned("")
         self.layer_label.setText("Selecciona una capa de texto")
         self._show_quick_preset("")
         self.set_balloon_kind("dialogue", False)
@@ -715,7 +773,11 @@ class TextOptionsPanel(QScrollArea):
         preview = self.values()
         preview["font_family"] = family
         preview["font_file"] = ""
-        self.style_changed.emit(preview)
+        self.previewing = True
+        try:
+            self.style_changed.emit(preview)
+        finally:
+            self.previewing = False
 
     def _family_editing_finished(self) -> None:
         family = commit_font_combo_text(self.family)
@@ -774,12 +836,14 @@ class TextOptionsPanel(QScrollArea):
             self.size.setValue(normalized["font_size"])
             self._set_color(self.text_color, normalized["text_color"])
             self._loading = False
+            self._shown_style = self.values()
             self.font_role_selected.emit(alias, family, file_name, role_style)
 
     def _preset_selected(self, name: str) -> None:
         if self._loading or name not in getattr(self, "_presets", {}):
             return
         self.set_layer(max(0, self._layer_index), self._presets[name], name)
+        self._preset_applied = True
         self.style_changed.emit(self.values())
 
     def _save_preset(self) -> None:

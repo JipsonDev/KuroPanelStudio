@@ -150,7 +150,9 @@ class CleaningQualityDialog(QDialog):
             "width": np.asarray(patch["pixels"]).shape[1],
             "height": np.asarray(patch["pixels"]).shape[0],
         }
-        pad = max(12, int(min(int(target.get("width", 1)), int(target.get("height", 1))) * 0.05))
+        # Show the balloon around the text: a bitten outline has to be visible
+        # here, and the text box alone leaves it out of the view.
+        pad = max(24, int(min(int(target.get("width", 1)), int(target.get("height", 1))) * 0.35))
         x1 = max(0, int(target.get("x", 0)) - pad)
         y1 = max(0, int(target.get("y", 0)) - pad)
         x2 = min(self._original.shape[1], int(target.get("x", 0)) + int(target.get("width", 1)) + pad)

@@ -16,7 +16,8 @@ from core.failure_messages import describe_failure
 class SettingsDialog(QDialog):
     PROVIDERS = ("Alibaba Cloud", "Gemini", "OpenAI", "DeepSeek", "DeepL")
 
-    def __init__(self, settings: dict, credentials, profile_manager=None, profile_locked: bool = False, parent=None) -> None:
+    def __init__(self, settings: dict, credentials, profile_manager=None, profile_locked: bool = False, parent=None,
+                 learning=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Configuración")
         self.setMinimumSize(680, 520)
@@ -187,6 +188,7 @@ class SettingsDialog(QDialog):
                 settings.get("profiles", {}).get("active_project", ""),
                 profile_locked,
                 self,
+                learning=learning,
             )
             profile_scroll = QScrollArea(); profile_scroll.setObjectName("SettingsScroll")
             profile_scroll.setWidgetResizable(True); profile_scroll.setWidget(self.profile_settings)
