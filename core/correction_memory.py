@@ -39,6 +39,8 @@ SIZE_TOLERANCE = 0.12
 MAX_EXAMPLES = 1500
 
 MAX_GROWTH = 6
+# On artwork the brush width cannot be told from the margin that was missing.
+MAX_ART_GROWTH = 3
 NEAR_MASK = 14
 CLEANING_WINDOW = 30
 CLEANING_CORRECTIONS = 3
@@ -65,6 +67,21 @@ def mark_manual(region: dict, groups) -> None:
         region["learned_style"] = learned
     else:
         region.pop("learned_style", None)
+
+
+def chosen_size(style: dict) -> int:
+    """The size asked for, before the chapter's common size capped it."""
+    size = int(style.get("font_size", 0) or 0)
+    if "font_size_requested" in style and size == int(style.get("chapter_font_applied", -1) or -1):
+        return int(style["font_size_requested"] or size)
+    return size
+
+
+def without_chapter_size(style: dict) -> dict:
+    values = {**style, "font_size": chosen_size(style)} if "font_size" in style else dict(style)
+    for name in ("font_size_requested", "chapter_font_size", "chapter_font_applied"):
+        values.pop(name, None)
+    return values
 
 
 def paper_tone(rgb: np.ndarray, box: tuple[int, int, int, int]) -> int | None:
@@ -97,14 +114,15 @@ def features(region: dict, page_width: int) -> dict:
     }
 
 
-def similarity(first: dict, second: dict) -> float:
-    distance = (0.5 * (first["area"] - second["area"])) ** 2
-    distance += (0.4 * (first["aspect"] - second["aspect"])) ** 2
-    distance += 1.44 * (first["shout"] != second["shout"])
-    distance += 0.16 * (first["trailing"] != second["trailing"])
-    if first.get("tone") is not None and second.get("tone") is not None:
-        distance += 1.44 * (abs(first["tone"] - second["tone"]) > 90)
-    return math.exp(-distance)
+def similarity(wanted: dict, examples: dict) -> np.ndarray:
+    """How alike a box and many examples (one array per feature) are, 0 to 1."""
+    distance = (0.5 * (examples["area"] - wanted["area"])) ** 2
+    distance += (0.4 * (examples["aspect"] - wanted["aspect"])) ** 2
+    distance += 1.44 * (examples["shout"] != wanted["shout"])
+    distance += 0.16 * (examples["trailing"] != wanted["trailing"])
+    if wanted.get("tone") is not None:
+        distance += 1.44 * (np.abs(examples["tone"] - wanted["tone"]) > 90)  # an unknown tone never differs
+    return np.exp(-distance)
 
 
 def needed_growth(automatic: np.ndarray, final: np.ndarray, applied: int = 0,
@@ -146,13 +164,21 @@ class CorrectionMemory:
         self.path = Path(path)
         self._lock = threading.RLock()
         self._dirty = False
+        self._index: dict = {}  # examples as arrays, rebuilt after a change
         self.data = {"version": 1, "automatic": True, "projects": {}}
         try:
             stored = json.loads(self.path.read_text(encoding="utf-8"))
             if isinstance(stored, dict) and isinstance(stored.get("projects"), dict):
                 self.data.update(stored)
-        except (OSError, ValueError):
+            else:
+                raise ValueError("unexpected content")
+        except FileNotFoundError:
             pass
+        except (OSError, ValueError):
+            try:  # keep what could not be read instead of saving over it
+                self.path.replace(self.path.with_name(self.path.name + ".danado"))
+            except OSError:
+                pass
 
     @staticmethod
     def project_key(project_type: str, project: str) -> str:
@@ -176,20 +202,39 @@ class CorrectionMemory:
         with self._lock:
             if not self._dirty:
                 return
-            content = json.dumps(self.data, ensure_ascii=False, separators=(",", ":"))
-            self._dirty = False
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self.path.with_name(self.path.name + ".tmp")
-        try:
-            temporary.write_text(content, encoding="utf-8")
-            temporary.replace(self.path)
-        except OSError:
-            self._dirty = True  # a full disk must not interrupt editing
+            temporary = self.path.with_name(self.path.name + ".tmp")
+            # The interface and the cleaning task both save: one at a time.
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                temporary.write_text(json.dumps(self.data, ensure_ascii=False, separators=(",", ":")),
+                                     encoding="utf-8")
+                temporary.replace(self.path)
+                self._dirty = False
+            except OSError:
+                pass  # a full disk must not interrupt editing
+
+    @staticmethod
+    def _fingerprint(example: dict) -> str:
+        return example_id(json.dumps(example, sort_keys=True, ensure_ascii=False))
 
     def forget(self, project: str) -> None:
+        """Drop the examples, and do not take them again from the same boxes.
+
+        The boxes keep the user's choices, so without the fingerprints the next
+        edit of an open chapter would learn everything back.
+        """
         with self._lock:
+            forgotten = dict(self._examples(project, "forgotten"))
+            forgotten.update((identity, self._fingerprint(example)) for identity, example
+                             in self._examples(project, "typesetting").items())
             if self.data["projects"].pop(project, None) is not None:
+                if forgotten:
+                    self.data["projects"][project] = {"forgotten": forgotten}
+                self._index.clear()
                 self._dirty = True
+
+    def has_examples(self, project: str) -> bool:
+        return bool(self._examples(project, "typesetting") or self._examples(project, "cleaning"))
 
     def counts(self, project: str) -> tuple[int, int]:
         """(corrected boxes, corrected masks) the project has taught."""
@@ -206,7 +251,8 @@ class CorrectionMemory:
 
         ``kept`` is for boxes exported as the program left them: that is the
         user agreeing with the defaults, and it stops a few exceptions from
-        becoming the rule.
+        becoming the rule. They only vote against: what the program chose, by
+        default or by learning, is never evidence in favour of itself.
         """
         manual = bool(region.get("user_style") or region.get("balloon_kind_manual"))
         with self._lock:
@@ -215,12 +261,16 @@ class CorrectionMemory:
                 previous = examples.get(identity)
                 if previous is not None and not previous.get("kept"):
                     del examples[identity]  # undone by the user
+                    self._index.clear()
                     self._dirty = True
                 return
             style = region.get("style") if isinstance(region.get("style"), dict) else {}
             if not style or not region_text(region):
                 return
-            size = float(style.get("font_size_requested", style.get("font_size", 0)) or 0)
+            size = chosen_size(style)
+            learned = sorted(region.get("learned_style", []))
+            if learned and not manual:
+                return
             example = {
                 **features(region, page_width),
                 "style": {name: style[name] for names in STYLE_GROUPS.values() for name in names
@@ -228,13 +278,22 @@ class CorrectionMemory:
                 "role": str(region.get("font_role", "")),
                 # Relative to the page, so it survives another resolution.
                 "size": round(size / max(1, page_width), 5) if size else None,
+                "chosen": [*region.get("user_style", []), *(["kind"] if region.get("balloon_kind_manual") else [])],
             }
+            if learned:
+                example["learned"] = learned
             if not manual:
                 example["kept"] = True
             if examples.get(identity) == example:
                 return
+            forgotten = self._examples(project, "forgotten")
+            if identity in forgotten:
+                if forgotten[identity] == self._fingerprint(example):
+                    return
+                del forgotten[identity]  # changed since: it teaches again
             examples.pop(identity, None)
             examples[identity] = example
+            self._index.clear()
             self._dirty = True
             while len(examples) > MAX_EXAMPLES:
                 oldest = next((key for key, item in examples.items() if item.get("kept")), next(iter(examples)))
@@ -242,22 +301,38 @@ class CorrectionMemory:
 
     def _neighbours(self, project: str, wanted: dict, field: str, exclude: str) -> list[tuple[float, dict]]:
         with self._lock:
-            examples = [item for key, item in self._examples(project, "typesetting").items()
-                        if key != exclude and item.get(field) == wanted[field]]
-        scored = [(similarity(wanted, item), item) for item in examples]
-        scored = [pair for pair in scored if pair[0] >= SIMILAR_ENOUGH]
-        # Stable sort over newest first: between equals, the latest habit wins.
-        return sorted(reversed(scored), key=lambda pair: -pair[0])[:NEAREST]
+            place = (project, field, wanted[field])
+            if place not in self._index:
+                # Newest first: between equals, the latest habit wins.
+                pairs = [(key, item) for key, item in reversed(self._examples(project, "typesetting").items())
+                         if item.get(field) == wanted[field]]
+                self._index[place] = (pairs, {
+                    name: np.array([item[name] for _key, item in pairs], np.float64)
+                    for name in ("area", "aspect", "shout", "trailing")
+                } | {"tone": np.array([np.nan if item.get("tone") is None else item["tone"]
+                                       for _key, item in pairs], np.float64)})
+            pairs, columns = self._index[place]
+        if not pairs:
+            return []
+        weights = similarity(wanted, columns)
+        order = np.argsort(-weights, kind="stable")
+        result = []
+        for position in order[:NEAREST + 1]:
+            key, item = pairs[position]
+            if weights[position] >= SIMILAR_ENOUGH and key != exclude:
+                result.append((float(weights[position]), item))
+        return result[:NEAREST]
 
     @staticmethod
-    def _vote(neighbours, value_of, count: int, agreement: float):
+    def _vote(neighbours, group: str, value_of, count: int, agreement: float):
+        """Only boxes where the user chose this group support a value."""
         votes: dict = {}
         for weight, item in neighbours:
-            value = value_of(item)
+            value = None if group in item.get("learned", []) else value_of(item)
             if value is not None:
                 entry = votes.setdefault(value, [0.0, 0])
                 entry[0] += weight
-                entry[1] += 1
+                entry[1] += group in item.get("chosen", [])
         if not votes:
             return None, 0
         value, (weight, supporters) = max(votes.items(), key=lambda pair: pair[1][0])
@@ -273,19 +348,22 @@ class CorrectionMemory:
         count, agreement = ((AUTOMATIC_COUNT, AUTOMATIC_AGREEMENT) if automatic
                             else (SUGGEST_COUNT, SUGGEST_AGREEMENT))
         neighbours = self._neighbours(project, features(region, page_width), "detected", identity)
-        kind, supporters = self._vote(neighbours, lambda item: item["kind"], count, agreement)
+        kind, supporters = self._vote(neighbours, "kind", lambda item: item["kind"], count, agreement)
         if kind is None or kind == region.get("balloon_kind", "dialogue"):
             return None
         return kind, supporters
 
     def suggest_style(self, project: str, identity: str, region: dict, page_width: int,
-                      automatic: bool = False, roles=()) -> dict | None:
-        """``{"style", "role", "groups", "count"}`` with only what would change."""
+                      automatic: bool = False, roles=(), locked=()) -> dict | None:
+        """``{"style", "role", "groups", "count"}`` with only what would change.
+
+        ``locked`` adds groups to leave alone to the ones the user chose.
+        """
         count, agreement = ((AUTOMATIC_COUNT, AUTOMATIC_AGREEMENT) if automatic
                             else (SUGGEST_COUNT, SUGGEST_AGREEMENT))
         neighbours = self._neighbours(project, features(region, page_width), "kind", identity)
         current = region.get("style") if isinstance(region.get("style"), dict) else {}
-        locked = set(region.get("user_style", []))
+        locked = {*region.get("user_style", []), *locked}
         style, groups, evidence, role = {}, [], [], None
         for group, names in STYLE_GROUPS.items():
             if group in locked or group == "size":
@@ -297,7 +375,7 @@ class CorrectionMemory:
                 values = tuple(item["style"][name] for name in names)
                 return (*values, item.get("role", "")) if group == "font" else values
 
-            winner, supporters = self._vote(neighbours, value_of, count, agreement)
+            winner, supporters = self._vote(neighbours, group, value_of, count, agreement)
             if winner is None:
                 continue
             values = dict(zip(names, winner))
@@ -311,18 +389,21 @@ class CorrectionMemory:
             if group == "font":
                 role = winner[-1]
         if "size" not in locked:
-            sizes = [(weight, item["size"]) for weight, item in neighbours if item.get("size")]
-            if len(sizes) >= count:
-                centre = median(size for _weight, size in sizes)
+            sizes = [(weight, item["size"], "size" in item.get("chosen", [])) for weight, item in neighbours
+                     if item.get("size") and "size" not in item.get("learned", [])]
+            chosen = [size for _weight, size, by_user in sizes if by_user]
+            if len(chosen) >= count:
+                centre = median(chosen)
                 close = [pair for pair in sizes if abs(pair[1] - centre) <= SIZE_TOLERANCE * centre]
-                if (len(close) >= count
+                supporters = sum(pair[2] for pair in close)
+                if (supporters >= count
                         and sum(pair[0] for pair in close) >= agreement * sum(pair[0] for pair in sizes)):
-                    size = max(6, min(300, round(median(pair[1] for pair in close) * page_width)))
-                    present = int(current.get("font_size_requested", current.get("font_size", 0)) or 0)
+                    size = max(6, min(300, round(median(pair[1] for pair in close if pair[2]) * page_width)))
+                    present = chosen_size(current)
                     if abs(size - present) > max(1, 0.04 * size):
                         style["font_size"] = size
                         groups.append("size")
-                        evidence.append(len(close))
+                        evidence.append(supporters)
         if not groups:
             return None
         return {"style": style, "role": role, "groups": groups, "count": min(evidence)}
@@ -336,12 +417,18 @@ class CorrectionMemory:
     def learn_mask(self, project: str, identity: str, method: str, growth: int, corrected: bool) -> None:
         with self._lock:
             examples = self._bucket(project, "cleaning")
+            if not corrected and examples.get(identity, {}).get("corrected"):
+                return  # applying the corrected mask again does not unsay it
             examples.pop(identity, None)
             examples[identity] = {"context": self.cleaning_context(method), "growth": int(growth),
                                   "corrected": bool(corrected)}
             while len(examples) > MAX_EXAMPLES:
                 del examples[next(iter(examples))]
             self._dirty = True
+
+    def learned_mask(self, project: str, identity: str) -> dict | None:
+        with self._lock:
+            return self._examples(project, "cleaning").get(identity)
 
     def mask_growth(self, project: str) -> dict[str, int]:
         """Extra mask margin, in pixels, per background; empty when none is needed."""
@@ -350,7 +437,8 @@ class CorrectionMemory:
         result = {}
         for context in ("flat", "art"):
             recent = [item for item in examples if item["context"] == context][-CLEANING_WINDOW:]
-            if sum(item["corrected"] for item in recent) < CLEANING_CORRECTIONS:
+            # An untouched mask that already had the margin confirms it.
+            if sum(item["corrected"] or item["growth"] > 0 for item in recent) < CLEANING_CORRECTIONS:
                 continue
             weighted = sorted((item["growth"], 1.0 if item["corrected"] else UNTOUCHED_WEIGHT) for item in recent)
             half, total = sum(weight for _growth, weight in weighted) / 2, 0.0
@@ -358,7 +446,7 @@ class CorrectionMemory:
                 total += weight
                 if total >= half:
                     if growth > 0:
-                        result[context] = min(MAX_GROWTH, growth)
+                        result[context] = min(MAX_ART_GROWTH if context == "art" else MAX_GROWTH, growth)
                     break
         return result
 

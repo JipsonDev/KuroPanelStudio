@@ -300,3 +300,105 @@ def test_settings_show_and_forget_what_was_learned(window):
         profile.forget_learned_button.click()
     assert window.learning.counts("general") == (0, 0)
     dialog.close()
+
+
+def test_what_the_program_chose_is_never_evidence(memory):
+    for number in range(8):
+        memory.learn_region(PROJECT, f"kept{number}", box(number, font_family="Vieja"), 1000, kept=True)
+    assert memory.suggest_style(PROJECT, "new", box(font_family="Nueva"), 1000, automatic=True) is None
+    memory.forget(PROJECT)
+    # Correcting the size says nothing in favour of the font those boxes had.
+    teach(memory, 4, manual=["size"], font_family="Vieja", font_size=24)
+    assert memory.suggest_style(PROJECT, "new", box(font_family="Nueva"), 1000)["groups"] == ["size"]
+    learned = {**box(50, font_size=24), "learned_style": ["size"]}
+    memory.learn_region(PROJECT, "learned", learned, 1000, kept=True)
+    assert "learned" not in memory._examples(PROJECT, "typesetting")
+
+
+def test_forgetting_lasts_until_a_box_changes(memory):
+    teach(memory, 3, manual=["size"], font_size=24)
+    memory.forget(PROJECT)
+    teach(memory, 3, manual=["size"], font_size=24)
+    assert memory.counts(PROJECT) == (0, 0) and not memory.has_examples(PROJECT)
+    teach(memory, 1, manual=["size"], font_size=30)
+    assert memory.counts(PROJECT) == (1, 0)
+
+
+def test_an_unreadable_memory_is_kept_aside(memory):
+    memory.path.parent.mkdir(parents=True)
+    memory.path.write_text("{roto", encoding="utf-8")
+    CorrectionMemory(memory.path)
+    assert memory.path.with_name("corrections.json.danado").read_text(encoding="utf-8") == "{roto"
+
+
+def test_a_margin_that_works_stays_and_reapplying_does_not_unsay_it(memory):
+    for number in range(3):
+        memory.learn_mask(PROJECT, f"m{number}", "solid_fill", 3, True)
+    memory.learn_mask(PROJECT, "m0", "solid_fill", 0, False)
+    assert memory.learned_mask(PROJECT, "m0")["growth"] == 3
+    for number in range(40):
+        memory.learn_mask(PROJECT, f"ok{number}", "solid_fill", 3, False)
+    assert memory.mask_growth(PROJECT) == {"flat": 3}
+    for number in range(3):
+        memory.learn_mask(PROJECT, f"art{number}", "lama", 6, True)
+    assert memory.mask_growth(PROJECT)["art"] == 3
+
+
+def test_size_corrected_after_unifying_the_chapter_is_the_one_learned(window):
+    from core.chapter_font_size import unify_chapter_font_size
+    show(window, [box(number) for number in range(5)])
+    unify_chapter_font_size(window.page_regions, 22)
+    for number in range(3):
+        select(window, number)
+        window.text_panel.size.setValue(28)
+    window._learn_typesetting()
+    select(window, 4)
+    assert "28 px" in window.text_panel.learned_label.text()
+
+
+def test_chapter_apply_respects_looks_made_before_this_version(window):
+    show(window, [box(0, font_family="MiFuente", font_size=50), box(1)])
+    for number in range(20, 26):
+        window.learning.learn_region("general", f"o{number}", box(
+            number, manual=["font", "size"], font_family="DejaVu Serif", font_size=24), 1000)
+    window._apply_learned_to_chapter()
+    assert [(region["style"]["font_family"], region["style"]["font_size"]) for region in window.regions] == [
+        ("MiFuente", 50), ("DejaVu Serif", 24)]
+
+
+def test_removing_a_learned_style_keeps_later_edits(window):
+    show(window, [box(0, text="¡Corre!")])
+    for number in range(6):
+        region = box(20 + number, text="¡Corre!")
+        region.update(balloon_kind="shout", balloon_kind_manual=True)
+        window.learning.learn_region("general", f"s{number}", region, 1000)
+    before = dict(window.regions[0]["style"])
+    select(window, 0)
+    window._apply_learned_to_selection()
+    assert window.regions[0]["balloon_kind"] == "shout"
+    window.text_panel.rotation.setValue(33)
+    window._ignore_learned()
+    region = window.regions[0]
+    assert region["balloon_kind"] == "dialogue" and region["style"]["rotation"] == 33
+    assert region["style"]["font_family"] == before["font_family"]
+
+
+def test_looking_at_a_font_is_not_choosing_it(window):
+    show(window, [box(0, font_family="DejaVu Sans")])
+    select(window, 0)
+    window.text_panel.ensure_fonts_loaded()
+    window.text_panel._emit_live_font_preview("Liberation Sans")
+    assert "user_style" not in window.regions[0]
+    window._typography_live_changed({**window.text_panel.values(), "font_family": "Liberation Sans"})
+    assert window.regions[0]["user_style"] == ["font"]
+
+
+def test_presets_and_pasted_effects_count_as_manual(window):
+    show(window, [box(0), box(1)])
+    select(window, 0)
+    window._apply_effect_preset("x", {**DEFAULT_STYLE, "font_size": 50, "stroke_width": 5})
+    assert window.regions[0]["user_style"] == ["stroke", "size"]
+    window._copy_effects()
+    select(window, 1)
+    window._paste_effects()
+    assert window.regions[1]["user_style"] == ["stroke"]

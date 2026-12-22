@@ -17,22 +17,28 @@ por ejemplos funciona desde la tercera, se puede explicar y se puede olvidar.
 | Sugerir en **Texto** | 3 | 70 % |
 | Aplicar solo al traducir | 5 | 80 % |
 
-- Al exportar el capítulo, las cajas que dejaste sin tocar cuentan como «está
-  bien así». Evita que unas pocas excepciones se vuelvan la regla.
+- Al exportar el capítulo, las cajas que dejaste sin tocar cuentan en contra de
+  cambiar. Nunca a favor: lo que eligió el programa no es prueba de tu gusto.
+- «En el capítulo» y la traducción tampoco tocan cajas con un aspecto que ningún
+  valor por defecto explica (por ejemplo, las rotuladas con versiones anteriores).
+- «Quitar» devuelve lo que había antes, salvo lo que hayas editado después.
+- «Olvidar» también recuerda no volver a aprender de las mismas cajas mientras
+  no las cambies.
 
 ## Borrado
 
 - Al aplicar una máscara se compara la automática con la que dejaste. En globos
   lisos solo cuenta la tinta bajo el trazo, no el ancho del pincel.
 - Con tres correcciones o más, la mediana reciente es el margen extra (máximo
-  6 px), por separado para globos lisos y fondos con dibujo. Las máscaras que
+  6 px en globos lisos y 3 px sobre dibujo, por separado). Los globos con
+  degradado no se ensanchan, porque su contorno no se reconoce. Las máscaras que
   aplicas sin tocar pesan un 35 %.
 - Una letra que la máscara no vio en absoluto no se arregla con margen: no
   enseña nada al programa, pero queda guardada como muestra.
 
 ## Archivos
 
-En `%LOCALAPPDATA%\\ManhuaSuiteEditor\\Learning`:
+En `%LOCALAPPDATA%\ManhuaSuiteEditor\Learning`:
 
 - `corrections.json`: los ejemplos de cada proyecto, sin textos ni imágenes.
 - `Masks`: hasta 300 recortes corregidos (página, máscara automática y

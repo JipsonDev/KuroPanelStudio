@@ -43,6 +43,7 @@ class TextOptionsPanel(QScrollArea):
         # What the controls showed before the user's last change.
         self._shown_style: dict = {}
         self._preset_applied = False
+        self.previewing = False  # a font under the pointer, not chosen yet
         self._color_buttons: dict[QLineEdit, ModernButton] = {}
         content = QFrame()
         content.setObjectName("AIPanel")
@@ -607,7 +608,8 @@ class TextOptionsPanel(QScrollArea):
         whole, self._preset_applied = self._preset_applied, False
         changes = {name: value for name, value in style.items()
                    if whole or self._shown_style.get(name) != value}
-        self._shown_style = dict(style)
+        if not self.previewing:
+            self._shown_style = dict(style)
         return changes
 
     def show_learned(self, text: str, can_apply: bool = True) -> None:
@@ -771,7 +773,11 @@ class TextOptionsPanel(QScrollArea):
         preview = self.values()
         preview["font_family"] = family
         preview["font_file"] = ""
-        self.style_changed.emit(preview)
+        self.previewing = True
+        try:
+            self.style_changed.emit(preview)
+        finally:
+            self.previewing = False
 
     def _family_editing_finished(self) -> None:
         family = commit_font_combo_text(self.family)

@@ -3488,7 +3488,8 @@ class CleaningManager:
         def build_grown_entry(index: int) -> tuple[int, dict | None]:
             index, entry = build_fresh_entry(index)
             growth = regions[index].get("mask_growth") or {}
-            if entry is None or not growth:
+            # A gradient balloon has no recognised interior to stay inside of.
+            if entry is None or not growth or entry["method"] == "gradient_fill":
                 return index, entry
             flat = entry["method"] == "solid_fill"
             pixels = int(growth.get("flat" if flat else "art", 0))

@@ -24,7 +24,7 @@ from core.app_version import APP_UPDATE_CHANNEL, APP_VERSION
 from core.balloon_classifier import BALLOON_KINDS, KIND_LOOK_KEYS, KIND_LOOKS, classify_balloon
 from core.correction_memory import (
     ROLE_GROUPS, STYLE_GROUPS, CorrectionMemory, changed_groups, example_id, mark_manual, needed_growth, paper_tone,
-    save_training_sample, union_on_canvas,
+    save_training_sample, union_on_canvas, without_chapter_size,
 )
 from core.credential_store import CredentialStore
 from core.detection_manager import DetectionManager
@@ -1103,12 +1103,11 @@ class MainWindow(QMainWindow):
             self._pending_clean_plan = pending
         else:
             known = {tuple(entry["target"].values()) for entry in pending["plan"]["entries"] if entry.get("target")}
-            if pending["plan"].get("manual"):
-                previous = [entry for entry in self._applied_clean_entries(key, x, y, width, height)
-                            if tuple(entry["target"].values()) not in known]
-                pending["plan"]["entries"].extend(previous)
-                pending["plan"]["targets"].extend(dict(entry["target"]) for entry in previous)
-                pending.setdefault("automatic", []).extend(copy.deepcopy(previous))
+            previous = [entry for entry in self._applied_clean_entries(key, x, y, width, height)
+                        if tuple(entry["target"].values()) not in known]
+            pending["plan"]["entries"].extend(previous)
+            pending["plan"].setdefault("targets", []).extend(dict(entry["target"]) for entry in previous)
+            pending.setdefault("automatic", []).extend(copy.deepcopy(previous))
         plan = pending["plan"]
         target = {"x": x, "y": y, "width": width, "height": height}
         plan.setdefault("entries", []).append({
@@ -2472,7 +2471,8 @@ class MainWindow(QMainWindow):
                 self._set_kind_font(region, resolved, force=True)
             region["typeset_completed"] = bool(region.get("applied_text"))
             # The kind brings its own look: earlier manual choices are gone.
-            for name in ("user_style", "learned_style", "learned_before", "learned_count", "learned_ignored"):
+            for name in ("user_style", "learned_style", "learned_before", "learned_after", "learned_count",
+                         "learned_ignored"):
                 region.pop(name, None)
         self._store_active_regions(self.regions)
         self._schedule_text_render(indices=indices)
@@ -2578,9 +2578,13 @@ class MainWindow(QMainWindow):
                 "font_family", "font_file", "font_weight", "font_size", "italic",
             )):
                 self.regions[index]["balloon_font_from_kind"] = False
+            if "font_size" in changes:
+                updated = without_chapter_size({**updated, "chapter_font_applied": None})
+            self.regions[index]["style"] = updated
+            if self.text_panel.previewing:
+                continue  # only looking: the choice comes when the menu closes
             if "font_family" in changes:
                 self.regions[index].pop("font_role", None)
-            self.regions[index]["style"] = updated
             mark_manual(self.regions[index], changed_groups(changes))
             self.regions[index]["typeset_completed"] = bool(self.regions[index].get("applied_text"))
             if selected_preset in self.style_presets:
@@ -2612,8 +2616,27 @@ class MainWindow(QMainWindow):
                 )
         self.learning.save()
 
-    def _learned_choice(self, key: str, region: dict, automatic: bool = False) -> tuple[dict, dict] | None:
-        """(the box as learning would leave it, what changes), or None."""
+    def _hand_made_groups(self, key: str, region: dict) -> set[str]:
+        """Looks no default explains: made by hand before choices were recorded."""
+        style = region.get("style") or {}
+        expected = {"style": style}
+        self._set_kind_font(expected, str(region.get("balloon_kind") or "dialogue"), force=True)
+        page_default = self.page_styles.get(key, {}).get("typography", {})
+        plain = without_chapter_size(TypographyManager.normalized(style))
+        # The kind's font leaves the size alone, unless the project's role sets it.
+        role_size = self._kind_font_defaults(str(region.get("balloon_kind") or "dialogue"))[3].get("font_size")
+        defaults = [{**DEFAULT_STYLE, **page_default}, DEFAULT_STYLE,
+                    {**expected["style"], "font_size": role_size or DEFAULT_STYLE["font_size"]}]
+        return {group for group, names in STYLE_GROUPS.items() if group not in region.get("learned_style", [])
+                and not any(all(plain.get(name) == default.get(name) for name in names) for default in defaults)}
+
+    def _learned_choice(self, key: str, region: dict, automatic: bool = False,
+                        attended: bool = True) -> tuple[dict, dict] | None:
+        """(the box as learning would leave it, what changes), or None.
+
+        ``attended`` is a person looking at this very box: only then may a
+        look of unknown origin be replaced.
+        """
         page = next((page for page in self.project.pages if page_key(page) == key), None)
         if page is None or (region.get("style") or {}).get("sfx_enabled"):
             return None
@@ -2621,7 +2644,8 @@ class MainWindow(QMainWindow):
         preview = copy.deepcopy(region)
         summary = {"names": [], "count": 0}
         # A box with a hand-made look keeps its kind: changing it resets that look.
-        kind = None if region.get("user_style") else self.learning.suggest_kind(
+        hand_made = set() if attended else self._hand_made_groups(key, region)
+        kind = None if region.get("user_style") or hand_made else self.learning.suggest_kind(
             project, identity, region, page.width, automatic)
         if kind is not None:
             preview["balloon_kind"] = kind[0]
@@ -2630,7 +2654,8 @@ class MainWindow(QMainWindow):
             summary["names"].append(self.KIND_NAMES.get(kind[0], kind[0]))
             summary["count"] = kind[1]
         entries = self.font_profiles.font_entries(self.active_font_type, self.active_font_profile)
-        style = self.learning.suggest_style(project, identity, preview, page.width, automatic, tuple(entries))
+        style = self.learning.suggest_style(project, identity, preview, page.width, automatic, tuple(entries),
+                                            locked=hand_made)
         if style is not None:
             values = {**preview.get("style", {}), **style["style"]}
             if "size" in style["groups"]:
@@ -2661,11 +2686,14 @@ class MainWindow(QMainWindow):
             if group not in preview["learned_style"]:
                 preview["learned_style"].append(group)
         preview["learned_count"] = summary["count"]
+        before, after = without_chapter_size(preview["learned_before"]["style"]), without_chapter_size(preview["style"])
+        preview["learned_after"] = {name: after.get(name) for name in {*before, *after}
+                                    if before.get(name) != after.get(name)}
         preview.pop("balloon_layout_snapshot", None)
         preview.pop("layout_snapshot", None)
         return preview, summary
 
-    def _apply_learned_style(self, regions_by_page: dict, automatic: bool = False) -> int:
+    def _apply_learned_style(self, regions_by_page: dict, automatic: bool = False, attended: bool = False) -> int:
         """Apply what was learned to boxes the user has not styled by hand."""
         if automatic and not self.learning.automatic:
             return 0
@@ -2674,7 +2702,7 @@ class MainWindow(QMainWindow):
             for region in regions:
                 if region.get("learned_ignored"):
                     continue
-                choice = self._learned_choice(key, region, automatic)
+                choice = self._learned_choice(key, region, automatic, attended)
                 if choice is not None:
                     region.clear()
                     region.update(choice[0])
@@ -2703,7 +2731,7 @@ class MainWindow(QMainWindow):
 
     def _apply_learned_to_selection(self) -> None:
         indices, key = self._selected_layer_indices(), self._active_key()
-        if key and self._apply_learned_style({key: [self.regions[index] for index in indices]}):
+        if key and self._apply_learned_style({key: [self.regions[index] for index in indices]}, attended=True):
             self._learned_style_applied(indices)
 
     def _apply_learned_to_chapter(self) -> None:
@@ -2724,14 +2752,18 @@ class MainWindow(QMainWindow):
             region["learned_ignored"] = True
             groups, before = region.pop("learned_style", []), region.pop("learned_before", None)
             region.pop("learned_count", None)
+            after = region.pop("learned_after", {})
             if groups and before:
                 kept = {name for group in region.get("user_style", []) for name in STYLE_GROUPS[group]}
-                names = (set(before["style"]) if "kind" in groups
-                         else {name for group in groups for name in STYLE_GROUPS[group]}) - kept
+                current, original = without_chapter_size(region["style"]), without_chapter_size(before["style"])
+                # Whatever was edited after applying it belongs to the user.
+                names = {name for name, value in after.items() if name not in kept and current.get(name) == value}
+                values = {name: value for name, value in (current if names else region["style"]).items()
+                          if name not in names}
                 region["style"] = TypographyManager.normalized({
-                    **region["style"], **{name: before["style"][name] for name in names if name in before["style"]},
+                    **values, **{name: original[name] for name in names if name in original},
                 })
-                if "kind" in groups:
+                if "kind" in groups and not region.get("balloon_kind_manual"):
                     region["balloon_kind"] = before["balloon_kind"]
                 if "font" in groups or ("kind" in groups and "font" not in region.get("user_style", [])):
                     region["font_role"] = before["font_role"]
@@ -2778,8 +2810,15 @@ class MainWindow(QMainWindow):
                         entries.append(copy.deepcopy(entry))
                 continue
             target = {"x": box[0], "y": box[1], "width": box[2] - box[0], "height": box[3] - box[1]}
+            method, colour = "lama", None
+            painted = np.asarray(patch["pixels"])[np.asarray(patch["mask"]) > 8] if "pixels" in patch else np.empty((0, 3))
+            if len(painted) and int(np.ptp(painted[:, :3], axis=0).max()) <= 2:
+                # A single colour was painted: keep filling it, not inventing it.
+                method, colour = "solid_fill", [int(value) for value in np.median(painted[:, :3], axis=0)]
             entries.append({"x": box[0], "y": box[1], "mask": np.ascontiguousarray(np.asarray(patch["mask"]).copy()),
-                            "target": target, "method": "lama", "fill_color": None})
+                            "target": target, "method": method, "fill_color": colour})
+        for entry in entries:
+            entry["applied_before"] = True
         return entries
 
     def _learn_masks(self, key: str, automatic: list[dict], final: list[dict]) -> None:
@@ -2809,7 +2848,13 @@ class MainWindow(QMainWindow):
                     original.copy(box[0], box[1], box[2] - box[0], box[3] - box[1]))
                 samples.append((identity, rgb, before, after))
             method = str(entry.get("method", "lama"))
-            growth = needed_growth(before, after, int(entry.get("learned_growth", 0)), rgb,
+            if method == "gradient_fill":
+                continue  # never widened, so there is no margin to learn
+            applied = int(entry.get("learned_growth", 0))
+            known = self.learning.learned_mask(project, identity)
+            if known is not None and entry.get("applied_before"):
+                applied = int(known["growth"])  # already inside this mask
+            growth = needed_growth(before, after, applied, rgb,
                                    entry.get("fill_color") if method == "solid_fill" else None)
             if growth is not None:
                 self.learning.learn_mask(project, identity, method, growth, corrected)
@@ -2832,6 +2877,7 @@ class MainWindow(QMainWindow):
             return
         for index in indices:
             style = TypographyManager.normalized(self.regions[index].get("style", {}))
+            mark_manual(self.regions[index], ("size",))
             style["fit_once"] = True
             style["auto_fit"] = False
             self.regions[index]["style"] = style
@@ -2955,12 +3001,20 @@ class MainWindow(QMainWindow):
             for key in self._effect_preset_keys():
                 if key in normalized:
                     current[key] = normalized[key]
-            self.regions[index]["style"] = TypographyManager.normalized(current)
+            self._set_manual_style(self.regions[index], current)
             self.regions[index]["effect_preset"] = name
             self.regions[index]["typeset_completed"] = bool(self.regions[index].get("applied_text"))
         self._store_active_regions(self.regions)
         self.canvas_shell.canvas.add_text([r.get("applied_text", "") for r in self.regions], self.regions)
         self._record_history()
+
+    @staticmethod
+    def _set_manual_style(region: dict, style: dict) -> None:
+        """Give a box the look the user chose, recording which parts changed."""
+        previous = TypographyManager.normalized(region.get("style", {}))
+        region["style"] = TypographyManager.normalized(style)
+        mark_manual(region, changed_groups(
+            name for name, value in region["style"].items() if previous.get(name) != value))
 
     def _copy_effects(self) -> None:
         indices = self._selected_layer_indices()
@@ -2979,7 +3033,7 @@ class MainWindow(QMainWindow):
         for index in indices:
             current = TypographyManager.normalized(self.regions[index].get("style", {}))
             current.update(self._effects_clipboard)
-            self.regions[index]["style"] = TypographyManager.normalized(current)
+            self._set_manual_style(self.regions[index], current)
             self.regions[index].pop("effect_preset", None)
         self._store_active_regions(self.regions)
         self.canvas_shell.canvas.add_text([r.get("applied_text", "") for r in self.regions], self.regions)
@@ -2995,7 +3049,7 @@ class MainWindow(QMainWindow):
                 preset[key] = current[key]
         self.style_presets[name] = preset
         for index in indices:
-            self.regions[index]["style"] = dict(self.style_presets[name])
+            self._set_manual_style(self.regions[index], self.style_presets[name])
             self.regions[index]["style_preset"] = name
             self.regions[index]["typeset_completed"] = bool(self.regions[index].get("applied_text"))
         if indices:
@@ -3514,8 +3568,8 @@ class MainWindow(QMainWindow):
         existing_style = TypographyManager.normalized(region.get("style", {}))
         for effect_key in EFFECT_STYLE_KEYS:
             style[effect_key] = existing_style[effect_key]
-        style = TypographyManager.normalized(style)
-        region["style"] = style
+        self._set_manual_style(region, style)
+        style = region["style"]
         if preset_name:
             self.style_presets[preset_name] = dict(style)
             region["style_preset"] = preset_name

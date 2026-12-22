@@ -516,7 +516,7 @@ class ProfileSettingsWidget(QWidget):
             f"Margen de borrado aprendido: {margin or 'ninguno todavía'}. "
             "Se guarda en este equipo y no se envía a ningún servicio."
         )
-        self.forget_learned_button.setEnabled(key in self.learning.data["projects"])
+        self.forget_learned_button.setEnabled(self.learning.has_examples(key))
 
     def _forget_learned(self) -> None:
         if self.learning is None:
