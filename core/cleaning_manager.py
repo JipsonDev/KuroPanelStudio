@@ -23,6 +23,7 @@ from core.glyph_completion import (
     spare_coloured_ornaments,
 )
 from core.bubble_mask import colour_connected_balloon_mask, protect_flat_balloon_border
+from core.mask_training import REPORT, USER_MODEL, USER_MODEL_INT8, installed_report, retrain
 from core.ai_text_mask import (
     SEGMENT_MARGIN, ComicTextSegmenter, build_ai_text_mask, coarse_scales, complete_dashes, fit_balloon_gradient,
     grow_mask, guard_flat_balloon, keep_components_near, paper_around_letters, protect_drawn_lines,
@@ -79,6 +80,10 @@ class CleaningManager:
         # heuristic pipeline runs unchanged.
         self.ai_text_mask = True
         self.ai_text_mask_error = ""
+        # The network retrained with the user's masks, and which one it is.
+        self._user_mask_folder: Path | None = None
+        self._user_mask_version = ""
+        self._bad_user_mask_version = None
         # Set when the model fails to load or run. It survives the per-request
         # settings, so a broken file is not reloaded for every page; a new
         # cleaning process (app restart) tries again.
@@ -152,6 +157,29 @@ class CleaningManager:
 
     def set_ai_text_mask(self, enabled: bool) -> None:
         self.ai_text_mask = bool(enabled)
+
+    def set_user_mask_folder(self, folder) -> None:
+        """Use the retrained network of ``folder`` when it has a valid one."""
+        folder = Path(folder) if folder else None
+        version = ""
+        if folder is not None and installed_report(folder, self.paths.text_segmenter) is not None:
+            version = str((folder / REPORT).stat().st_mtime_ns)
+        if version == self._bad_user_mask_version:
+            version = ""  # it did not load: do not try again on every page
+        if version != self._user_mask_version:
+            with self._session_lock:
+                self._text_segmenter = None
+        self._user_mask_folder, self._user_mask_version = folder, version
+
+    def train_text_mask(self, samples, progress, cancelled) -> dict:
+        """Retrain with the corrected masks and start using the result."""
+        if self._user_mask_folder is None:
+            raise RuntimeError("No hay una carpeta donde guardar la IA reentrenada.")
+        base, int8 = self.paths.validate("text_segmenter"), self.paths.text_segmenter_int8
+        report = retrain(base, Path(samples), self._user_mask_folder, progress=progress, cancelled=cancelled,
+                         int8_path=int8 if _real_model_file(int8) else None)
+        self.set_user_mask_folder(self._user_mask_folder)
+        return report
 
     def ai_text_mask_active(self) -> bool:
         return (
@@ -342,7 +370,11 @@ class CleaningManager:
     def _text_segmenter_path(self) -> Path:
         """INT8 copy on CPU (several times faster); FP32 on GPU."""
         int8 = self.paths.text_segmenter_int8
-        if _real_model_file(int8) and not self._gpu_inference_available():
+        on_cpu = _real_model_file(int8) and not self._gpu_inference_available()
+        if self._user_mask_version:
+            own = self._user_mask_folder / USER_MODEL_INT8
+            return own if on_cpu and own.is_file() else self._user_mask_folder / USER_MODEL
+        if on_cpu:
             return int8
         return self.paths.validate("text_segmenter")
 
@@ -350,9 +382,16 @@ class CleaningManager:
         if self._text_segmenter is None:
             with self._session_lock:
                 if self._text_segmenter is None:
-                    self._text_segmenter = ComicTextSegmenter(
-                        self._create_session(self._text_segmenter_path())
-                    )
+                    try:
+                        session = self._create_session(self._text_segmenter_path())
+                    except Exception:  # noqa: BLE001 - any ORT load failure
+                        if not self._user_mask_version:
+                            raise
+                        # A damaged retrained file must not cost the AI mask.
+                        self._bad_user_mask_version = self._user_mask_version
+                        self._user_mask_version = ""
+                        session = self._create_session(self._text_segmenter_path())
+                    self._text_segmenter = ComicTextSegmenter(session)
         return self._text_segmenter
 
     def warm_up(
@@ -2995,7 +3034,7 @@ class CleaningManager:
         return (
             str(image_path.resolve()).casefold(), stat.st_mtime_ns, stat.st_size,
             self.MASK_PIPELINE_VERSION, int(self.aggressiveness), state_signature(source_states),
-            self.ai_text_mask_active(),
+            self._user_mask_version, self.ai_text_mask_active(),
         )
 
     @staticmethod

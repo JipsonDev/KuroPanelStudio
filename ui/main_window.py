@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from PySide6.QtCore import QFile, QFileSystemWatcher, QPoint, QThreadPool, QTimer, Qt
+from PySide6.QtCore import QFile, QFileSystemWatcher, QPoint, QRectF, QThreadPool, QTimer, Qt
 from PySide6.QtGui import QAction, QGuiApplication, QImage, QKeySequence
 from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QLineEdit, QPlainTextEdit, QTextEdit, QDialog, QHBoxLayout, QMainWindow, QMessageBox, QProgressDialog, QScrollArea, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
@@ -51,6 +51,9 @@ from core.retouch_layers import (
     consolidate_layer, layer_counts, normalized_layer_states, patch_history, patch_layer,
 )
 from core.settings_manager import SettingsManager
+from core.ai_text_mask import MODEL_FILENAME
+from core.page_reviewer import CLEANING_KINDS
+from core.mask_training import MIN_SAMPLES, installed_report, remove_user_model, sample_ids
 from core.stroke_engine import StrokeEngine
 from core.text_transfer import (
     format_chapter_sections, format_numbered_entries,
@@ -153,6 +156,7 @@ class MainWindow(QMainWindow):
         self.cleaner.set_resource_policy(self.resource_policy)
         self.cleaner.set_aggressiveness(self.settings.data["clean"].get("local_aggressiveness", 90))
         self.cleaner.set_ai_text_mask(bool(self.settings.data["clean"].get("ai_text_mask", True)))
+        self.cleaner.set_user_mask_folder(self.learning.path.parent)
         self.cleaner.set_device_mode(str(performance_settings.get("device_mode", "auto")))
         self.performance = PerformanceTracker()
         self.thread_pool = QThreadPool.globalInstance()
@@ -188,6 +192,10 @@ class MainWindow(QMainWindow):
         # and make it look permanently attached to the canvas.
         self._clean_mask_request_id = 0
         self._quality_dialog: CleaningQualityDialog | None = None
+        self._review_dialog = None
+        self._review_jump = 0
+        self._dropped_mask: dict | None = None  # cancelled with Esc; Ctrl+Z brings it back
+        self._unapplied_mask: dict | None = None  # being applied; comes back if that fails
         self._quality_review_entries: dict[str, list[dict]] = {}
         self._active_toasts: list[ToastNotification] = []
         self._page_load_token = 0
@@ -453,6 +461,7 @@ class MainWindow(QMainWindow):
         self.ai_panel.set_configuration(self.settings.data)
         self.ai_panel.set_scope(int(self.settings.data.get("general", {}).get("scope", 1)))
         self.ai_panel.scope_changed.connect(self._remember_scope)
+        self._refresh_training_state()
         self.script_panel = ScriptPanel()
         self.text_panel = TextOptionsPanel()
         self.text_panel.set_presets(self.style_presets)
@@ -525,6 +534,7 @@ class MainWindow(QMainWindow):
         self.script_panel.queue_cleared.connect(self._clear_script_translations)
         self.text_panel.style_changed.connect(self._typography_live_changed)
         self.text_panel.fit_requested.connect(self._fit_selected_text_once)
+        self.text_panel.profile_setup_requested.connect(lambda: self.open_settings("profiles"))
         self.text_panel.learned_apply_requested.connect(self._apply_learned_to_selection)
         self.text_panel.learned_chapter_requested.connect(self._apply_learned_to_chapter)
         self.text_panel.learned_ignore_requested.connect(self._ignore_learned)
@@ -586,6 +596,8 @@ class MainWindow(QMainWindow):
         self.canvas_shell.canvas.retouch_committed.connect(self._commit_retouch_patch)
         self.canvas_shell.canvas.mask_stroke_committed.connect(self._add_mask_brush_stroke)
         self.canvas_shell.canvas.mask_preview_erase_committed.connect(self._erase_from_mask_preview)
+        self.canvas_shell.canvas.mask_apply_requested.connect(self.apply_clean_mask_preview)
+        self.canvas_shell.canvas.mask_cancel_requested.connect(self._leave_mask_tools)
         self.canvas_shell.canvas.color_picked.connect(self._retouch_color_picked)
         self.canvas_shell.canvas.brush_size_changed.connect(self._brush_size_changed)
         self.canvas_shell.canvas.brush_mode_toggle_requested.connect(self._toggle_brush_mode)
@@ -712,6 +724,10 @@ class MainWindow(QMainWindow):
         brush_m.triggered.connect(lambda: self._toggle_brush_mode("mask"))
         brush_m.setShortcut("M")  # single keys do not fire while a text field has the focus
         self.addAction(brush_m)
+        brush_n = QAction("Quitar de la máscara", self)
+        brush_n.triggered.connect(lambda: self._toggle_brush_mode("mask_erase"))
+        brush_n.setShortcut("N")  # single keys do not fire while a text field has the focus
+        self.addAction(brush_n)
         for label, keys, handler in (("Página anterior", "PgUp", self.previous_page),
                                      ("Página siguiente", "PgDown", self.next_page)):
             page_action = QAction(label, self)
@@ -812,6 +828,14 @@ class MainWindow(QMainWindow):
             self.cancel_clean_mask_preview()
         elif action == "open_clean_quality":
             self.open_clean_quality()
+        elif action == "review_page":
+            self.review_pages(chapter=False)
+        elif action == "review_chapter":
+            self.review_pages(chapter=True)
+        elif action == "train_mask":
+            self.train_mask_model()
+        elif action == "restore_mask_model":
+            self.restore_mask_model()
         elif action == "mask_preview_erase_on":
             self._set_brush_mode("mask_erase")
         elif action == "mask_preview_erase_off":
@@ -941,6 +965,11 @@ class MainWindow(QMainWindow):
         size = int(self.ai_panel.style_options("clean").get("thickness", 15))
         self.canvas_shell.canvas.set_brush_mode(mode, size)
         self.ai_panel.sync_brush_mode(mode)
+        if mode is not None and not isinstance(QApplication.focusWidget(), (QLineEdit, QTextEdit, QPlainTextEdit)) \
+                and self.canvas_shell.canvas._inline_editor is None:
+            self.canvas_shell.canvas.setFocus()  # Intro, Esc and Alt go to the brush
+        if mode == "mask" and self._pending_clean_plan is None:
+            self.ai_panel.set_status("clean", "Pinta lo que falta por borrar", self.ai_panel.STATUS_WARNING)
         if mode == "paint":
             self._toast("Pincel de color · P", "Arrastra para pintar. Shift + mover ↔ cambia el grosor. Alt + clic toma color.")
         elif mode == "clone":
@@ -949,12 +978,19 @@ class MainWindow(QMainWindow):
             self._toast("Corrector puntual · H", "Pinta sobre manchas o imperfecciones para fusionar la textura.")
         elif mode == "restore":
             self._toast("Restaurar original · R", "Pinta para recuperar exactamente los píxeles de la imagen original.")
-        elif mode == "mask":
-            self._toast("Pincel de máscara · M", "Pinta la máscara, revísala en rojo y pulsa Aplicar limpieza.")
-        elif mode == "mask_erase":
-            self._toast("Editor de máscara", "Pinta sobre las zonas rojas que la limpieza no debe modificar.")
+        elif mode == "mask" and self._pending_clean_plan is None:
+            self._toast("Pincel de máscara · M", "Pinta lo que falta por borrar y pulsa Intro. Con Alt quitas.")
+
+    def _leave_mask_tools(self) -> None:
+        """Esc: drop the mask being reviewed, or just put the brush down."""
+        if self._pending_clean_plan is not None:
+            self.cancel_clean_mask_preview()
+        else:
+            self._set_brush_mode(None)
 
     def _toggle_brush_mode(self, mode: str) -> None:
+        if mode == "mask_erase" and self._pending_clean_plan is None:
+            return  # there is no mask to take anything from
         self._set_brush_mode(None if self.canvas_shell.canvas.brush_mode == mode else mode)
 
     def _brush_size_changed(self, size: int) -> None:
@@ -1099,7 +1135,9 @@ class MainWindow(QMainWindow):
                 "masked_pixels": 0,
                 "manual": True,
             }
-            pending = {"key": key, "path": page.path, "plan": plan, "automatic": copy.deepcopy(previous)}
+            pending = {"key": key, "path": page.path, "plan": plan, "automatic": copy.deepcopy(previous),
+                       "from_stroke": True}
+            self._dropped_mask = None
             self._pending_clean_plan = pending
         else:
             known = {tuple(entry["target"].values()) for entry in pending["plan"]["entries"] if entry.get("target")}
@@ -1108,6 +1146,7 @@ class MainWindow(QMainWindow):
             pending["plan"]["entries"].extend(previous)
             pending["plan"].setdefault("targets", []).extend(dict(entry["target"]) for entry in previous)
             pending.setdefault("automatic", []).extend(copy.deepcopy(previous))
+        self._remember_mask_step(pending)
         plan = pending["plan"]
         target = {"x": x, "y": y, "width": width, "height": height}
         plan.setdefault("entries", []).append({
@@ -1118,15 +1157,16 @@ class MainWindow(QMainWindow):
         plan["masked_pixels"] = sum(
             int(np.count_nonzero(entry["mask"])) for entry in plan["entries"]
         )
-        self.canvas_shell.canvas.show_mask_preview(plan["entries"])
-        self.ai_panel.set_mask_preview_active(True)
+        self._show_mask_tools(plan)
         self.ai_panel.set_status(
             "clean",
             f"Máscara manual lista · {plan['masked_pixels']:,} píxeles",
             self.ai_panel.STATUS_WARNING,
         )
 
-    def _start_task(self, operation, title: str, message: str, finished=None, stage: str = "") -> None:
+    def _start_task(self, operation, title: str, message: str, finished=None, stage: str = "",
+                    page_bound: bool = True) -> None:
+        """``page_bound``: go back to the page where it started to show the result."""
         if self.current_task:
             self._toast("Proceso en curso", "Espera a que termine la tarea actual.")
             return
@@ -1139,7 +1179,7 @@ class MainWindow(QMainWindow):
         self._active_operation_key = f"foreground:{id(task)}"
         self._active_operation_name = title
         self._active_task_page_key = None if "capítulo" in title.casefold() else self._active_key()
-        page_bound = "capítulo" not in title.casefold() and not title.startswith("Exportación")
+        page_bound = page_bound and "capítulo" not in title.casefold() and not title.startswith("Exportación")
         self._task_origin_key = self._active_key() if page_bound else None
         self.performance.start(self._active_operation_key)
         self.task_progress.start(title, stage)
@@ -1632,6 +1672,8 @@ class MainWindow(QMainWindow):
             rid = str(region.get("id", f"region-{index}"))
             self.script_panel.select_region(rid)
         self._show_learned_suggestion(index)
+        if len({str(self.regions[item].get("font_role", "")) for item in selected if item < len(self.regions)}) > 1:
+            self.text_panel.show_mixed_roles()
         if len(selected) > 1:
             self.text_panel.layer_label.setText(f"Editando {len(selected)} capas · los cambios de estilo se aplican en lote")
 
@@ -2866,6 +2908,8 @@ class MainWindow(QMainWindow):
                 save_training_sample(folder, *sample)
 
         self._learning_task = ModelTask(store)
+        if samples:
+            self._learning_task.signals.completed.connect(lambda _result: self._training_samples_saved())
         self.io_pool.start(self._learning_task)
 
     def _fit_selected_text_once(self) -> None:
@@ -3072,7 +3116,10 @@ class MainWindow(QMainWindow):
                 # tearing down an item. Ignore that stale wrapper.
                 continue
         if selected:
-            current = selected[-1]
+            canvas = self.canvas_shell.canvas
+            # With Ctrl + click the panels show the box just added.
+            toggled, canvas.last_toggled = canvas.last_toggled, None
+            current = next((index for index in selected if canvas._regions[index] is toggled), selected[-1])
             self.layers.set_selected_indices(selected, current)
 
     def _update_provider_statuses(self) -> None:
@@ -3598,6 +3645,7 @@ class MainWindow(QMainWindow):
 
     def _record_history(self) -> None:
         if not self._restoring_state:
+            self._dropped_mask = None
             if self.history.record(self._snapshot()):
                 self._dirty = True
             self._update_history_actions()
@@ -3709,6 +3757,8 @@ class MainWindow(QMainWindow):
         if self.current_task is not None:
             self._toast("Proceso en curso", "Espera a que termine la limpieza, OCR o traducción antes de deshacer.")
             return
+        if self._undo_mask_step():
+            return
         if self._history_timer.isActive():
             self._history_timer.stop()
             self._commit_debounced_state()
@@ -3780,6 +3830,9 @@ class MainWindow(QMainWindow):
                 completed = completed or set(warning[2])
             if completed:
                 self._refresh_page_statuses()
+        if warning and not category:
+            self._toast(warning[0], warning[1], "warning")
+            return
         if warning:
             self._toast(f"{title} incompleto", f"{warning[0]}. Vuelve a ejecutarlo para completar solo lo pendiente.", "warning")
             return
@@ -3816,9 +3869,11 @@ class MainWindow(QMainWindow):
         self.inspector.set_progress(0, active=False)
         cancelled = message == "Operación cancelada"
         self.task_progress.finish(error="" if cancelled else message, cancelled=cancelled)
+        self._refresh_training_state()
         if cancelled:
             if operation_name in {"Máscara de texto", "Limpieza"}:
                 self.cancel_clean_mask_preview(silent=True)
+                self._restore_unapplied_mask()
             if metric:
                 self.status.set_operation_time(metric.name, metric.seconds)
                 self._refresh_performance_monitor()
@@ -3844,6 +3899,7 @@ class MainWindow(QMainWindow):
             # Every error path must release the editable overlay too.  Model
             # errors previously skipped the normal completion callback.
             self.cancel_clean_mask_preview(silent=True)
+            self._restore_unapplied_mask()
         if metric:
             self.status.set_operation_time(metric.name, metric.seconds)
             self._refresh_performance_monitor()
@@ -5378,11 +5434,14 @@ class MainWindow(QMainWindow):
             self.cancel_clean_mask_preview(silent=True)
             self._toast("Sin máscara", "No se detectó tinta de texto dentro de las cajas.")
             return
+        self._dropped_mask = None
         self._pending_clean_plan = {
             "key": key, "path": image_path, "plan": plan, "automatic": copy.deepcopy(plan["entries"]),
         }
-        self.canvas_shell.canvas.show_mask_preview(plan["entries"])
-        self.ai_panel.set_mask_preview_active(True)
+        self._show_mask_tools(plan)
+        if self.canvas_shell.canvas.brush_mode not in {"mask", "mask_erase"}:
+            self._pending_clean_plan["auto_brush"] = True
+            self._set_brush_mode("mask")
         solid = int(plan.get("solid_entries", 0))
         total = len(plan.get("entries", []))
         if solid and solid == total:
@@ -5405,10 +5464,12 @@ class MainWindow(QMainWindow):
         if mask is not None and StrokeEngine.is_suspicious_connector(mask):
             self._toast("Trazo descartado", "El borrador salió del lienzo y no se aplicó.", "warning")
             return
+        before = [np.array(entry["mask"]) for entry in pending["plan"].get("entries", [])]
         changed = StrokeEngine.erase_mask_entries(
             pending["plan"].get("entries", []), stroke
         )
         if changed:
+            self._remember_mask_step(pending, before)
             entries = pending["plan"].get("entries", [])
             pending["plan"]["masked_pixels"] = sum(
                 int(np.count_nonzero(entry["mask"])) for entry in entries
@@ -5420,10 +5481,116 @@ class MainWindow(QMainWindow):
                 self.ai_panel.STATUS_WARNING,
             )
 
+    def _show_mask_tools(self, plan: dict) -> None:
+        self.canvas_shell.canvas.show_mask_preview(plan["entries"])
+        self.ai_panel.set_mask_preview_active(True)
+        self.ai_panel.sync_brush_mode(self.canvas_shell.canvas.brush_mode)
+
+    def _reopen_mask(self, pending: dict | None) -> bool:
+        if not pending or pending.get("key") != self._active_key() or self._pending_clean_plan is not None:
+            return False
+        self._pending_clean_plan = pending
+        self._show_mask_tools(pending["plan"])
+        self._set_brush_mode("mask")
+        self.ai_panel.set_status(
+            "clean", f"Máscara editada · {pending['plan'].get('masked_pixels', 0):,} píxeles",
+            self.ai_panel.STATUS_WARNING,
+        )
+        return True
+
+    def _restore_unapplied_mask(self) -> None:
+        """The cleaning failed or was cancelled: its strokes are still good."""
+        pending, self._unapplied_mask = self._unapplied_mask, None
+        self._reopen_mask(pending)
+
+    @staticmethod
+    def _remember_mask_step(pending: dict, masks: list | None = None) -> None:
+        """Keep the masks before a stroke, so Ctrl+Z takes back only that stroke."""
+        entries = pending["plan"].get("entries", [])
+        steps = pending.setdefault("steps", [])
+        steps.append((
+            [{**entry, "mask": np.array(entry["mask"]) if masks is None else masks[index]}
+             for index, entry in enumerate(entries)],
+            [dict(target) for target in pending["plan"].get("targets", [])],
+        ))
+        del steps[:-20]
+
+    def _undo_mask_step(self) -> bool:
+        pending = self._pending_clean_plan
+        if pending is None and self._dropped_mask is not None:
+            dropped, self._dropped_mask = self._dropped_mask, None
+            return self._reopen_mask(dropped)
+        if not pending or pending.get("key") != self._active_key() or not pending.get("steps"):
+            return False
+        entries, targets = pending["steps"].pop()
+        plan = pending["plan"]
+        plan["entries"] = entries
+        plan["targets"] = targets
+        plan["masked_pixels"] = sum(int(np.count_nonzero(entry["mask"])) for entry in entries)
+        if pending["steps"] or not pending.get("from_stroke"):
+            self._show_mask_tools(plan)
+            self.ai_panel.set_status(
+                "clean", f"Máscara editada · {plan['masked_pixels']:,} píxeles", self.ai_panel.STATUS_WARNING)
+        else:
+            # Back to before the first stroke: nothing is waiting to be applied.
+            mode = self.canvas_shell.canvas.brush_mode
+            self.cancel_clean_mask_preview(silent=True)
+            self._set_brush_mode("mask" if mode == "mask_erase" else mode)
+        return True
+
+    def _mask_samples(self) -> Path:
+        return self.learning.path.parent / "Masks"
+
+    def _refresh_training_state(self) -> None:
+        self.ai_panel.set_training_state(
+            len(sample_ids(self._mask_samples())), MIN_SAMPLES,
+            installed_report(self.learning.path.parent, self.models_root / MODEL_FILENAME),
+        )
+
+    def _training_samples_saved(self) -> None:
+        ready = self.ai_panel.train_mask_button.isEnabled()
+        self._refresh_training_state()
+        if self.ai_panel.train_mask_button.isEnabled() and not ready:
+            self._toast(
+                "Ya puedes reentrenar la IA de borrado",
+                f"Hay {MIN_SAMPLES} máscaras corregidas. Está en Limpiar › Motor de limpieza.", "info",
+            )
+
+    def train_mask_model(self) -> None:
+        self._start_task(
+            lambda progress, cancelled: self.cleaner.train_text_mask(self._mask_samples(), progress, cancelled),
+            "Reentrenamiento de la IA de borrado", "La IA de borrado se reentrenó con tus máscaras.",
+            self._mask_model_trained, stage="Reentrenando la IA de borrado…", page_bound=False,
+        )
+
+    def _mask_model_trained(self, report: dict) -> None:
+        self._refresh_training_state()
+        if not report.get("accepted"):
+            self._task_warning = (
+                "El reentrenamiento no mejoró la IA",
+                f"Se probó con {report.get('used', 0)} máscaras corregidas, pero en las cajas que se dejaron fuera "
+                "para comprobar no mejoró lo suficiente. Se sigue usando la de antes. Corrige más máscaras y vuelve a intentarlo.",
+                {},
+            )
+            return
+        self._toast(
+            "IA de borrado ajustada",
+            f"En cajas que no usó para aprender arregla el {report['repaired']:.0%} de lo que antes fallaba. "
+            "Puedes volver a la original en Motor de limpieza.", kind="success",
+        )
+
+    def restore_mask_model(self) -> None:
+        remove_user_model(self.learning.path.parent)
+        self._refresh_training_state()
+        self._toast("IA original activa", "Tus máscaras corregidas se conservan para otro intento.", kind="success")
+
     def apply_clean_mask_preview(self) -> None:
         pending = self._pending_clean_plan
         if not pending or pending.get("key") != self._active_key():
             self._toast("Sin máscara", "Primero genera y revisa la máscara OCR.")
+            return
+        if self.current_task is not None:
+            self._toast("Proceso en curso", "Espera a que termine para aplicar la máscara; no se pierde.", "warning")
             return
         image_path, plan = pending["path"], pending["plan"]
         keep_mask_brush = bool(plan.get("manual"))
@@ -5431,8 +5598,10 @@ class MainWindow(QMainWindow):
         key = pending["key"]
 
         def finish(result: dict) -> None:
+            self._unapplied_mask = None
             self._learn_masks(key, automatic, plan.get("entries", []))
-            self._show_cleaning(result)
+            # A repair is one stroke after another: the review stays a button.
+            self._show_cleaning(result, review=not keep_mask_brush)
             if keep_mask_brush:
                 self._set_brush_mode("mask")
 
@@ -5441,6 +5610,7 @@ class MainWindow(QMainWindow):
         # failed inference leaves the red mask apparently stuck on the page.
         self.cancel_clean_mask_preview(silent=True)
         self._set_brush_mode(None)
+        self._unapplied_mask = pending
         self._start_task(
             lambda progress, cancelled: self.cleaner.clean_prepared(
                 image_path, plan, progress, cancelled, plan.get("_source_states")
@@ -5453,13 +5623,24 @@ class MainWindow(QMainWindow):
 
     def cancel_clean_mask_preview(self, silent: bool = False) -> None:
         self._clean_mask_request_id += 1
-        self._pending_clean_plan = None
+        # A brush the user did not pick goes away with the mask it was for.
+        auto_brush = bool((self._pending_clean_plan or {}).get("auto_brush"))
+        dropped, self._pending_clean_plan = self._pending_clean_plan, None
+        # An Esc by mistake is undone with Ctrl+Z, like any other step.
+        self._dropped_mask = dropped if not silent and dropped and dropped.get("steps") else None
         self.canvas_shell.canvas.clear_mask_preview()
         self.ai_panel.set_mask_preview_active(False)
-        if self.canvas_shell.canvas.brush_mode == "mask_erase":
+        if dropped:
+            self.ai_panel.set_status("clean", "Sin máscara pendiente", self.ai_panel.STATUS_NEUTRAL)
+        if self.canvas_shell.canvas.brush_mode == "mask_erase" or (
+            (auto_brush or not silent) and self.canvas_shell.canvas.brush_mode == "mask"
+        ):
             self._set_brush_mode(None)
         if not silent:
-            self._toast("Máscara cancelada", "No se aplicó ninguna limpieza.")
+            self._toast(
+                "Máscara cancelada",
+                "Ctrl+Z la recupera." if self._dropped_mask else "No se aplicó ninguna limpieza.", "info",
+            )
 
     def clean_chapter(self) -> None:
         if not self.project.pages:
@@ -5506,7 +5687,7 @@ class MainWindow(QMainWindow):
             self._show_chapter_cleaning, stage="Limpiando capítulo en proceso aislado…",
         )
 
-    def _show_cleaning(self, result: dict) -> None:
+    def _show_cleaning(self, result: dict, review: bool = True) -> None:
         active_key = self._active_key()
         if active_key and self._retouch_layer_state(active_key)["automatic"].get("locked", False):
             self._toast("Limpieza bloqueada", "Desbloquea la capa Limpieza automática para aplicar el resultado.")
@@ -5554,7 +5735,8 @@ class MainWindow(QMainWindow):
             self._toast("Sin tinta detectada", "Ajusta las cajas al texto antes de limpiar.")
         else:
             self._record_history()
-            QTimer.singleShot(0, self.open_clean_quality)
+            if review:
+                QTimer.singleShot(0, self.open_clean_quality)
 
     def open_clean_quality(self) -> None:
         key = self._active_key()
@@ -5899,6 +6081,140 @@ class MainWindow(QMainWindow):
         else:
             self._toast("Página quitada", f"«{page.name}» salió del capítulo"
                         + (" y está en la Papelera." if trashed else "; el archivo original sigue en su carpeta."))
+
+    def review_pages(self, chapter: bool) -> None:
+        """Ask Opus 5.6 to look at the finished page, or at every finished page."""
+        from core import page_reviewer
+
+        if self.current_task is not None:
+            self._toast("Proceso en curso", "Espera a que termine el proceso antes de revisar.", "warning")
+            return
+
+        def finished(page) -> bool:
+            key = page_key(page)
+            return bool(page.path) and (
+                any(str(region.get("applied_text") or "").strip() for region in self.page_regions.get(key, []))
+                or bool(self.clean_results.get(key, {}).get("patches"))
+            )
+
+        candidates = self.project.pages if chapter else [self.project.active_page] if self.project.pages else []
+        pages = [page for page in candidates if finished(page)]
+        if not pages:
+            self._toast("Sin páginas terminadas", "Limpia la página y aplica la traducción antes de revisarla.", "warning")
+            return
+        key = self.credentials.get(page_reviewer.CREDENTIAL) or os.environ.get("ANTHROPIC_API_KEY", "")
+        tiles, cost = page_reviewer.estimate_cost([(page.width, page.height) for page in pages])
+        box = QMessageBox(self)
+        box.setWindowTitle("Revisar con Opus 5.6")
+        if not key:
+            box.setText("Hace falta tu clave de API de Anthropic")
+            box.setInformativeText(
+                "Opus 5.6 compara la página original con la terminada y señala el texto mal puesto o mal borrado. "
+                "Se paga por uso con tu cuenta de Anthropic; la suscripción a Claude no lo incluye."
+            )
+            go = box.addButton("Poner la clave", QMessageBox.AcceptRole)
+            box.addButton("Cancelar", QMessageBox.RejectRole)
+            box.exec()
+            if box.clickedButton() is go:
+                self.open_settings("credentials")
+            return
+        box.setText(f"{len(pages)} página(s) · unos {self._decimal(max(0.01, cost))} US$")
+        box.setInformativeText(
+            "Se envían a Anthropic la página original, la terminada y los textos de sus cajas. "
+            f"El precio es una estimación para {tiles} parte(s); lo que no haya cambiado desde la última revisión no se paga."
+        )
+        go = box.addButton("Revisar", QMessageBox.AcceptRole)
+        box.addButton("Cancelar", QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() is not go:
+            return
+
+        jobs = []
+        for page in pages:
+            identity = page_key(page)
+            regions = copy.deepcopy(self.page_regions.get(identity, []))
+            clean_result = self.clean_results.get(identity)
+            if clean_result:
+                clean_result = {**clean_result, "patches": list(clean_result.get("patches", []))}
+            styles = copy.deepcopy(self.page_styles.get(identity, {}))
+            styles.pop("watermark", None)
+
+            def load(page=page, regions=regions, clean_result=clean_result, styles=styles):
+                from core.export_manager import compose_page
+                from core.psd_manager import load_source_image
+                original = load_source_image(page.path, styles.get("source_layers", {}))
+                return original, compose_page(page, regions, clean_result, styles), regions
+
+            jobs.append((identity, len(page_reviewer.page_tiles(page.width, page.height)), load))
+        reviewer = page_reviewer.PageReviewer(self.learning.path.parent.parent / "Reviews", key)
+        language = "English" if self.settings.data["general"].get("ui_language") == "en" else "Spanish"
+        self._start_task(
+            lambda progress, cancelled: reviewer.review(jobs, language, progress, cancelled),
+            "Revisión del capítulo" if chapter else "Revisión de la página", "Revisión terminada.",
+            lambda results: self._show_page_review(results, reviewer.usage),
+            stage="Opus 5.6 está mirando las páginas…", page_bound=False,
+        )
+
+    def _decimal(self, value: float) -> str:
+        text = f"{value:.2f}"
+        return text if self.settings.data["general"].get("ui_language") == "en" else text.replace(".", ",")
+
+    def _show_page_review(self, results: dict, usage: dict) -> None:
+        from core.page_reviewer import usage_cost
+        from ui.page_review_dialog import PageReviewDialog
+
+        names = {page_key(page): page.name for page in self.project.pages}
+        found = [
+            (key, names[key], issue) for key, review in results.items() if key in names for issue in review.issues
+        ]
+        cost = usage_cost(usage)
+        paid = f"unos {self._decimal(cost)} US$" if cost >= 0.005 else "menos de 0,01 US$" if cost else "sin coste, ya estaba revisado"
+        found.sort(key=lambda item: item[2]["severity"] != "high")
+        opinion = "Es una opinión: decide tú qué corregir." if found else "No encontró nada que corregir."
+        failed = [names[key] for key, review in results.items() if key in names and review.failed]
+        warning = ""
+        if failed:
+            reason = next(review.failed[0] for review in results.values() if review.failed)
+            warning = f"Sin revisar del todo: {', '.join(failed)}. {reason} Vuelve a lanzarla; solo se paga lo que falta."
+        if self._review_dialog is not None:
+            self._review_dialog.close()
+        self._review_dialog = PageReviewDialog(
+            found, f"{len(results)} página(s) revisadas · {paid}. {opinion}", warning, self,
+        )
+        self._review_dialog.issue_selected.connect(self._open_review_issue)
+        # Over the page list: the page and the tools stay in view.
+        self._review_dialog.move(self.workspace.mapToGlobal(QPoint(8, 8)))
+        self._review_dialog.show()
+
+    def _open_review_issue(self, key: str, issue: dict) -> None:
+        """Open the page of a reported problem, with the right tool in hand."""
+        index = next((number for number, page in enumerate(self.project.pages) if page_key(page) == key), None)
+        if index is None:
+            return
+        self._review_jump += 1
+        if index != self.project.active_index:
+            self.images_panel.select_page(index)
+            if index != self.project.active_index:
+                self._set_page(index)
+        self._show_review_issue(index, issue, self._review_jump)
+
+    def _show_review_issue(self, index: int, issue: dict, jump: int, waited: int = 0) -> None:
+        if jump != self._review_jump or index != self.project.active_index:
+            return  # another problem or page was chosen while this one loaded
+        if self._displayed_page_path != self.project.pages[index].path:
+            if waited < 100:
+                QTimer.singleShot(100, lambda: self._show_review_issue(index, issue, jump, waited + 1))
+            return
+        cleaning = issue["kind"] in CLEANING_KINDS
+        box = next((number for number, region in enumerate(self.regions)
+                    if issue["region_id"] and str(region.get("id", "")) == issue["region_id"]), None)
+        if box is not None:
+            self.layers.set_selected_indices([box], box)
+        if cleaning:
+            self._sidebar_changed("Procesar")
+            self.ai_panel.mode_buttons["clean"].setChecked(True)
+            self._set_brush_mode("mask")
+        self.canvas_shell.canvas.show_area(QRectF(issue["x"], issue["y"], issue["width"], issue["height"]))
 
     def save_for_upload(self) -> None:
         """Export the chapter as numbered slices of one height, plus a .zip."""
@@ -6258,6 +6574,8 @@ class MainWindow(QMainWindow):
             purge_stitched_files()
         except Exception:
             pass
+        if self.current_task is not None and self._active_operation_name.startswith(("Revisión", "Reentrenamiento")):
+            self.current_task.cancel()
         # A closed window may remain alive while a worker finishes. Its timers
         # must not enqueue new page/model work after the process is disposed.
         for timer in self.findChildren(QTimer):
@@ -6303,8 +6621,8 @@ class MainWindow(QMainWindow):
         normalized = f"{title} {detail}".casefold()
         if any(word in normalized for word in ("error", "falló", "no se pudo", "cerró inesperadamente")):
             return "error"
-        if any(word in normalized for word in (
-            "sin ", "no hay", "bloqueado", "faltante", "espera", "configura",
+        if title.casefold().startswith("sin ") or any(word in normalized for word in (
+            "no hay", "bloqueado", "faltante", "espera", "configura",
             "cancelad", "selecciona", "primero", "agrega",
         )):
             return "warning"
@@ -6315,19 +6633,27 @@ class MainWindow(QMainWindow):
     def _layout_toasts(self) -> None:
         if not self._active_toasts:
             return
-        # Notifications live over the right inspector, never over the page.
-        # This is particularly important on long webtoons where a wide toast
-        # previously hid the box being painted.
-        anchor = self.inspector if hasattr(self, "inspector") else self
+        # Never over the page (a wide toast hid the box being painted) nor over
+        # the tabs and the main action of the tools: at the foot of the page
+        # list, or above the fixed action when that list is not on screen.
+        assets, dock = self.workspace.assets, self.workspace.dock
+        beside_pages = not self.workspace.compact and assets.isVisible()
+        anchor = assets if beside_pages else dock if dock.isVisible() else self
         origin = anchor.mapTo(self, QPoint(0, 0)) if anchor is not self else QPoint(0, 0)
-        left = max(8, min(origin.x(), self.width() - 188))
-        width = max(180, min(300, self.width() - left - 8))
-        top = origin.y() + 8
+        width = max(180, min(300, anchor.width() - 16))
+        left = min(origin.x() + (anchor.width() - width) // 2, self.width() - width - 8) if anchor is not self else 8
+        bottom = origin.y() + anchor.height() - 8
+        footer = self.ai_panel.action_footer
+        if anchor is dock and footer.isVisible():
+            bottom = min(bottom, footer.mapTo(self, QPoint(0, 0)).y() - 8)
+        if anchor is self:
+            bottom -= self.status.height()
         for toast in reversed(self._active_toasts):
             toast.setFixedWidth(width)
             toast.adjustSize()
-            toast.move(self.width() - toast.width() - 8, top)
-            top += toast.height() + 6
+            bottom -= toast.height()
+            toast.move(max(8, left), max(8, bottom))
+            bottom -= 6
 
     def _remove_toast(self, toast: ToastNotification) -> None:
         if toast not in self._active_toasts:
@@ -6345,7 +6671,9 @@ class MainWindow(QMainWindow):
                 self._remove_toast(current)
         toast = ToastNotification(title, detail, self, semantic_kind)
         self._active_toasts.append(toast)
-        while len(self._active_toasts) > 2:
+        # Without the page list they sit over the tools, so only the last one.
+        limit = 1 if self.workspace.compact else 2
+        while len(self._active_toasts) > limit:
             self._remove_toast(self._active_toasts[0])
         toast.adjustSize()
         toast.dismissed.connect(lambda current=toast: self._remove_toast(current))

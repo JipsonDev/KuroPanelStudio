@@ -261,6 +261,11 @@ class CleaningQualityDialog(QDialog):
             return
         patch["qc_status"] = "accepted"
         self.accepted_patch.emit(str(patch.get("id", "")))
+        # Straight to the next box still to review; stay on the last one.
+        following = [(self._index + step) % len(self._patches) for step in range(1, len(self._patches))]
+        self._index = next(
+            (index for index in following if self._patches[index].get("qc_status") != "accepted"), self._index,
+        )
         self._refresh()
 
     def _accept_clean(self) -> None:

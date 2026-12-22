@@ -285,6 +285,7 @@ class TextRegionItem(QGraphicsRectItem):
         self._scale_font_gesture = False
         self._initial_text_scene_origin: QPointF | None = None
         self._initial_text_scale = 1.0
+        self._selection_gesture = False
         self._hovered = False
         self.setPen(QPen(QColor(self.BORDER_COLOR), 2.2))
         self.setBrush(Qt.NoBrush)
@@ -295,7 +296,7 @@ class TextRegionItem(QGraphicsRectItem):
         self.setVisible(bool(region.get("visible", True)))
         # The label and handles must stay visible above OCR text overlays.
         self.setZValue(3)
-        self.setToolTip("Arrastra para mover · Esquinas para redimensionar · Ctrl + arrastrar esquina para escalar texto · Ctrl + clic dentro para borrar")
+        self.setToolTip("Arrastra para mover · Esquinas para redimensionar · Ctrl + arrastrar esquina para escalar texto · Ctrl + clic para seleccionar varias · Supr para borrar")
 
     def _edges_at(self, point) -> tuple[bool, bool, bool, bool]:
         if self.locked:
@@ -342,7 +343,7 @@ class TextRegionItem(QGraphicsRectItem):
             ))
         edges = self._edges_at(event.pos())
         if event.button() == Qt.LeftButton and any(edges):
-            # A corner keeps priority over the Ctrl-click delete shortcut.
+            # A corner keeps priority over the Ctrl-click selection shortcut.
             scene = self.scene()
             if scene is not None:
                 for selected_item in scene.selectedItems():
@@ -381,7 +382,7 @@ class TextRegionItem(QGraphicsRectItem):
             return
 
         if event.button() == Qt.LeftButton and event.modifiers() & Qt.ControlModifier:
-            self._on_deleted(self)
+            self._toggle_in_selection()
             event.accept()
             return
 
@@ -399,8 +400,20 @@ class TextRegionItem(QGraphicsRectItem):
         self._gesture_moved = False
         super().mousePressEvent(event)
 
+    def _toggle_in_selection(self) -> None:
+        """Ctrl + click: add this box to the selection, or take it out."""
+        self._selection_gesture = True
+        self._gesture_start_geometry = None
+        views = self.scene().views() if self.scene() is not None else []
+        others = [item for item in self.scene().selectedItems() if item is not self] if views else []
+        if self.isSelected() and not others:
+            return  # the last box stays selected: the panels need one to edit
+        if views and hasattr(views[0], "last_toggled"):
+            views[0].last_toggled = None if self.isSelected() else self
+        self.setSelected(not self.isSelected())
+
     def mouseMoveEvent(self, event) -> None:
-        if self.locked:
+        if self.locked or self._selection_gesture:
             event.accept()
             return
         if self._resize_edges and any(self._resize_edges):
@@ -454,6 +467,11 @@ class TextRegionItem(QGraphicsRectItem):
         self._commit_geometry(notify=False)
 
     def mouseReleaseEvent(self, event) -> None:
+        if self._selection_gesture:
+            # Qt would toggle the selection again on release.
+            self._selection_gesture = False
+            event.accept()
+            return
         start = self._gesture_start_geometry
         current_size = (
             int(round(self.region.get("width", self.rect().width()))),
@@ -625,6 +643,8 @@ class CanvasView(QGraphicsView):
     retouch_committed = Signal(object)
     mask_stroke_committed = Signal(object)
     mask_preview_erase_committed = Signal(object)
+    mask_apply_requested = Signal()
+    mask_cancel_requested = Signal()
     color_picked = Signal(QColor)
     brush_size_changed = Signal(int)
     brush_mode_toggle_requested = Signal(str)
@@ -739,6 +759,8 @@ class CanvasView(QGraphicsView):
         self._drawing_item: TextRegionItem | None = None
         self._draw_origin = None
         self._brush_mode: str | None = None
+        self._stroke_mode: str | None = None  # Alt swaps add and remove for one stroke
+        self.last_toggled = None
         self._picker_once = False
         self._brush_size = 15
         self._clone_source_point: QPointF | None = None
@@ -1577,6 +1599,23 @@ class CanvasView(QGraphicsView):
             if index < len(self._text_items):
                 self._text_items[index].setOpacity(value / 100.0)
 
+    def show_area(self, rect: QRectF) -> None:
+        """Bring a part of the page to the middle and outline it for a moment."""
+        # Close enough to see it, never farther than the user already was.
+        fits = 100 * min(self.viewport().width() / (rect.width() + 160),
+                         self.viewport().height() / (rect.height() + 160))
+        self.set_zoom(max(self._zoom, int(min(100, fits))))
+        self.centerOn(rect.center())
+        outline = QGraphicsRectItem(rect.adjusted(-10, -10, 10, 10))
+        pen = QPen(QColor("#E7BC64"), 3)
+        pen.setCosmetic(True)
+        outline.setPen(pen)
+        outline.setZValue(10_000)
+        outline.setAcceptedMouseButtons(Qt.NoButton)
+        outline.setAcceptHoverEvents(False)
+        self.scene.addItem(outline)
+        QTimer.singleShot(3000, lambda: outline.scene() is not None and self.scene.removeItem(outline))
+
     def select_region(self, index: int) -> None:
         self.select_regions([index], index)
 
@@ -1858,6 +1897,18 @@ class CanvasView(QGraphicsView):
         self.setMouseTracking(mode is not None)
         self.viewport().setMouseTracking(mode is not None)
         self.viewport().setCursor(Qt.BlankCursor if mode is not None else Qt.ArrowCursor)
+        self._stroke_mode = None
+        self._paint_brush_cursor(mode)
+        self._update_brush_cursor_geometry()
+
+    @staticmethod
+    def _swapped_mask_mode(mode: str | None, modifiers) -> str | None:
+        """Add or remove mask; Alt does the opposite of the chosen tool."""
+        if modifiers & Qt.AltModifier:
+            return {"mask": "mask_erase", "mask_erase": "mask"}.get(mode, mode)
+        return mode
+
+    def _paint_brush_cursor(self, mode: str | None) -> None:
         self._brush_cursor.setBrush(
             QColor(255, 184, 77, 58) if mode == "mask_erase"
             else QColor(255, 89, 116, 52) if mode == "mask"
@@ -1866,7 +1917,6 @@ class CanvasView(QGraphicsView):
             else QColor(186, 104, 200, 48) if mode == "heal"
             else QColor(0, 207, 232, 36)
         )
-        self._update_brush_cursor_geometry()
 
     def set_brush_size(self, size: int) -> None:
         self._brush_size = StrokeEngine.clamp_size(size)
@@ -1978,6 +2028,7 @@ class CanvasView(QGraphicsView):
             self._clone_stroke_start = QPointF(local_position)
             if self._clone_source_point is None:
                 self._clone_source_point = QPointF(max(0, local_position.x() - 40), local_position.y())
+        self._stroke_mode = self._swapped_mask_mode(self._brush_mode, QApplication.keyboardModifiers())
         preview = QGraphicsPixmapItem()
         preview.setParentItem(self._pixmap_item)
         preview.setZValue(10)
@@ -1987,8 +2038,8 @@ class CanvasView(QGraphicsView):
 
     def _stroke_preview_color(self) -> QColor:
         return (
-            QColor(255, 184, 77, 190) if self._brush_mode == "mask_erase"
-            else QColor(255, 77, 109, 150) if self._brush_mode == "mask"
+            QColor(255, 184, 77, 190) if self._stroke_mode == "mask_erase"
+            else QColor(255, 77, 109, 150) if self._stroke_mode == "mask"
             else QColor(67, 211, 146, 190) if self._brush_mode == "restore"
             else QColor(138, 180, 248, 175) if self._brush_mode == "clone"
             else QColor(186, 104, 200, 175) if self._brush_mode == "heal"
@@ -2056,14 +2107,14 @@ class CanvasView(QGraphicsView):
                     # Discard it instead of persisting a page-edge connector.
                     stroke = None
             if stroke is not None:
-                if self._brush_mode == "mask":
+                if self._stroke_mode == "mask":
                     # A mask stroke is a non-destructive draft. Show the exact
                     # mask first so false positives can be erased.
                     self.mask_stroke_committed.emit({
                         "x": stroke.x, "y": stroke.y,
                         "mask": np.ascontiguousarray(stroke.mask),
                     })
-                elif self._brush_mode == "mask_erase":
+                elif self._stroke_mode == "mask_erase":
                     self.mask_preview_erase_committed.emit({
                         "x": stroke.x, "y": stroke.y,
                         "mask": np.ascontiguousarray(stroke.mask),
@@ -3750,6 +3801,19 @@ class CanvasView(QGraphicsView):
         if self._inline_editor is not None:
             super().keyPressEvent(event)
             return
+        if self._mask_preview_items or self._brush_mode in {"mask", "mask_erase"}:
+            if event.key() in (Qt.Key_Return, Qt.Key_Enter) and self._mask_preview_items:
+                self.mask_apply_requested.emit()
+                event.accept()
+                return
+            if event.key() == Qt.Key_Escape:
+                self.mask_cancel_requested.emit()
+                event.accept()
+                return
+        if event.key() == Qt.Key_Alt and self._brush_mode in {"mask", "mask_erase"}:
+            self._paint_brush_cursor(self._swapped_mask_mode(self._brush_mode, Qt.AltModifier))
+            event.accept()  # otherwise Windows moves the focus to the menu
+            return
         if event.key() in (Qt.Key_Delete, Qt.Key_Backspace):
             selected_marks = [item for item in self._watermark_items if item.isSelected()]
             if selected_marks:
@@ -3766,6 +3830,13 @@ class CanvasView(QGraphicsView):
                 event.accept()
                 return
         super().keyPressEvent(event)
+
+    def keyReleaseEvent(self, event) -> None:
+        if event.key() == Qt.Key_Alt and self._brush_mode in {"mask", "mask_erase"}:
+            self._paint_brush_cursor(self._brush_mode)
+            event.accept()
+            return
+        super().keyReleaseEvent(event)
 
     def mousePressEvent(self, event) -> None:
         scene_position = self.mapToScene(event.position().toPoint())

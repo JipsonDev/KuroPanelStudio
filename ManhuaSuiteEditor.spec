@@ -50,6 +50,12 @@ datas += pyphen_datas
 binaries += pyphen_binaries
 hiddenimports += pyphen_hidden
 
+# The page review with Claude imports its SDK only when it is used.
+anthropic_datas, anthropic_binaries, anthropic_hidden = collect_all("anthropic")
+datas += anthropic_datas
+binaries += anthropic_binaries
+hiddenimports += anthropic_hidden
+
 # PSD compositors are selected dynamically. OCR, YOLO and LaMa all use the
 # bundled ONNX graphs, so shipping PyTorch/Ultralytics would only add gigabytes
 # and make Windows scan hundreds of unused DLLs on every cold launch.

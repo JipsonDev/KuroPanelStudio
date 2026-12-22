@@ -1,7 +1,8 @@
 # Aprender de tus correcciones
 
 `core/correction_memory.py` guarda ejemplos y busca los más parecidos. No es un
-LLM ni entrena una red: con las pocas correcciones de una persona, la búsqueda
+LLM ni entrena una red (salvo el reentrenamiento del borrado, que lanzas tú y se
+explica más abajo): con las pocas correcciones de una persona, la búsqueda
 por ejemplos funciona desde la tercera, se puede explicar y se puede olvidar.
 
 ## Typeo
@@ -36,14 +37,37 @@ por ejemplos funciona desde la tercera, se puede explicar y se puede olvidar.
 - Una letra que la máscara no vio en absoluto no se arregla con margen: no
   enseña nada al programa, pero queda guardada como muestra.
 
+## Reentrenar la red de borrado
+
+`core/mask_training.py`, desde *Limpiar → Motor de limpieza → Reentrenar con mis
+máscaras*, a partir de 30 máscaras corregidas.
+
+- Solo cambia la última capa de `comictextdetector_seg.onnx` (1024 pesos). Con
+  tan pocas muestras, tocar más olvidaría lo que la red ya sabe. No necesita
+  PyTorch.
+- Un trazo de pincel no es una letra: solo enseña la tinta que hay debajo. Los
+  trazos sobre dibujo no se usan.
+- Se comprueba dejando fuera una cuarta parte de las cajas cada vez. La red nueva
+  se activa si en esas cajas arregla al menos el 10 % de los píxeles que fallaban
+  y estropea como mucho el 1 % de los que ya estaban bien.
+- La original no se modifica. Si la red ajustada falta o está dañada, se usa la
+  original.
+
+Medido con el modelo real y páginas sintéticas de letra tenue (37 máscaras): en
+recortes nuevos pasó de encontrar el 90,5 % del texto tenue al 100 %, y marcó de
+más unos 60 a 80 píxeles por recorte de 420 × 300. Con trazos contradictorios se
+rechazó, como debe. Tarda entre uno y tres minutos en una CPU de 4 núcleos.
+
 ## Archivos
 
 En `%LOCALAPPDATA%\ManhuaSuiteEditor\Learning`:
 
 - `corrections.json`: los ejemplos de cada proyecto, sin textos ni imágenes.
 - `Masks`: hasta 300 recortes corregidos (página, máscara automática y
-  corregida). Servirían para reentrenar la red de segmentación más adelante;
-  hoy el programa no los usa. «Olvidar» no los borra: puedes borrar la carpeta.
+  corregida) para reentrenar la red. «Olvidar» no los borra: puedes borrar la
+  carpeta.
+- `comictextdetector_seg_usuario.onnx` y `reentrenamiento.json`: la red ajustada
+  y su resultado. «Volver a la IA original» los borra.
 
 ## Límites
 

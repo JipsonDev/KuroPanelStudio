@@ -56,6 +56,7 @@ PATHS = {
     "redo": '<path d="m15 7 5 5-5 5"/><path d="M19 12h-8a6 6 0 0 0-6 6"/>',
     "refresh": '<path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M6.1 8.5A7 7 0 0 1 18.7 7L20 12M4 12l1.3 5A7 7 0 0 0 17.9 15.5"/>',
     "help": '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.7 2.2c-.8.5-1.2.9-1.2 1.8M12 17h.01"/>',
+    "plus": '<path d="M5 12h14M12 5v14"/>',
     "minus": '<path d="M5 12h14"/>',
     "square": '<rect x="5" y="5" width="14" height="14" rx="1"/>',
     "x": '<path d="m6 6 12 12M18 6 6 18"/>',

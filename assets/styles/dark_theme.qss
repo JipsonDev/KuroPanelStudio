@@ -42,6 +42,7 @@ QPushButton:pressed { background: #222326; border-color: #B8BCC3; }
 QPushButton:focus { border: 1px solid #E7BC64; }
 QToolButton:focus { border: 1px solid #E7BC64; }
 QPushButton:checked { background: #3B3D42; border-color: #B8BCC3; color: #EEEFF1; }
+QPushButton#MaskTool:checked { border-color: #E7BC64; color: #E7BC64; }
 QPushButton#ToolActive { background: #3B3D42; border-color: #B8BCC3; color: #EEEFF1; }
 QPushButton:disabled { background: #222326; border-color: #2A2C30; color: #9197A1; }
 QPushButton#Primary { background: #E7BC64; border: 1px solid #E7BC64; color: #191A1C; font-weight: 600; min-height: 28px; border-radius: 4px; }

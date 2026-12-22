@@ -488,7 +488,7 @@ class UIWorkflowTests(unittest.TestCase):
         self.assertEqual(item._edges_at(rect.topLeft()), (True, False, True, False))
         self.assertEqual(item._edges_at(rect.bottomRight()), (False, True, False, True))
 
-    def test_ctrl_left_click_deletes_the_clicked_text_box(self) -> None:
+    def test_ctrl_left_click_selects_the_clicked_text_box(self) -> None:
         canvas = CanvasView()
         canvas.resize(640, 480)
         image = QImage(500, 360, QImage.Format_RGB888)
@@ -509,8 +509,9 @@ class UIWorkflowTests(unittest.TestCase):
         )
         self.app.processEvents()
 
-        self.assertEqual([item.region["id"] for item in canvas._regions], ["keep"])
-        self.assertEqual([region["id"] for region in emitted[-1]], ["keep"])
+        self.assertEqual([item.region["id"] for item in canvas._regions if item.isSelected()], ["delete"])
+        self.assertEqual(len(canvas._regions), 2)
+        self.assertEqual(emitted, [])
         canvas.close()
 
     def test_manual_box_resize_keeps_current_font_size(self) -> None:

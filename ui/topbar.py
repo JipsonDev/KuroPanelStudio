@@ -60,6 +60,11 @@ class TopBar(QFrame):
             action.triggered.connect(lambda _, value=command: self.action_requested.emit(value))
             self.export_actions[command] = action
         self.export_menu.addSeparator()
+        for label, command in (("Revisar página con Opus 5.6…", "review_page"), ("Revisar capítulo con Opus 5.6…", "review_chapter")):
+            action = self.export_menu.addAction(label)
+            action.triggered.connect(lambda _, value=command: self.action_requested.emit(value))
+            self.export_actions[command] = action
+        self.export_menu.addSeparator()
         formats = self.export_menu.addMenu("Formato de página: PNG")
         self.export_formats = {}
         group = QActionGroup(self)

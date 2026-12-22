@@ -8,3 +8,4 @@ ultralytics>=8.3
 dashscope>=1.25
 requests>=2.31
 pyphen>=0.16
+anthropic>=2.25,<3
