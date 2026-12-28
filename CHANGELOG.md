@@ -2,6 +2,11 @@
 
 ## Sin publicar
 
+- **Interfaz rediseñada.** Superficies más oscuras y planas para que destaque la página, un solo dorado por panel (la acción principal), controles y casillas nuevos y textos en minúscula en lugar de mayúsculas. Todo sigue en el mismo sitio y con los mismos atajos.
+- **Más sitio para trabajar**: cabecera, barra de progreso y barra de estado más bajas, y los valores numéricos de Texto, Efectos, SFX y Marca de agua van en una sola línea.
+- **El estado de cada página (D, O, L, T, R) se ve siempre** en la lista. Antes desaparecía con el ancho normal del panel.
+- **Microinteracciones**: el indicador de la barra lateral y el de OCR, Traducir y Limpiar se deslizan, las secciones se despliegan, el progreso avanza sin saltos y Guardar responde con una marca. Se desactivan si Windows tiene apagados los efectos de animación o con el perfil *Bajo consumo*.
+- Corregido: en Capas, el ojo y el candado podían quedar fuera del panel, y «Abrir» parecía seleccionado al iniciar.
 - **Reparar un borrado con menos clics.** La máscara roja se puede ampliar y recortar ahí mismo: *Añadir* (M), ya activo al abrirla, y *Quitar* (N). Con Alt haces lo contrario durante un trazo, Intro aplica, Esc cancela y Ctrl+Z deshace el último trazo. En el control de calidad, *Aceptar caja* pasa a la siguiente pendiente.
 - **Ctrl + clic selecciona varias cajas** en la página. Antes borraba la caja; para borrar usa Supr o el menú de la caja.
 - **La fuente del proyecto (diálogo, grito…) está arriba en Texto**, sin abrir ninguna sección.

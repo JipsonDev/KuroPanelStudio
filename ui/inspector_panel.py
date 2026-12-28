@@ -35,8 +35,8 @@ class InspectorPanel(QFrame):
         self.setMinimumWidth(270)
         self.setMaximumWidth(330)
         root = QVBoxLayout(self)
-        root.setContentsMargins(10, 10, 10, 10)
-        root.setSpacing(9)
+        root.setContentsMargins(12, 12, 12, 12)
+        root.setSpacing(4)
 
         page_header = QHBoxLayout()
         page_header.setSpacing(6)
@@ -60,7 +60,7 @@ class InspectorPanel(QFrame):
         page = QWidget()
         page.setObjectName("InspectorTabPage")
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(9, 11, 9, 9)
+        layout.setContentsMargins(0, 8, 0, 0)
         layout.setSpacing(8)
 
         self.text_section = SectionTitle("Texto de la capa")
@@ -123,7 +123,7 @@ class InspectorPanel(QFrame):
         text_actions.addWidget(clear, 1)
         layout.addLayout(text_actions)
 
-        layout.addSpacing(4)
+        layout.addSpacing(8)
         layout.addWidget(SectionTitle("Gestión de cajas"))
         remove_actions = QHBoxLayout()
         remove_actions.setSpacing(6)

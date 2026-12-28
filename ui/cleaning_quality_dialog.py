@@ -68,7 +68,7 @@ class CleaningQualityDialog(QDialog):
         self._index = 0
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(14, 12, 14, 12)
+        root.setContentsMargins(20, 16, 20, 16)
         root.setSpacing(10)
         header = QHBoxLayout()
         header.addWidget(SectionTitle("Control de calidad por caja"))
@@ -132,7 +132,7 @@ class CleaningQualityDialog(QDialog):
         label = ImagePreview("Sin resultado")
         label.setAlignment(Qt.AlignCenter)
         label.setMinimumSize(260, 260)
-        label.setStyleSheet("background:#090B0E; border:1px solid #29323A; border-radius:7px;")
+        label.setObjectName("QualityPreview")
         layout.addWidget(label, 1)
         return frame, label
 

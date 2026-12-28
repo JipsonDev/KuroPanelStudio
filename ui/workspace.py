@@ -11,7 +11,7 @@ class EditorWorkspace(QSplitter):
         super().__init__(Qt.Horizontal, parent)
         self.setObjectName("WorkspaceSplitter")
         self.setChildrenCollapsible(False)
-        self.setHandleWidth(6)
+        self.setHandleWidth(4)
         self.assets = QTabWidget()
         self.assets.setObjectName("AssetsTabs")
         # The sidebar already switches these views; a second tab row only
@@ -28,6 +28,7 @@ class EditorWorkspace(QSplitter):
         self.assets.addTab(self.layers_scroll, "Capas")
         self.dock = QTabWidget()
         self.dock.setObjectName("WorkspaceDock")
+        self.dock.setAttribute(Qt.WA_StyledBackground, True)
         self.dock.setMinimumWidth(290)
         self.dock.setMaximumWidth(370)
         self.dock.addTab(tools, "Herramientas")

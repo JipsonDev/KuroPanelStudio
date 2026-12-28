@@ -168,7 +168,9 @@ def test_page_panel_fits_narrow_dock_after_grid_and_list_switch(app):
     assert row.width() <= panel.list.viewport().width()
     assert row.thumbnail.geometry().right() < row.name.geometry().left()
     assert row.more.isHidden()
-    assert row.badges.isHidden()
+    # The status letters stay, and whole, at the narrowest panel.
+    assert row.badges.isVisible()
+    assert row.badges.geometry().right() <= row.width()
     panel.close()
 
 

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 
 from core.watermark_manager import normalized_watermark, prepare_watermark
 from core.watermark_presets import balanced_watermark
-from ui.widgets.controls import ModernButton, SectionTitle, CollapsibleSection
+from ui.widgets.controls import CollapsibleSection, ModernButton, SectionTitle, field_row
 
 
 ANCHORS = (
@@ -51,9 +51,8 @@ class WatermarkDialog(QDialog):
         self.drop_zone = QLabel("Arrastra un PNG aquí\no pulsa para seleccionarlo")
         self.drop_zone.setObjectName("WatermarkDropZone")
         self.drop_zone.setAlignment(Qt.AlignCenter); self.drop_zone.setMinimumHeight(126)
-        self.drop_zone.setStyleSheet("border:1px dashed #626262; border-radius:9px; background:#202020; color:#B8B8B8;")
         root.addWidget(self.drop_zone)
-        choose = ModernButton("Seleccionar PNG…", "Primary", icon_name="images")
+        choose = ModernButton("Seleccionar PNG…", "Accent", icon_name="images")
         choose.clicked.connect(self._choose_png); root.addWidget(choose)
         self.source_label = QLabel("Sin archivo seleccionado")
         self.source_label.setObjectName("Muted"); self.source_label.setWordWrap(True); root.addWidget(self.source_label)
@@ -72,12 +71,12 @@ class WatermarkDialog(QDialog):
         root.addWidget(self.size_mode)
         self.scale_percent = self._spin(1, 100, " %")
         self.width_px = self._spin(8, 20000, " px")
-        self.scale_label = QLabel("PORCENTAJE"); self.scale_label.setBuddy(self.scale_percent)
-        self.width_label = QLabel("ANCHO EXACTO"); self.width_label.setBuddy(self.width_px)
+        self.scale_label = QLabel("Porcentaje"); self.scale_label.setBuddy(self.scale_percent)
+        self.width_label = QLabel("Ancho exacto"); self.width_label.setBuddy(self.width_px)
         self.scale_percent.setAccessibleName("Porcentaje del ancho de página")
         self.width_px.setAccessibleName("Ancho exacto en píxeles")
-        root.addWidget(self.scale_label); root.addWidget(self.scale_percent)
-        root.addWidget(self.width_label); root.addWidget(self.width_px)
+        field_row(root, self.scale_label, self.scale_percent)
+        field_row(root, self.width_label, self.width_px)
         self.trim_transparent = QCheckBox("Medir solo el logo visible")
         self.trim_transparent.setToolTip("Ignora el borde transparente del PNG al calcular el tamaño y la alineación.")
         root.addWidget(self.trim_transparent)
@@ -106,9 +105,9 @@ class WatermarkDialog(QDialog):
         self.repeat = QCheckBox("Repartir por el capítulo completo")
         self.auto_count = QCheckBox("Cantidad automática según la altura del capítulo")
         self.auto_count_limit = self._spin(1, 600, " marca(s)")
-        self.limit_label = QLabel("LÍMITE AUTOMÁTICO POR CAPÍTULO")
+        self.limit_label = QLabel("Límite automático por capítulo")
         self.limit_label.setBuddy(self.auto_count_limit)
-        self.auto_count_limit.setAccessibleName("LÍMITE AUTOMÁTICO POR CAPÍTULO")
+        self.auto_count_limit.setAccessibleName("Límite automático por capítulo")
         self.auto_count_limit.setToolTip("Reduce la cantidad en capítulos largos. No limita las posiciones manuales ni la cantidad fija.")
         self.interval_px = self._spin(0, 100000, " px")
         self.interval_px.setSpecialValueText("Automática")
@@ -125,15 +124,15 @@ class WatermarkDialog(QDialog):
         self.distribution.setToolTip("Adaptar busca otro lado en la misma zona si una caja de texto bloquea la posición elegida.")
         root.addWidget(self.distribution)
         self.minimum_gap = self._spin(0, 10000, " px")
-        root.addWidget(QLabel("SEPARACIÓN MÍNIMA ENTRE MARCAS")); root.addWidget(self.minimum_gap)
+        field_row(root, "Separación mínima entre marcas", self.minimum_gap)
         root.addWidget(self.auto_count)
-        self.interval_label = QLabel("DISTANCIA ENTRE CENTROS"); self.interval_label.setBuddy(self.interval_px)
-        self.count_label = QLabel("CANTIDAD TOTAL EN EL CAPÍTULO"); self.count_label.setBuddy(self.repeat_count)
-        self.interval_px.setAccessibleName("DISTANCIA ENTRE CENTROS")
-        self.repeat_count.setAccessibleName("CANTIDAD TOTAL EN EL CAPÍTULO")
-        root.addWidget(self.interval_label); root.addWidget(self.interval_px)
-        root.addWidget(self.limit_label); root.addWidget(self.auto_count_limit)
-        root.addWidget(self.count_label); root.addWidget(self.repeat_count)
+        self.interval_label = QLabel("Distancia entre centros"); self.interval_label.setBuddy(self.interval_px)
+        self.count_label = QLabel("Cantidad total en el capítulo"); self.count_label.setBuddy(self.repeat_count)
+        self.interval_px.setAccessibleName("Distancia entre centros")
+        self.repeat_count.setAccessibleName("Cantidad total en el capítulo")
+        field_row(root, self.interval_label, self.interval_px)
+        field_row(root, self.limit_label, self.auto_count_limit)
+        field_row(root, self.count_label, self.repeat_count)
         repeat_hint = QLabel("Las páginas forman una tira continua: la separación se mantiene entre archivos. La cantidad es para todo el capítulo, no para cada página.")
         repeat_hint.setObjectName("Muted"); repeat_hint.setWordWrap(True); root.addWidget(repeat_hint)
         self.plan_summary = QLabel("Sin reparto calculado")
@@ -166,10 +165,10 @@ class WatermarkDialog(QDialog):
         self.offset_x = self._spin(-20000, 20000, " px")
         self.offset_y = self._spin(-20000, 20000, " px")
         for label, field in (
-            ("MARGEN HORIZONTAL", self.margin_x), ("MARGEN VERTICAL", self.margin_y),
-            ("DESPLAZAMIENTO X", self.offset_x), ("DESPLAZAMIENTO Y", self.offset_y),
+            ("Margen horizontal", self.margin_x), ("Margen vertical", self.margin_y),
+            ("Desplazamiento X", self.offset_x), ("Desplazamiento Y", self.offset_y),
         ):
-            root.addWidget(QLabel(label)); root.addWidget(field)
+            field_row(root, label, field)
         self.keep_inside = QCheckBox("Mantener dentro de la página")
         root.addWidget(self.keep_inside)
 
@@ -180,9 +179,9 @@ class WatermarkDialog(QDialog):
         self.blend.setProperty("kuro_i18n_choices", True)
         for label, value in (("Normal", "normal"), ("Multiplicar", "multiply"), ("Pantalla", "screen"), ("Superponer", "overlay")):
             self.blend.addItem(label, value)
-        root.addWidget(QLabel("OPACIDAD")); root.addWidget(self.opacity)
-        root.addWidget(QLabel("ROTACIÓN")); root.addWidget(self.rotation)
-        root.addWidget(QLabel("MODO DE FUSIÓN")); root.addWidget(self.blend)
+        field_row(root, "Opacidad", self.opacity)
+        field_row(root, "Rotación", self.rotation)
+        root.addWidget(QLabel("Modo de fusión")); root.addWidget(self.blend)
 
         root = main_root
 
@@ -194,7 +193,7 @@ class WatermarkDialog(QDialog):
         root.addWidget(SectionTitle("Aplicar"))
         apply_row = QHBoxLayout()
         current = ModernButton("Página actual", "Primary")
-        chapter = ModernButton("Todo el capítulo", "Primary")
+        chapter = ModernButton("Todo el capítulo")
         current.clicked.connect(self.apply_current_requested.emit)
         chapter.clicked.connect(self.apply_chapter_requested.emit)
         apply_row.addWidget(current); apply_row.addWidget(chapter); root.addLayout(apply_row)

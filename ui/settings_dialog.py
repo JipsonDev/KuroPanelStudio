@@ -20,12 +20,14 @@ class SettingsDialog(QDialog):
                  learning=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Configuración")
-        self.setMinimumSize(680, 520)
+        self.setMinimumSize(760, 560)
         layout = QVBoxLayout(self)
         tabs = QTabWidget()
         self._tabs = tabs
-        tabs.setElideMode(Qt.ElideRight)
+        tabs.setElideMode(Qt.ElideNone)
         tabs.tabBar().setUsesScrollButtons(True)
+        layout.setContentsMargins(20, 12, 20, 16)
+        layout.setSpacing(12)
         layout.addWidget(tabs)
 
         interface = QWidget(); interface_form = QFormLayout(interface)
@@ -195,6 +197,12 @@ class SettingsDialog(QDialog):
             tabs.insertTab(1, profile_scroll, "Perfiles de fuentes")
             self._tab_pages["profiles"] = profile_scroll
             tabs.setCurrentIndex(0)
+        for index in range(tabs.count()):
+            form_layout = tabs.widget(index).layout()
+            if isinstance(form_layout, QFormLayout):
+                form_layout.setContentsMargins(4, 16, 4, 8)
+                form_layout.setHorizontalSpacing(16)
+                form_layout.setVerticalSpacing(12)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         # Qt's own labels stay in English without a Qt translation file.
@@ -203,6 +211,11 @@ class SettingsDialog(QDialog):
         buttons.button(QDialogButtonBox.Cancel).setText("Cancelar")
         buttons.accepted.connect(self.accept); buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+    def _show_test_state(self, state: str) -> None:
+        self.test_ocr_result.setProperty("state", state)
+        self.test_ocr_result.style().unpolish(self.test_ocr_result)
+        self.test_ocr_result.style().polish(self.test_ocr_result)
 
     def select_tab(self, name: str) -> None:
         """Open on a tab by purpose: "credentials", "ocr" or "profiles"."""
@@ -236,7 +249,7 @@ class SettingsDialog(QDialog):
             self._show_test_result(False, str(error))
             return
         self.test_ocr_button.setEnabled(False)
-        self.test_ocr_result.setStyleSheet("")
+        self._show_test_state("")
         self.test_ocr_result.setText(f"Probando {model} en {provider}…")
         self._test_future = self._test_executor.submit(manager.test_connection, provider, model, key)
         self._test_timer.start()
@@ -258,12 +271,12 @@ class SettingsDialog(QDialog):
 
     def _show_test_result(self, ok: bool, message: str) -> None:
         if ok:
-            self.test_ocr_result.setStyleSheet("color:#43D98A;")
+            self._show_test_state("success")
             self.test_ocr_result.setText(message)
             self.test_ocr_result.setToolTip("")
             return
         failure = describe_failure("ocr", message)
-        self.test_ocr_result.setStyleSheet("color:#FF7A7A;")
+        self._show_test_state("error")
         self.test_ocr_result.setText(f"{failure.title}. {failure.action}")
         self.test_ocr_result.setToolTip(message)
 

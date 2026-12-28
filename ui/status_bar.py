@@ -13,17 +13,22 @@ class StatusBar(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("StatusBar")
-        self.setFixedHeight(38)
-        layout = QHBoxLayout(self); layout.setContentsMargins(14, 0, 14, 0); layout.setSpacing(12)
+        self.setFixedHeight(28)
+        layout = QHBoxLayout(self); layout.setContentsMargins(16, 0, 8, 0); layout.setSpacing(8)
         # Keep collecting diagnostics, but expose them on demand instead of
         # filling the status strip with four constantly changing counters.
         self.resources = QLabel()
         self.operation = QLabel("Sin operaciones medidas")
         self._page_details = "Sin imagen"
-        self.activity = QLabel("●  Listo")
-        self.activity.setStyleSheet("color:#44E58A; font-size:12px; font-weight:600;")
+        self.activity_dot = QLabel()
+        self.activity_dot.setObjectName("StatusDot")
+        self.activity_dot.setFixedSize(8, 8)
+        layout.addWidget(self.activity_dot)
+        self.activity = QLabel("Listo")
+        self.activity.setObjectName("StatusActivity")
+        # Room for the longer word, so the page data never moves sideways.
+        self.activity.setMinimumWidth(64)
         layout.addWidget(self.activity)
-        layout.addStretch(1)
         self.metadata = QLabel("Sin imagen")
         self.metadata.setObjectName("StatusPage")
         self.metadata.setMinimumWidth(0)
@@ -108,10 +113,10 @@ class StatusBar(QFrame):
         self.operation.setText(f"Última: {name} · {duration}")
 
     def set_busy(self, active: bool) -> None:
-        self.activity.setText("●  Procesando" if active else "●  Listo")
-        self.activity.setStyleSheet(
-            f"color:{'#FFC928' if active else '#44E58A'}; font-size:12px; font-weight:600;"
-        )
+        self.activity.setText("Procesando" if active else "Listo")
+        self.activity_dot.setProperty("busy", bool(active))
+        self.activity_dot.style().unpolish(self.activity_dot)
+        self.activity_dot.style().polish(self.activity_dot)
 
     def _populate_details_menu(self) -> None:
         self.details_menu.clear()

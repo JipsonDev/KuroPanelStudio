@@ -1,8 +1,10 @@
 """Foreground feedback independent of dock tabs and focus mode."""
 from time import monotonic
 from PySide6.QtCore import QEvent, QTimer, Qt, Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout
 from core.failure_messages import describe_failure, format_remaining
+from ui.theme import color
+from ui.widgets.controls import SmoothProgressBar
 from ui.widgets.icons import icon
 
 
@@ -14,24 +16,27 @@ class TaskProgress(QFrame):
         super().__init__(parent)
         self.setObjectName("TaskProgress")
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 8, 16, 8)
-        layout.setSpacing(5)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         row = QHBoxLayout()
+        row.setContentsMargins(20, 4, 12, 4)
+        row.setSpacing(8)
         self.label = QLabel()
         self.label.setTextFormat(Qt.PlainText)
         self.label.setMinimumWidth(0)
         row.addWidget(self.label, 1)
         self.elapsed = QLabel()
+        self.elapsed.setObjectName("ProgressTime")
         row.addWidget(self.elapsed)
         self.complete_icon = QLabel()
         self.complete_icon.setObjectName("ProgressCompleteIcon")
-        self.complete_icon.setPixmap(icon("check", "#20D985", 20).pixmap(20, 20))
+        self.complete_icon.setPixmap(icon("check", color("success"), 18).pixmap(18, 18))
         self.complete_icon.hide()
         row.addWidget(self.complete_icon)
         self.alert_icon = QLabel("!")
         self.alert_icon.setObjectName("ProgressAlertIcon")
         self.alert_icon.setAlignment(Qt.AlignCenter)
-        self.alert_icon.setFixedSize(20, 20)
+        self.alert_icon.setFixedSize(18, 18)
         self.alert_icon.hide()
         row.addWidget(self.alert_icon)
         self.details = QPushButton("Ver detalle")
@@ -46,10 +51,9 @@ class TaskProgress(QFrame):
         self.dismiss.clicked.connect(self.hide)
         row.addWidget(self.dismiss)
         layout.addLayout(row)
-        self.bar = QProgressBar()
+        self.bar = SmoothProgressBar()
         self.bar.setAccessibleName("Progreso de la operación")
-        self.bar.setFixedHeight(9)
-        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(3)
         layout.addWidget(self.bar)
         self.timer = QTimer(self)
         self.timer.setInterval(250)
@@ -148,7 +152,7 @@ class TaskProgress(QFrame):
         self._text = f"{self._title} · {outcome}"
         self.bar.setRange(0, 100)
         self.bar.setValue(0 if error or cancelled else 100)
-        self.bar.setVisible(state in {"done", "warning"})
+        self.bar.setVisible(True)
         self.details.setVisible(state in {"error", "warning"})
         self.complete_icon.setVisible(state == "done")
         self.alert_icon.setVisible(state in {"error", "warning"})
@@ -163,6 +167,7 @@ class TaskProgress(QFrame):
         if self.property("state") == state:
             return
         self.setProperty("state", state)
+        self.bar.set_tint({"error": "error", "warning": "warning", "done": "success"}.get(state, "gold"))
         style = self.style()
         for widget in (self, self.label, self.alert_icon, self.bar):
             style.unpolish(widget)

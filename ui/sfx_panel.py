@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.typography_manager import TypographyManager
-from ui.widgets.controls import ModernButton, SectionTitle
+from ui.widgets.controls import ModernButton, SectionTitle, field_row
 
 
 BUILTIN_SFX_PRESETS: dict[str, dict] = {
@@ -29,12 +29,12 @@ class SFXPanel(QScrollArea):
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setMinimumWidth(250)
-        self.setMaximumWidth(330)
+        self.setMaximumWidth(370)
         self._loading = False
         self._layer_index = -1
 
         content = QFrame(); content.setObjectName("AIPanel"); self.setWidget(content)
-        root = QVBoxLayout(content); root.setContentsMargins(10, 12, 10, 12); root.setSpacing(9)
+        root = QVBoxLayout(content); root.setContentsMargins(12, 12, 12, 12); root.setSpacing(8)
         root.addWidget(SectionTitle("SFX y texto especial"))
         self.layer_label = QLabel("Selecciona una capa de texto")
         self.layer_label.setObjectName("Muted"); self.layer_label.setWordWrap(True)
@@ -56,12 +56,12 @@ class SFXPanel(QScrollArea):
         self.bezier = QCheckBox("Curva Bézier editable en el lienzo")
         self.bezier.setToolTip("Muestra dos controles morados para modificar el recorrido y su tangente.")
         root.addWidget(self.bezier)
-        self.curve = self._field(root, "ARCO / CURVA", -100, 100, " %")
-        self.wave = self._field(root, "ONDA", 0, 100, " %")
-        self.wave_cycles = self._field(root, "CICLOS", 1, 8, "")
-        self.skew = self._field(root, "INCLINACIÓN", -60, 60, "°")
-        self.expansion = self._field(root, "EXPANSIÓN", -80, 150, " %")
-        self.impact = self._field(root, "IMPACTO / ROTACIÓN", -100, 100, " %")
+        self.curve = self._field(root, "Arco / curva", -100, 100, " %")
+        self.wave = self._field(root, "Onda", 0, 100, " %")
+        self.wave_cycles = self._field(root, "Ciclos", 1, 8, "")
+        self.skew = self._field(root, "Inclinación", -60, 60, "°")
+        self.expansion = self._field(root, "Expansión", -80, 150, " %")
+        self.impact = self._field(root, "Impacto / rotación", -100, 100, " %")
 
         root.addWidget(SectionTitle("Perspectiva por nodos"))
         hint = QLabel("Arrastra libremente las cuatro esquinas directamente sobre el SFX en el lienzo. Los valores permanecen editables aquí.")
@@ -103,9 +103,8 @@ class SFXPanel(QScrollArea):
 
     @staticmethod
     def _field(layout: QVBoxLayout, label: str, low: int, high: int, suffix: str) -> QSpinBox:
-        layout.addWidget(QLabel(label))
-        field = QSpinBox(); field.setRange(low, high); field.setSuffix(suffix); field.setMinimumHeight(36)
-        layout.addWidget(field)
+        field = QSpinBox(); field.setRange(low, high); field.setSuffix(suffix); field.setMinimumHeight(32)
+        field_row(layout, label, field)
         return field
 
     def set_layer(self, index: int, style: dict, selection_count: int = 1) -> None:

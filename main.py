@@ -54,21 +54,21 @@ def main() -> int:
     # several seconds even though MainWindow itself is fast to construct.
     # Previously that whole interval looked like a frozen launch.
     splash_image = QPixmap(520, 230)
-    splash_image.fill(QColor("#101317"))
+    splash_image.fill(QColor("#121315"))
     painter = QPainter(splash_image)
     gradient = QLinearGradient(0, 0, 520, 230)
-    gradient.setColorAt(0.0, QColor("#101317"))
-    gradient.setColorAt(1.0, QColor("#182126"))
+    gradient.setColorAt(0.0, QColor("#121315"))
+    gradient.setColorAt(1.0, QColor("#1E2023"))
     painter.fillRect(splash_image.rect(), gradient)
-    painter.setPen(QColor("#12C6D7"))
+    painter.setPen(QColor("#E7BC64"))
     painter.setFont(QFont("Segoe UI", 22, QFont.Weight.DemiBold))
     painter.drawText(32, 88, "KuroPanel Studio")
-    painter.setPen(QColor("#AFC2CA"))
+    painter.setPen(QColor("#F2F3F5"))
     painter.setFont(QFont("Segoe UI", 10))
     painter.drawText(34, 120, "Preparing workspace…" if english_ui else "Preparando el espacio de trabajo…")
-    painter.setPen(QColor("#263941"))
+    painter.setPen(QColor("#2C2F34"))
     painter.drawLine(34, 151, 486, 151)
-    painter.setPen(QColor("#6E8A94"))
+    painter.setPen(QColor("#969CA7"))
     painter.drawText(34, 183, "OCR · cleaning · translation · typesetting" if english_ui else "OCR · limpieza · traducción · rotulación")
     painter.end()
     splash = QSplashScreen(splash_image)
@@ -76,7 +76,7 @@ def main() -> int:
     splash.showMessage(
         "Loading interface…" if english_ui else "Cargando interfaz…",
         Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft,
-        QColor("#D7E5EA"),
+        QColor("#B4B9C2"),
     )
     app.processEvents()
 
@@ -85,7 +85,7 @@ def main() -> int:
     splash.showMessage(
         "Restoring settings…" if english_ui else "Restaurando configuración…",
         Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft,
-        QColor("#D7E5EA"),
+        QColor("#B4B9C2"),
     )
     app.processEvents()
     window = MainWindow()

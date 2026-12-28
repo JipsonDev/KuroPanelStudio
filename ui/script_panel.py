@@ -64,14 +64,6 @@ class DialogueScriptCard(QFrame):
         self._updating = False
         self.setObjectName("DialogueScriptCard")
         self.setFrameShape(QFrame.StyledPanel)
-        self.setStyleSheet(
-            "DialogueScriptCard, QFrame#DialogueScriptCard {"
-            "  background: #0E1A26; border: 1px solid #1E3348; border-radius: 8px; margin-bottom: 2px;"
-            "}"
-            "QFrame#DialogueScriptCard[active=\"true\"] {"
-            "  border: 1px solid #00CFE8; background: #132435;"
-            "}"
-        )
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 7, 8, 7)
@@ -82,29 +74,26 @@ class DialogueScriptCard(QFrame):
         header_row.setSpacing(6)
 
         self.badge = QLabel(f"#{index + 1:02d}")
-        self.badge.setStyleSheet(
-            "background: #00CFE8; color: #071018; font-weight: bold; font-size: 11px; "
-            "padding: 1px 6px; border-radius: 4px;"
-        )
+        self.badge.setObjectName("ScriptBadge")
         header_row.addWidget(self.badge)
 
         role = str(region.get("font_role") or "Diálogo")
         self.role_label = QLabel(role)
         self.role_label.setProperty("kuro_i18n_ignore", True)
-        self.role_label.setStyleSheet("color: #7E9BB6; font-size: 11px; font-weight: 600;")
+        self.role_label.setObjectName("ScriptRole")
         header_row.addWidget(self.role_label)
 
         header_row.addStretch()
 
-        self.btn_focus = ModernButton("", "Secondary", icon_name="mouse-pointer")
+        self.btn_focus = ModernButton("", "LayerEye", icon_name="mouse-pointer")
         self.btn_focus.setToolTip("Centrar en el lienzo")
-        self.btn_focus.setFixedSize(24, 22)
+        self.btn_focus.setFixedSize(26, 24)
         self.btn_focus.clicked.connect(lambda: self.selected.emit(self.region_id))
         header_row.addWidget(self.btn_focus)
 
-        self.btn_copy = ModernButton("", "Secondary", icon_name="copy")
+        self.btn_copy = ModernButton("", "LayerEye", icon_name="copy")
         self.btn_copy.setToolTip("Copiar traducción")
-        self.btn_copy.setFixedSize(24, 22)
+        self.btn_copy.setFixedSize(26, 24)
         self.btn_copy.clicked.connect(self._copy_translation)
         header_row.addWidget(self.btn_copy)
 
@@ -117,10 +106,7 @@ class DialogueScriptCard(QFrame):
             self.orig_box.setProperty("kuro_i18n_ignore", True)
             self.orig_box.setWordWrap(True)
             self.orig_box.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            self.orig_box.setStyleSheet(
-                "background: #09131C; color: #8FA8BE; border: 1px dashed #1E3348; "
-                "border-radius: 5px; padding: 4px 6px; font-size: 11px;"
-            )
+            self.orig_box.setObjectName("ScriptOriginal")
             layout.addWidget(self.orig_box)
 
         # Editable target translation text
@@ -178,7 +164,7 @@ class ScriptPanel(QScrollArea):
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setMinimumWidth(250)
-        self.setMaximumWidth(320)
+        self.setMaximumWidth(370)
         self._cards: dict[str, DialogueScriptCard] = {}
         self._pending_translation_texts: tuple[str, ...] | None = None
         self._active_region_id = ""
@@ -189,8 +175,8 @@ class ScriptPanel(QScrollArea):
         self.setWidget(content)
 
         root = QVBoxLayout(content)
-        root.setContentsMargins(8, 11, 8, 11)
-        root.setSpacing(9)
+        root.setContentsMargins(12, 12, 12, 12)
+        root.setSpacing(8)
 
         root.addWidget(SectionTitle("Guión y Traducción"))
 
@@ -201,7 +187,7 @@ class ScriptPanel(QScrollArea):
         stats_layout.addWidget(self.stats_label)
         stats_layout.addStretch()
 
-        self.btn_translate = ModernButton("Traducir", "Primary", icon_name="languages")
+        self.btn_translate = ModernButton("Traducir", "Accent", icon_name="languages")
         self.btn_translate.setToolTip("Traducir los globos de la página activa")
         self.btn_translate.clicked.connect(self.translate_page_requested.emit)
         stats_layout.addWidget(self.btn_translate)
@@ -215,15 +201,11 @@ class ScriptPanel(QScrollArea):
 
         queue_card = QFrame()
         queue_card.setObjectName("TranslationQueueCard")
-        queue_card.setStyleSheet(
-            "QFrame#TranslationQueueCard { background: #18202B; border: 1px solid #303946; "
-            "border-radius: 9px; }"
-        )
         queue_layout = QVBoxLayout(queue_card)
         queue_layout.setContentsMargins(10, 10, 10, 10)
         queue_layout.setSpacing(8)
         queue_title = QLabel("Traducciones para cajas nuevas")
-        queue_title.setStyleSheet("font-weight: 700;")
+        queue_title.setObjectName("CardTitle")
         queue_layout.addWidget(queue_title)
         queue_hint = QLabel("Pega una entrada por línea o separa párrafos con una línea vacía. Se omiten los números.")
         queue_hint.setObjectName("Muted")
@@ -251,10 +233,7 @@ class ScriptPanel(QScrollArea):
         self.queue_list.setMinimumHeight(80)
         self.queue_list.setMaximumHeight(150)
         self.queue_list.setFocusPolicy(Qt.NoFocus)
-        self.queue_list.setStyleSheet(
-            "QListWidget { background: #111923; border: 1px solid #303946; border-radius: 6px; }"
-            "QListWidget::item { padding: 5px 7px; }"
-        )
+        self.queue_list.setObjectName("QueueList")
         queue_layout.addWidget(self.queue_list)
         root.addWidget(queue_card)
 
@@ -262,12 +241,12 @@ class ScriptPanel(QScrollArea):
         self.find_section = CollapsibleSection("Búsqueda y Reemplazo", False)
         find_layout = self.find_section.body_layout
 
-        find_layout.addWidget(QLabel("BUSCAR"))
+        find_layout.addWidget(QLabel("Buscar"))
         self.find_input = QLineEdit()
         self.find_input.setPlaceholderText("Texto a buscar...")
         find_layout.addWidget(self.find_input)
 
-        find_layout.addWidget(QLabel("REEMPLAZAR POR"))
+        find_layout.addWidget(QLabel("Reemplazar por"))
         self.replace_input = QLineEdit()
         self.replace_input.setPlaceholderText("Reemplazar con...")
         find_layout.addWidget(self.replace_input)
@@ -281,7 +260,7 @@ class ScriptPanel(QScrollArea):
         options_layout.addWidget(self.whole_word)
         find_layout.addLayout(options_layout)
 
-        find_layout.addWidget(QLabel("ÁMBITO"))
+        find_layout.addWidget(QLabel("Ámbito"))
         self.scope_combo = QComboBox()
         self.scope_combo.addItem("Página actual", "page")
         self.scope_combo.addItem("Todo el proyecto", "project")
@@ -294,7 +273,7 @@ class ScriptPanel(QScrollArea):
         self.btn_find_next.clicked.connect(self._on_search_next)
         self.btn_replace = ModernButton("Reemplazar", "Secondary")
         self.btn_replace.clicked.connect(self._on_replace_current)
-        self.btn_replace_all = ModernButton("Todos", "Primary")
+        self.btn_replace_all = ModernButton("Todos", "Secondary")
         self.btn_replace_all.clicked.connect(self._on_replace_all)
         btn_row.addWidget(self.btn_find_next, 1)
         btn_row.addWidget(self.btn_replace, 1)
@@ -309,7 +288,7 @@ class ScriptPanel(QScrollArea):
         root.addWidget(self.find_section)
 
         # Dialogue Cards Container
-        dialogues_header = QLabel("DIÁLOGOS DE LA PÁGINA")
+        dialogues_header = QLabel("Diálogos de la página")
         dialogues_header.setObjectName("Caption")
         root.addWidget(dialogues_header)
 

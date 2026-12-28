@@ -16,6 +16,7 @@ from ui.font_utils import (
     FontFamilyModel, commit_font_combo_text, configure_searchable_font_combo,
     font_families, invalidate_font_cache, select_font_family,
 )
+from ui.theme import color
 from ui.widgets.icons import icon
 
 
@@ -133,7 +134,7 @@ class ProfileSettingsWidget(QWidget):
         # Role list filter
         self.role_search = QLineEdit()
         self.role_search.setPlaceholderText("Buscar rol o fuente en este proyecto…")
-        self.role_search.addAction(icon("search", "#8FA6B8", 15), QLineEdit.LeadingPosition)
+        self.role_search.addAction(icon("search", color("text2"), 15), QLineEdit.LeadingPosition)
         self.role_search.setClearButtonEnabled(True)
         self.role_search.textChanged.connect(lambda *_: self._refresh_fonts(self._current_type(), self._current_project()))
         fonts_layout.addWidget(self.role_search)
@@ -259,7 +260,7 @@ class ProfileSettingsWidget(QWidget):
         )
         translation_hint.setWordWrap(True); translation_hint.setObjectName("Muted")
         translation_layout.addWidget(translation_hint)
-        translation_layout.addWidget(QLabel("PROMPT PERMANENTE"))
+        translation_layout.addWidget(QLabel("Prompt permanente"))
         self.translation_prompt = QPlainTextEdit()
         self.translation_prompt.setPlaceholderText(DEFAULT_TRANSLATION_PROMPT)
         self.translation_prompt.setMaximumHeight(125)

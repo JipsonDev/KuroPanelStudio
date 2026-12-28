@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.typography_manager import TypographyManager
-from ui.widgets.controls import ModernButton, SectionTitle
+from ui.widgets.controls import ModernButton, SectionTitle, field_row
 
 
 BUILTIN_EFFECT_PRESETS = {
@@ -58,7 +58,7 @@ class TextEffectsPanel(QScrollArea):
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setMinimumWidth(250)
-        self.setMaximumWidth(330)
+        self.setMaximumWidth(370)
         self._loading = False
         self._layer_index = -1
         self._color_buttons: dict[str, ModernButton] = {}
@@ -70,7 +70,7 @@ class TextEffectsPanel(QScrollArea):
         self._presets: dict[str, dict] = {}
 
         content = QFrame(); content.setObjectName("AIPanel"); self.setWidget(content)
-        root = QVBoxLayout(content); root.setContentsMargins(10, 12, 10, 12); root.setSpacing(10)
+        root = QVBoxLayout(content); root.setContentsMargins(12, 12, 12, 12); root.setSpacing(8)
         root.addWidget(SectionTitle("Efectos de texto"))
         self.layer_label = QLabel("Selecciona una capa de texto")
         self.layer_label.setObjectName("Muted"); self.layer_label.setWordWrap(True); root.addWidget(self.layer_label)
@@ -81,7 +81,7 @@ class TextEffectsPanel(QScrollArea):
         root.addWidget(self.preset)
         preset_row = QHBoxLayout()
         self.preset_name = QLineEdit(); self.preset_name.setPlaceholderText("Nombre del preset")
-        save_preset = ModernButton("Guardar", "Primary")
+        save_preset = ModernButton("Guardar", "Accent")
         save_preset.clicked.connect(self._save_preset)
         preset_row.addWidget(self.preset_name, 1); preset_row.addWidget(save_preset)
         root.addLayout(preset_row)
@@ -95,12 +95,12 @@ class TextEffectsPanel(QScrollArea):
         root.addWidget(SectionTitle("Trazo"))
         self.stroke_enabled = QCheckBox("Activar trazo exterior")
         self.stroke_width = self._spin(1, 20, " px")
-        root.addWidget(self.stroke_enabled); root.addWidget(QLabel("GROSOR")); root.addWidget(self.stroke_width)
+        root.addWidget(self.stroke_enabled); field_row(root, "Grosor", self.stroke_width)
         root.addWidget(self._color_button("stroke_color", "Color del trazo"))
         self.stroke2_enabled = QCheckBox("Segundo trazo exterior")
         self.stroke2_width = self._spin(1, 40, " px")
         self.stroke2_width.setToolTip("Grosor adicional que se extiende fuera del primer trazo")
-        root.addWidget(self.stroke2_enabled); root.addWidget(QLabel("GROSOR ADICIONAL EXTERIOR")); root.addWidget(self.stroke2_width)
+        root.addWidget(self.stroke2_enabled); field_row(root, "Grosor adicional exterior", self.stroke2_width)
         root.addWidget(self._color_button("stroke2_color", "Color del segundo trazo"))
 
         root.addWidget(SectionTitle("Degradado"))
@@ -109,15 +109,15 @@ class TextEffectsPanel(QScrollArea):
         root.addWidget(self._color_button("gradient_start", "Color inicial"))
         root.addWidget(self._color_button("gradient_end", "Color final"))
         self.gradient_angle = self._spin(0, 359, "°")
-        root.addWidget(QLabel("ÁNGULO")); root.addWidget(self.gradient_angle)
+        field_row(root, "Ángulo", self.gradient_angle)
 
         root.addWidget(SectionTitle("Resplandor"))
         self.glow_enabled = QCheckBox("Activar resplandor")
         root.addWidget(self.glow_enabled)
         root.addWidget(self._color_button("glow_color", "Color del resplandor"))
         self.glow_radius = self._spin(1, 80, " px")
-        root.addWidget(QLabel("RADIO")); root.addWidget(self.glow_radius)
-        root.addWidget(QLabel("OPACIDAD"))
+        field_row(root, "Radio", self.glow_radius)
+        root.addWidget(QLabel("Opacidad"))
         self.glow_opacity = QSlider(Qt.Horizontal); self.glow_opacity.setRange(0, 100)
         root.addWidget(self.glow_opacity)
 
@@ -128,10 +128,10 @@ class TextEffectsPanel(QScrollArea):
         self.shadow_blur = self._spin(0, 80, " px")
         self.shadow_x = self._spin(-100, 100, " px")
         self.shadow_y = self._spin(-100, 100, " px")
-        root.addWidget(QLabel("DESENFOQUE")); root.addWidget(self.shadow_blur)
-        root.addWidget(QLabel("DESPLAZAMIENTO X")); root.addWidget(self.shadow_x)
-        root.addWidget(QLabel("DESPLAZAMIENTO Y")); root.addWidget(self.shadow_y)
-        root.addWidget(QLabel("OPACIDAD DE SOMBRA"))
+        field_row(root, "Desenfoque", self.shadow_blur)
+        field_row(root, "Desplazamiento X", self.shadow_x)
+        field_row(root, "Desplazamiento Y", self.shadow_y)
+        root.addWidget(QLabel("Opacidad de sombra"))
         self.shadow_opacity = QSlider(Qt.Horizontal); self.shadow_opacity.setRange(0, 100)
         root.addWidget(self.shadow_opacity)
 
@@ -170,7 +170,7 @@ class TextEffectsPanel(QScrollArea):
 
     @staticmethod
     def _spin(low: int, high: int, suffix: str) -> QSpinBox:
-        field = QSpinBox(); field.setRange(low, high); field.setSuffix(suffix); field.setMinimumHeight(36)
+        field = QSpinBox(); field.setRange(low, high); field.setSuffix(suffix); field.setMinimumHeight(32)
         return field
 
     def _color_button(self, key: str, label: str) -> ModernButton:

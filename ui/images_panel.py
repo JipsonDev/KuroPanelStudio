@@ -10,7 +10,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QBoxLayout, QComboBox, QFrame,
 
 from core.image_manager import ImageManager
 from core.project_manager import Page
-from ui.widgets.controls import ModernButton, SectionTitle
+from ui.theme import color
+from ui.widgets.controls import ModernButton, StatusBadge
 from ui.widgets.icons import icon
 
 
@@ -112,13 +113,13 @@ class ImageListItem(QWidget):
     def __init__(self, page: Page) -> None:
         super().__init__()
         self.setObjectName("PageRow")
-        layout = QHBoxLayout(self); layout.setContentsMargins(8, 7, 7, 7); layout.setSpacing(9)
+        layout = QHBoxLayout(self); layout.setContentsMargins(8, 6, 4, 6); layout.setSpacing(10)
         self._grid_mode = False
         self.thumbnail = QLabel()
         self.thumbnail.setObjectName("PageThumbnail")
         self.thumbnail.setAlignment(Qt.AlignCenter)
-        self.thumbnail.setFixedSize(64, 64)
-        self.thumbnail.setPixmap(icon("images", "#6E8098", 28).pixmap(QSize(28, 28)))
+        self.thumbnail.setFixedSize(48, 64)
+        self.thumbnail.setPixmap(icon("images", color("disabled"), 28).pixmap(QSize(28, 28)))
         self._thumbnail_pixmap = None
         self._thumbnail_target = QSize()
         layout.addWidget(self.thumbnail)
@@ -140,21 +141,22 @@ class ImageListItem(QWidget):
         self.file_size.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         details.addWidget(self.file_size)
         self.badges = QWidget()
-        state_row = QHBoxLayout(self.badges); state_row.setContentsMargins(0, 0, 0, 0); state_row.setSpacing(3)
+        state_row = QHBoxLayout(self.badges); state_row.setContentsMargins(0, 2, 0, 0); state_row.setSpacing(2)
         self.status_badges: dict[str, QLabel] = {}
         for key, short, tooltip in self.STATUS_FIELDS:
-            badge = QLabel(short)
+            badge = StatusBadge(short)
             badge.setObjectName("PageStatusBadge")
             badge.setProperty("done", False)
             badge.setAlignment(Qt.AlignCenter)
-            badge.setFixedSize(22, 18)
+            badge.setFixedSize(18, 16)
             badge.setToolTip(tooltip)
             state_row.addWidget(badge)
+            badge.setVisible(key != "error")
             self.status_badges[key] = badge
         state_row.addStretch()
         details.addWidget(self.badges)
         layout.addLayout(details, 1)
-        self.more = ModernButton("", icon_name="more"); self.more.setFixedSize(26, 30)
+        self.more = ModernButton("", "LayerEye", icon_name="more"); self.more.setFixedSize(24, 28)
         self.more.setAccessibleName(f"Opciones de {page.name}")
         self.more.setToolTip("Opciones de imagen"); layout.addWidget(self.more)
 
@@ -168,7 +170,7 @@ class ImageListItem(QWidget):
     def set_grid_mode(self, enabled: bool) -> None:
         self._grid_mode = enabled
         self.layout().setDirection(QBoxLayout.TopToBottom if enabled else QBoxLayout.LeftToRight)
-        self.thumbnail.setFixedSize(118, 80) if enabled else self.thumbnail.setFixedSize(64, 64)
+        self.thumbnail.setFixedSize(118, 80) if enabled else self.thumbnail.setFixedSize(48, 64)
         if self._thumbnail_pixmap is not None:
             self.set_thumbnail(self._thumbnail_pixmap)
         if enabled:
@@ -189,10 +191,13 @@ class ImageListItem(QWidget):
             self.badges.hide()
             return
         width = self.width()
-        self.file_size.setVisible(width >= 220)
-        self.more.setVisible(width >= 220)
-        self.badges.setVisible(width >= 240)
-        self.thumbnail.setFixedSize(48, 64) if width < 205 else self.thumbnail.setFixedSize(64, 64)
+        # The status letters say what is left to do, so they stay at the usual
+        # panel width; the file size is the first thing to go.
+        self.file_size.hide()
+        self.dimensions.setToolTip(self.file_size.text())
+        self.more.setVisible(width >= 208)
+        self.badges.setVisible(width >= 188)
+        self.thumbnail.setFixedSize(48, 64)
         if self._thumbnail_pixmap is not None and self._thumbnail_target != self.thumbnail.size():
             self.set_thumbnail(self._thumbnail_pixmap)
 
@@ -201,6 +206,7 @@ class ImageListItem(QWidget):
         error_message = str(status.get("error_message") or "Error de proceso en esta página")
         if getattr(self, "_status_state", None) == (state, error_message):
             return
+        known = hasattr(self, "_status_state")
         self._status_state = (state, error_message)
         for key, badge in self.status_badges.items():
             done = bool(status.get(key, False))
@@ -212,8 +218,12 @@ class ImageListItem(QWidget):
                 continue
             badge.setProperty("done", done)
             badge.setProperty("error", error)
+            if key == "error":
+                badge.setVisible(error)
             badge.style().unpolish(badge)
             badge.style().polish(badge)
+            if done and known:
+                badge.flash()
 
 
 class ImagesPanel(QFrame):
@@ -228,25 +238,28 @@ class ImagesPanel(QFrame):
         self.setObjectName("Panel")
         self.pages = pages
         self.image_manager = image_manager
-        layout = QVBoxLayout(self); layout.setContentsMargins(12, 12, 12, 10); layout.setSpacing(7)
+        layout = QVBoxLayout(self); layout.setContentsMargins(12, 12, 8, 8); layout.setSpacing(8)
         self.title = QLabel(f"Páginas ({len(pages)})")
         self.title.setObjectName("PagesHeading")
-        layout.addWidget(self.title)
+        heading = QHBoxLayout(); heading.setSpacing(6)
+        heading.addWidget(self.title)
+        self.legend = QLabel()
+        self.legend.setPixmap(icon("info", color("text3"), 16).pixmap(16, 16))
+        self.legend.setToolTip("D Detectada · O OCR · L Limpia · T Traducida · R Rotulada")
+        self.legend.setAccessibleName("D Detectada · O OCR · L Limpia · T Traducida · R Rotulada")
+        heading.addWidget(self.legend)
+        heading.addStretch()
+        layout.addLayout(heading)
         self.folder = ElidedLabel("Sin capítulo cargado")
         self.folder.setObjectName("Muted")
         self.folder.setMinimumWidth(0)
         self.folder.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         layout.addWidget(self.folder)
-        self.legend = QLabel("D Detectada · O OCR · L Limpia · T Traducida · R Rotulada")
-        self.legend.setObjectName("Caption")
-        self.legend.setWordWrap(True)
-        self.legend.setToolTip("Estados del flujo de cada página")
-        layout.addWidget(self.legend)
-        filters = QHBoxLayout(); filters.setSpacing(5)
-        self.grid_button = ModernButton("", icon_name="grid")
+        filters = QHBoxLayout(); filters.setContentsMargins(0, 0, 4, 0); filters.setSpacing(4)
+        self.grid_button = ModernButton("", "IconButton", icon_name="grid")
         self.grid_button.setToolTip("Vista en cuadrícula")
         self.grid_button.setAccessibleName("Vista en cuadrícula")
-        self.list_button = ModernButton("", icon_name="images")
+        self.list_button = ModernButton("", "IconButton", icon_name="list")
         self.list_button.setToolTip("Vista en lista")
         self.list_button.setAccessibleName("Vista en lista")
         for button in (self.grid_button, self.list_button):
@@ -269,7 +282,7 @@ class ImagesPanel(QFrame):
         self.filter.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.filter.currentIndexChanged.connect(self._apply_filter)
         filters.addWidget(self.filter, 1)
-        self.sort_button = ModernButton("", icon_name="arrow-down")
+        self.sort_button = ModernButton("", "IconButton", icon_name="arrow-down")
         self.sort_button.setToolTip("Invertir orden de visualización")
         self.sort_button.setAccessibleName("Invertir orden de visualización")
         self.sort_button.setFixedSize(32, 32)
@@ -277,22 +290,22 @@ class ImagesPanel(QFrame):
         filters.addWidget(self.sort_button)
         layout.addLayout(filters)
         search_row = QHBoxLayout()
-        search_row.setSpacing(6)
+        search_row.setContentsMargins(0, 0, 4, 0)
+        search_row.setSpacing(4)
         self.search = QLineEdit()
         self.search.setPlaceholderText("Buscar página…")
         self.search.setAccessibleName("Buscar página")
         self.search.textChanged.connect(self._apply_filter)
         search_row.addWidget(self.search, 1)
-        self.next_pending = ModernButton("", icon_name="chevron-right")
-        self.next_pending.setObjectName("PageNextPending")
-        self.next_pending.setFixedSize(34, 34)
+        self.next_pending = ModernButton("", "IconButton", icon_name="chevron-right")
+        self.next_pending.setFixedSize(32, 32)
         self.next_pending.setAccessibleName("Ir a la siguiente página pendiente")
         self.next_pending.setToolTip("Ir a la siguiente página pendiente del filtro (Ctrl+Alt+N)")
         self.next_pending.clicked.connect(self.select_next_pending)
         search_row.addWidget(self.next_pending)
         layout.addLayout(search_row)
         self.list = ProjectImageList()
-        self.list.setSpacing(7)
+        self.list.setSpacing(1)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.setDragDropMode(QAbstractItemView.NoDragDrop)
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -356,7 +369,7 @@ class ImagesPanel(QFrame):
             widget = ImageListItem(page)
             widget.set_grid_mode(self.grid_button.isChecked())
             widget.more.clicked.connect(lambda _, row=index: self._show_row_menu(row))
-            item.setSizeHint(QSize(140, 138) if self.grid_button.isChecked() else QSize(0, 88))
+            item.setSizeHint(QSize(140, 138) if self.grid_button.isChecked() else QSize(0, 78))
             self.list.addItem(item)
             self.list.setItemWidget(item, widget)
         if pages:
@@ -479,7 +492,7 @@ class ImagesPanel(QFrame):
             widget = self.list.itemWidget(item)
             if isinstance(widget, ImageListItem):
                 widget.set_grid_mode(grid)
-                item.setSizeHint(QSize(140, 138) if grid else QSize(0, 88))
+                item.setSizeHint(QSize(140, 138) if grid else QSize(0, 78))
         self._queue_thumbnails()
 
     def _toggle_sort(self) -> None:
@@ -503,7 +516,7 @@ class ImagesPanel(QFrame):
         menu = QMenu(self)
         menu.addAction("Abrir página", lambda: self.select_page(index))
         menu.addSeparator()
-        menu.addAction(icon("trash", "#FF7A7A"), "Quitar del capítulo…  (Supr)",
+        menu.addAction(icon("trash", color("error")), "Quitar del capítulo…  (Supr)",
                        lambda: self.page_remove_requested.emit(index))
         if widget is not None:
             menu.exec(widget.mapToGlobal(widget.rect().bottomRight()))

@@ -36,6 +36,8 @@ PATHS = {
     "edit": '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>',
     "arrow-up": '<path d="m6 10 6-6 6 6M12 4v16"/>',
     "arrow-down": '<path d="m6 14 6 6 6-6M12 20V4"/>',
+    "arrow-left": '<path d="m10 6-6 6 6 6M4 12h16"/>',
+    "arrow-right": '<path d="m14 6 6 6-6 6M20 12H4"/>',
     "hand": '<path d="M18 11V7a2 2 0 0 0-4 0v3M14 10V5a2 2 0 0 0-4 0v5M10 10V7a2 2 0 0 0-4 0v7c0 4 3 7 7 7h1c3.3 0 6-2.7 6-6v-4a2 2 0 0 0-4 0Z"/>',
     "mouse-pointer": '<path d="m5 3 14 8-6 2-3 6Z"/><path d="m13 13 5 5"/>',
     "zoom-in": '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4M11 8v6M8 11h6"/>',
@@ -43,6 +45,7 @@ PATHS = {
     "maximize": '<path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M3 16v3a2 2 0 0 0 2 2h3"/>',
     "chevron-left": '<path d="m15 18-6-6 6-6"/>', "chevron-right": '<path d="m9 18 6-6-6-6"/>',
     "grid": '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+    "list": '<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
     "more": '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
     "save": '<path d="M4 3h13l3 3v15H4Z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>',
     "download": '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
@@ -70,7 +73,7 @@ PATHS = {
 
 
 @lru_cache(maxsize=256)
-def icon(name: str, color: str = "#AAB8C5", size: int = 18) -> QIcon:
+def icon(name: str, color: str = "#B4B9C2", size: int = 18) -> QIcon:
     """Return an implicitly-shared icon without rasterizing the SVG again.
 
     Layer lists can request hundreds of identical eye/lock icons while a page

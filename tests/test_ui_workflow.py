@@ -1150,7 +1150,7 @@ class UIWorkflowTests(unittest.TestCase):
         self.assertFalse(panel.advanced_section.is_expanded())
         self.assertLess(panel.composition_section.y(), panel.font_section.y())
         self.assertEqual(panel.horizontalScrollBar().maximum(), 0)
-        self.assertEqual(panel.size_label.text(), "TAMAÑO MÁXIMO")
+        self.assertEqual(panel.size_label.text(), "Tamaño máximo")
         self.assertTrue(panel.balloon_padding.isEnabled())
 
         panel.btn_dialogue.click()
@@ -1166,7 +1166,7 @@ class UIWorkflowTests(unittest.TestCase):
         self.assertFalse(panel.auto_scale.isEnabled())
         panel.size.setValue(panel.size.value() + 1)
         self.assertFalse(panel.auto_fit.isChecked())
-        self.assertEqual(panel.size_label.text(), "TAMAÑO FIJO")
+        self.assertEqual(panel.size_label.text(), "Tamaño fijo")
         panel.close()
 
     def test_sfx_perspective_corners_are_free_and_clear_when_disabled(self) -> None:

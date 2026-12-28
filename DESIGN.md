@@ -4,16 +4,50 @@ Esta mejora conserva el logo y el acento dorado de KuroPanel y simplifica el
 editor existente. El modo es **Operate**: leer el capítulo, detectar cajas,
 limpiar y rotular. El contenido del lienzo tiene prioridad sobre los controles.
 
-- Segoe UI: 12 px para controles, 11 px para información secundaria,
-  15 px para títulos de panel y 22 px para el estado inicial.
-- Superficies carbón: lienzo `#191A1C`, panel `#222326`, controles `#2A2C30`,
-  divisores `#3B3D42`. Texto `#EEEFF1`, secundario `#B8BCC3`.
-- Dorado `#E7BC64` para la acción principal y la selección. Los destinos
-  activos usan fondo neutro y un icono dorado; no bloques amarillos grandes.
-- Controles con radio de 4 px, espaciado de 4/8/12/16 px y paneles planos.
-  Las opciones secundarias usan filas desplegables, sin tarjetas anidadas.
-- Cabecera de 54 px, navegación lateral de 72 px. El ancho recuperado se
-  dedica al lienzo. En ventana compacta, Documento se integra en el panel.
+## Sistema visual
+
+Los colores viven en `ui/theme.py`. La hoja `assets/styles/dark_theme.qss` los
+escribe como `@nombre` y los controles dibujados a mano usan `color("nombre")`.
+No se escriben colores sueltos en los paneles.
+
+- **Superficies**, de la más honda a la más alta: `bg0` lienzo y campos, `bg1`
+  cabecera, barra lateral y estado, `bg2` paneles, `bg3` botones, `bg4` menús y
+  avisos, `bg5` pulsado. La altura se expresa con el tono, no con cajas dentro
+  de cajas. Solo lo que flota lleva borde.
+- **Texto**: `text`, `text2`, `text3`, todos con contraste AA en cada superficie.
+- **Dorado `#E7BC64`**: una acción principal por panel, y la selección
+  (`selected` de fondo e icono dorado). La segunda acción en importancia usa
+  el papel `Accent`: botón neutro con el icono dorado.
+- **Estados**: `success`, `warning`, `error`, siempre con texto o icono.
+- Segoe UI 12 px, 11 px para lo secundario, 15 px para títulos de panel y
+  22 px para el inicio y los diálogos. Etiquetas en minúscula, sin mayúsculas.
+- Radio de 4 px en insignias, 6 px en controles y 8 px en lo que flota.
+  Espaciado de 4/8/12/16 px.
+- Cabecera de 48 px, navegación lateral de 72 px, estado de 28 px. En ventana
+  compacta, Documento se integra en el panel.
+- Un valor corto va en la misma línea que su nombre (`field_row`).
+
+## Movimiento
+
+`ui/motion.py`. El estado cambia al instante; solo se anima cómo se dibuja.
+
+| Qué | Duración | Para qué |
+| --- | --- | --- |
+| Pasar el ratón por un botón | 90 ms | se puede pulsar |
+| Indicador de la barra lateral | 160 ms | adónde fuiste |
+| OCR, Traducir, Limpiar | 140 ms | qué paso está activo |
+| Interruptor | 120 ms | confirma el cambio |
+| Abrir una sección | 140 ms | de dónde sale el contenido |
+| Entrada de un aviso | 160 ms | se nota sin destellos |
+| Barra de progreso | 200 ms | sin saltos |
+| Paso completado en una página | 240 ms | qué página terminó |
+| Guardar | marca durante 1,2 s | confirma Ctrl+S |
+| Carpeta sobre el inicio | 100 ms | se puede soltar ahí |
+
+Nunca se anima el lienzo, el zoom, el cambio de página, las cajas, los
+pinceles, el tamaño de los paneles, los errores ni lo que se cierra. Se apaga
+con los efectos de animación de Windows desactivados, con el perfil de bajo
+consumo y en las pruebas (`KUROPANEL_MOTION=1` o `0` lo fuerza).
 
 ## Un lugar por acción
 

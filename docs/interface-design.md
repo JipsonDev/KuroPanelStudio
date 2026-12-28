@@ -1,7 +1,8 @@
 # Diseño y estructura del editor
 
-El editor organiza el trabajo alrededor del lienzo. La referencia de esta
-iteración usa azul marino oscuro, selección dorada y confirmaciones verdes.
+El editor organiza el trabajo alrededor del lienzo. Usa superficies carbón,
+selección dorada y confirmaciones verdes; los colores, medidas y animaciones
+están en [DESIGN.md](../DESIGN.md).
 Las capturas provienen de la ventana Qt real con una página de muestra original.
 
 ![Editor de escritorio](images/workspace-redesign.png)

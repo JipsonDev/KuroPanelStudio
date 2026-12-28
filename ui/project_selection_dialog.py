@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.font_profile_manager import FontProfileManager
+from ui.theme import color
 from ui.widgets.icons import icon
 
 
@@ -34,7 +35,7 @@ class ProjectSelectionDialog(QDialog):
         self.setMinimumSize(620, 450)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(18, 16, 18, 16)
+        root.setContentsMargins(20, 20, 20, 16)
         root.setSpacing(12)
         title = QLabel("Proyecto para este capítulo")
         title.setObjectName("DialogTitle")
@@ -54,7 +55,7 @@ class ProjectSelectionDialog(QDialog):
         category_layout = QVBoxLayout(category_frame)
         category_layout.setContentsMargins(10, 10, 10, 10)
         category_layout.setSpacing(7)
-        category_title = QLabel("TIPO DE PROYECTO")
+        category_title = QLabel("Tipo de proyecto")
         category_title.setObjectName("SectionTitle")
         category_layout.addWidget(category_title)
         self.categories = QListWidget()
@@ -72,7 +73,7 @@ class ProjectSelectionDialog(QDialog):
         self.search = QLineEdit()
         self.search.setObjectName("ProjectSearch")
         self.search.setPlaceholderText("Buscar proyecto por nombre…")
-        self.search.addAction(icon("search", "#8FA6B8", 15), QLineEdit.LeadingPosition)
+        self.search.addAction(icon("search", color("text2"), 15), QLineEdit.LeadingPosition)
         self.search.setClearButtonEnabled(True)
         project_layout.addWidget(self.search)
         self.projects = QListWidget()
@@ -136,13 +137,13 @@ class ProjectSelectionDialog(QDialog):
         all_entries = self._all_entries()
         all_item = QListWidgetItem(f"Todos los proyectos   {len(all_entries)}")
         all_item.setData(Qt.UserRole, ALL_TYPES)
-        all_item.setIcon(icon("grid", "#6EDCE7", 15))
+        all_item.setIcon(icon("grid", color("gold"), 15))
         self.categories.addItem(all_item)
         for project_type in self.manager.project_types():
             count = len(self.manager.projects(project_type))
             item = QListWidgetItem(f"{project_type}   {count}")
             item.setData(Qt.UserRole, project_type)
-            item.setIcon(icon("folder", "#9AAAB2", 15))
+            item.setIcon(icon("folder", color("text2"), 15))
             self.categories.addItem(item)
         target = ALL_TYPES
         if self.current_type in self.manager.project_types():

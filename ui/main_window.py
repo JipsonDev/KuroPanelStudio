@@ -85,6 +85,8 @@ from ui.workspace import EditorWorkspace
 from ui.task_progress import TaskProgress
 from ui.typography_dialog import TypographyDialog
 from ui.watermark_dialog import WatermarkDialog
+from ui.motion import set_low_resources
+from ui.theme import stylesheet
 from ui.widgets.controls import ToastNotification
 
 
@@ -117,6 +119,7 @@ class MainWindow(QMainWindow):
             int(performance_settings.get("image_cache_mb", 384)),
         )
         configure_native_threads(self.resource_policy)
+        set_low_resources(self.resource_policy.name == "low")
         self.images = ImageManager(memory_limit_mb=self.resource_policy.image_cache_mb)
         if not settings_path.exists():
             self.settings.save()
@@ -435,8 +438,7 @@ class MainWindow(QMainWindow):
         self.ai_panel.set_status("clean", "El modelo se cargará al utilizarlo", self.ai_panel.STATUS_WARNING)
 
     def _load_styles(self) -> None:
-        stylesheet = Path(__file__).parent.parent / "assets" / "styles" / "dark_theme.qss"
-        self.setStyleSheet(stylesheet.read_text(encoding="utf-8"))
+        self.setStyleSheet(stylesheet())
 
     def _build_ui(self) -> None:
         root = QWidget()
@@ -516,6 +518,10 @@ class MainWindow(QMainWindow):
         self.workspace.dock.currentChanged.connect(self._sync_sidebar_from_dock)
         self.workspace.assets.currentChanged.connect(self._sync_sidebar_from_assets)
         self.tool_panel.currentChanged.connect(self._sync_sidebar_from_dock)
+        # Another panel has its fixed action elsewhere: notices make room for it.
+        for signal in (self.workspace.dock.currentChanged, self.tool_panel.currentChanged,
+                       self.workspace.assets.currentChanged):
+            signal.connect(lambda *_: QTimer.singleShot(0, self, self._layout_toasts))
         self.sidebar.set_current("Procesar")
         self.ai_panel.action_requested.connect(self._handle_action)
         self.ai_panel.mode_changed.connect(self._ai_mode_changed)
@@ -649,6 +655,9 @@ class MainWindow(QMainWindow):
         if self.windowHandle() and not self._screen_hooked:
             self.windowHandle().screenChanged.connect(self._screen_changed)
             self._screen_hooked = True
+            if self.focusWidget() is None:
+                # Qt would give the first focus to «Abrir», which looked selected.
+                self.centralWidget().setFocus()
         self._adapt_to_window()
 
     def resizeEvent(self, event) -> None:
@@ -3331,6 +3340,7 @@ class MainWindow(QMainWindow):
             values.get("resource_profile", "auto"), int(values.get("image_cache_mb", 384)),
         )
         configure_native_threads(self.resource_policy)
+        set_low_resources(self.resource_policy.name == "low")
         device_mode = str(values.get("device_mode", "auto"))
         self.detector.set_resource_policy(self.resource_policy)
         self.detector.set_device_mode(device_mode)
@@ -6276,6 +6286,7 @@ class MainWindow(QMainWindow):
         self._dirty = False
         self.recovery.clear_recovery()
         self.setWindowTitle(f"KuroPanel Studio — {destination.stem}")
+        self.topbar.confirm_save()
         self._toast("Proyecto guardado", f"Cajas, textos, estilos y limpiezas: {destination.name}")
 
     def open_project(self) -> None:
@@ -6508,10 +6519,9 @@ class MainWindow(QMainWindow):
         if anchor is self:
             bottom -= self.status.height()
         for toast in reversed(self._active_toasts):
-            toast.setFixedWidth(width)
-            toast.adjustSize()
+            toast.fit(width)
             bottom -= toast.height()
-            toast.move(max(8, left), max(8, bottom))
+            toast.place(max(8, left), max(8, bottom))
             bottom -= 6
 
     def _remove_toast(self, toast: ToastNotification) -> None:
@@ -6539,6 +6549,7 @@ class MainWindow(QMainWindow):
         self._layout_toasts()
         toast.raise_()
         toast.show()
+        toast.enter()
         # Long enough to read: an error used to vanish in about five seconds
         # and a two-sentence hint in under three.
         duration = {"error": 9000, "warning": 6000, "info": 5000}.get(semantic_kind, 3200)

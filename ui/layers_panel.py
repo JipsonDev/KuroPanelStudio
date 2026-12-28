@@ -3,11 +3,12 @@ from __future__ import annotations
 from PySide6.QtCore import QPoint, QItemSelectionModel, QSize, QTimer, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QMenu, QScrollArea, QSizePolicy, QSlider, QVBoxLayout,
+    QListView, QListWidget, QListWidgetItem, QMenu, QScrollArea, QSizePolicy, QSlider, QVBoxLayout,
     QWidget, QToolButton,
 )
 
-from ui.widgets.controls import CollapsibleSection, ModernButton, SectionTitle
+from ui.theme import color
+from ui.widgets.controls import CollapsibleSection, ElidedText, ModernButton, SectionTitle, restyle
 from ui.widgets.icons import icon
 
 
@@ -59,8 +60,8 @@ class ImageLayerItem(QFrame):
         if self.editable:
             self.setCursor(Qt.PointingHandCursor)
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(5 if self.editable else 9, 7, 5 if self.editable else 9, 7)
-        outer.setSpacing(7)
+        outer.setContentsMargins(4, 4, 4, 6)
+        outer.setSpacing(4)
         layout = QHBoxLayout()
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4 if self.editable else 7)
@@ -68,19 +69,19 @@ class ImageLayerItem(QFrame):
 
         glyph = QLabel()
         glyph.setObjectName("ImageLayerGlyph")
-        glyph.setPixmap(icon(icon_name, "#4AD9E7", 16).pixmap(16, 16))
+        glyph.setPixmap(icon(icon_name, color("text2"), 16).pixmap(16, 16))
         glyph.setAlignment(Qt.AlignCenter)
-        glyph.setFixedSize(22 if self.editable else 28, 28)
+        glyph.setFixedSize(24, 28)
         layout.addWidget(glyph)
 
         details = QVBoxLayout()
         details.setSpacing(1)
-        self.title = QLabel(name)
+        self.title = ElidedText(name)
         self.title.setObjectName("LayerName")
         self.title.setToolTip(name)
         self.title.setMinimumWidth(0)
         self.title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.subtitle = QLabel(description)
+        self.subtitle = ElidedText(description)
         self.subtitle.setObjectName("Caption")
         self.subtitle.setToolTip(description)
         self.subtitle.setMinimumWidth(0)
@@ -118,7 +119,7 @@ class ImageLayerItem(QFrame):
         else:
             opacity_row = QHBoxLayout()
             opacity_row.setSpacing(8)
-            caption = QLabel("OPACIDAD")
+            caption = QLabel("Opacidad")
             caption.setObjectName("Caption")
             opacity_row.addWidget(caption)
             opacity_row.addWidget(self.opacity, 1)
@@ -184,13 +185,12 @@ class ImageLayerItem(QFrame):
         self.visibility_changed.emit(self.key, self.visible)
 
     def _refresh(self) -> None:
-        self.eye.setIcon(icon("eye" if self.visible else "eye-off", "#AAB8C5", 16))
+        self.eye.setIcon(icon("eye" if self.visible else "eye-off", color("text2"), 16))
         self.eye.setToolTip("Ocultar capa" if self.visible else "Mostrar capa")
         if hasattr(self, "lock_button"):
-            self.lock_button.setIcon(icon("lock" if self.locked else "unlock", "#FFB84D" if self.locked else "#AAB8C5", 16))
+            self.lock_button.setIcon(icon("lock" if self.locked else "unlock", color("gold" if self.locked else "text2"), 16))
             self.lock_button.setToolTip("Desbloquear capa" if self.locked else "Bloquear capa")
-        self.style().unpolish(self)
-        self.style().polish(self)
+        restyle(self)
 
 
 class LayerItem(QFrame):
@@ -210,19 +210,19 @@ class LayerItem(QFrame):
         self.setCursor(Qt.PointingHandCursor)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(7, 6, 6, 6)
-        layout.setSpacing(7)
+        layout.setContentsMargins(6, 6, 4, 6)
+        layout.setSpacing(8)
         number = int(region.get("number", index + 1))
         self.badge = QLabel(f"{number:02}")
         self.badge.setObjectName("LayerBadge")
-        self.badge.setFixedSize(27, 27)
+        self.badge.setFixedSize(24, 24)
         self.badge.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.badge)
 
         details = QVBoxLayout()
         details.setContentsMargins(0, 0, 0, 0)
         details.setSpacing(2)
-        self.name_label = QLabel(_layer_name(index, region))
+        self.name_label = ElidedText(_layer_name(index, region))
         self.name_label.setObjectName("LayerName")
         self.name_label.setProperty("kuro_i18n_ignore", True)
         self.name_label.setMinimumWidth(0)
@@ -233,7 +233,7 @@ class LayerItem(QFrame):
         confidence = float(region.get("confidence", 1.0))
         source = "Manual" if region.get("label") == "manual" else "YOLO"
         opacity = max(0, min(100, int(region.get("opacity", 100))))
-        metadata = QLabel(
+        metadata = ElidedText(
             f"{source} · {int(region.get('width', 0))}×{int(region.get('height', 0))} px"
             f" · {confidence:.0%} · {opacity}%"
         )
@@ -308,7 +308,8 @@ class LayerItem(QFrame):
             return
         self._overflow = overflow
         self.metadata.setProperty("overflow", bool(overflow))
-        self.metadata.setStyleSheet("color:#FF9A62;" if overflow else "")
+        self.metadata.setProperty("state", "warning" if overflow else "")
+        restyle(self.metadata)
         base = self.metadata.toolTip().split(" · ⚠")[0]
         self.metadata.setText(base + (" · ⚠ Desborde" if overflow else ""))
         self.metadata.setToolTip(self.metadata.text())
@@ -319,9 +320,9 @@ class LayerItem(QFrame):
         super().mousePressEvent(event)
 
     def _refresh_buttons(self) -> None:
-        self.eye.setIcon(icon("eye" if self.visible else "eye-off", "#AAB8C5", 16))
+        self.eye.setIcon(icon("eye" if self.visible else "eye-off", color("text2"), 16))
         self.eye.setToolTip("Ocultar capa" if self.visible else "Mostrar capa")
-        self.lock_button.setIcon(icon("lock" if self.locked else "unlock", "#FFB84D" if self.locked else "#AAB8C5", 16))
+        self.lock_button.setIcon(icon("lock" if self.locked else "unlock", color("gold" if self.locked else "text2"), 16))
         self.lock_button.setToolTip("Desbloquear geometría" if self.locked else "Bloquear geometría")
 
     def _toggle_visibility(self) -> None:
@@ -339,8 +340,7 @@ class LayerItem(QFrame):
         self.lock_changed.emit(self.index, self.locked)
 
     def _refresh_style(self) -> None:
-        self.style().unpolish(self)
-        self.style().polish(self)
+        restyle(self)
 
     def set_active(self, active: bool) -> None:
         if bool(self.property("active")) == bool(active):
@@ -380,15 +380,17 @@ class LayersPanel(QFrame):
         self.setObjectName("Panel")
         self._regions: list[dict] = []
         self._source_signature: tuple | None = None
-        self._layer_row_height = 53
+        self._layer_row_height = 46
         self._realized_layer_rows: set[int] = set()
         self._layer_filter_query = ""
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(11, 10, 11, 9)
-        layout.setSpacing(7)
+        layout.setContentsMargins(12, 12, 12, 8)
+        layout.setSpacing(8)
 
         header = QHBoxLayout()
-        header.addWidget(SectionTitle("Capas"))
+        heading = QLabel("Capas")
+        heading.setObjectName("PagesHeading")
+        header.addWidget(heading)
         header.addStretch()
         self.count_label = QLabel("0")
         self.count_label.setObjectName("LayerCount")
@@ -519,7 +521,8 @@ class LayersPanel(QFrame):
         self.down_button = self._tool_button("arrow-down", "Bajar en el orden", lambda: self._move_current(1))
         self.delete_button = self._tool_button("trash", "Eliminar capa", self._delete_current, danger=True)
         self.rename_button.setText("Renombrar")
-        self.rename_button.setFixedHeight(34)
+        self.rename_button.setObjectName("")
+        self.rename_button.setFixedHeight(32)
         self.rename_button.setMinimumWidth(0)
         self.rename_button.setMaximumWidth(16777215)
         self.rename_button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
@@ -527,10 +530,10 @@ class LayersPanel(QFrame):
         self.more_button = QToolButton()
         self.more_button.setObjectName("LayerMore")
         self.more_button.setText("Más")
-        self.more_button.setIcon(icon("more", "#D5DEEA", 16))
+        self.more_button.setIcon(icon("more", color("text2"), 16))
         self.more_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.more_button.setPopupMode(QToolButton.InstantPopup)
-        self.more_button.setFixedHeight(34)
+        self.more_button.setFixedHeight(32)
         self.more_button.setFixedWidth(72)
         self.more_button.setToolTip("Más acciones de capa")
         self.more_menu = QMenu(self.more_button)
@@ -558,7 +561,10 @@ class LayersPanel(QFrame):
         self.layers.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.layers.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.layers.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.layers.setSpacing(4)
+        self.layers.setSpacing(1)
+        # Rows follow the panel: without this they keep the width they were
+        # created with, and the eye and the lock ended up outside.
+        self.layers.setResizeMode(QListView.Adjust)
         self.layers.currentRowChanged.connect(self._set_active_row)
         self.layers.currentRowChanged.connect(self.region_selected)
         self.layers.itemSelectionChanged.connect(self._selection_changed)
@@ -583,7 +589,7 @@ class LayersPanel(QFrame):
         self.empty_label.setAlignment(Qt.AlignCenter)
         self.empty_label.setWordWrap(True)
         empty_layout.addWidget(self.empty_label)
-        self.empty_action = ModernButton("Detectar cajas", "Primary", icon_name="scan")
+        self.empty_action = ModernButton("Detectar cajas", "Accent", icon_name="scan")
         self.empty_action.setMinimumWidth(0)
         self.empty_action.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.empty_action.setToolTip("Buscar cajas de texto en la página actual")
@@ -593,7 +599,7 @@ class LayersPanel(QFrame):
         layout.addWidget(self.empty_state, 1)
 
         opacity_row = QHBoxLayout()
-        opacity_label = QLabel("OPACIDAD")
+        opacity_label = QLabel("Opacidad")
         opacity_label.setObjectName("Caption")
         opacity_row.addWidget(opacity_label)
         self.opacity = QSlider(Qt.Horizontal)

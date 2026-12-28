@@ -1,26 +1,170 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QEasingCurve, QEvent, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QTransform
+from PySide6.QtWidgets import (
+    QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSizePolicy, QToolButton,
+    QVBoxLayout, QWidget,
+)
+from ui.motion import animate, motion_enabled, reveal
+from ui.theme import color
 from ui.widgets.icons import icon
 
+_KEYBOARD_FOCUS = {Qt.TabFocusReason, Qt.BacktabFocusReason, Qt.ShortcutFocusReason}
 
-class ModernButton(QPushButton):
+
+def restyle(widget: QWidget) -> None:
+    """Apply the stylesheet again after a property changed, labels inside included."""
+    for current in (widget, *widget.findChildren(QLabel)):
+        current.style().unpolish(current)
+        current.style().polish(current)
+        current.update()
+
+
+class ButtonFeedback:
+    """Hover, press and keyboard focus painted over a styled button.
+
+    The ring appears only when the focus came from the keyboard: after a click
+    it made the last button used look selected.
+    """
+
+    _hover = 0.0
+    _ring = False
+    _radius = 6
+
+    def _set_hover(self, value: float) -> None:
+        self._hover = value
+        self.update()
+
+    def enterEvent(self, event) -> None:
+        super().enterEvent(event)
+        if self.isEnabled():
+            animate(self, "hover", self._hover, 1.0, 90, self._set_hover)
+
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        animate(self, "hover", self._hover, 0.0, 90, self._set_hover)
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        animate(self, "hover", 0.0, 0.0, 0, self._set_hover)
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.EnabledChange and not self.isEnabled():
+            animate(self, "hover", 0.0, 0.0, 0, self._set_hover)
+
+    def focusInEvent(self, event) -> None:
+        self._ring = event.reason() in _KEYBOARD_FOCUS
+        super().focusInEvent(event)
+
+    def focusOutEvent(self, event) -> None:
+        self._ring = False
+        super().focusOutEvent(event)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        pressed = self.isDown() and self.isEnabled()
+        ring = self._ring and self.hasFocus()
+        if not (self._hover or pressed or ring):
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        area = QRectF(self.rect())
+        if self._hover or pressed:
+            gold = self.objectName() == "Primary"
+            wash = QColor(0, 0, 0, 40) if pressed else QColor(255, 255, 255, int((44 if gold else 16) * self._hover))
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(wash)
+            painter.drawRoundedRect(area, self._radius, self._radius)
+        if ring:
+            painter.setBrush(Qt.NoBrush)
+            if self.objectName() == "Primary":
+                painter.setPen(QPen(QColor(color("on_gold")), 2))
+                painter.drawRoundedRect(area.adjusted(3, 3, -3, -3), self._radius - 2, self._radius - 2)
+            else:
+                painter.setPen(QPen(QColor(color("gold")), 2))
+                painter.drawRoundedRect(area.adjusted(1, 1, -1, -1), self._radius, self._radius)
+        painter.end()
+
+
+class ModernButton(ButtonFeedback, QPushButton):
+    # Icon colour by role: dark on gold, gold on the quieter main action.
+    _ICON_COLORS = {"Primary": "on_gold", "Coral": "on_gold", "Accent": "gold"}
+
     def __init__(self, text: str = "", role: str = "", parent: QWidget | None = None, icon_name: str | None = None) -> None:
         super().__init__(text, parent)
         if role:
             self.setObjectName(role)
         self.setCursor(Qt.PointingHandCursor)
         if icon_name:
-            self.setIcon(icon(icon_name, "#07111F" if role in {"Primary", "Coral"} else "#D5DEEA", 20))
-            self.setIconSize(QSize(20, 20))
+            self.setIcon(icon(icon_name, color(self._ICON_COLORS.get(role, "text2")), 18))
+            self.setIconSize(QSize(18, 18))
 
 
 class SectionTitle(QLabel):
     def __init__(self, text: str) -> None:
-        super().__init__(text.upper())
+        super().__init__(text)
         self.setObjectName("SectionTitle")
+
+
+class ElidedText(QLabel):
+    """Ends a long line in «…» only when drawing it; ``text()`` stays whole."""
+
+    def paintEvent(self, event) -> None:
+        area = self.contentsRect()
+        shown = self.fontMetrics().elidedText(self.text(), Qt.ElideRight, area.width())
+        painter = QPainter(self)
+        painter.setPen(self.palette().color(self.foregroundRole()))
+        painter.drawText(area, int(self.alignment() | Qt.TextSingleLine), shown)
+
+
+def field_row(layout: QVBoxLayout, label: str | QLabel, field: QWidget, width: int = 104) -> QLabel:
+    """A short value beside its name: half the height of one above the other."""
+    caption = label if isinstance(label, QLabel) else QLabel(label)
+    caption.setObjectName("FieldLabel")
+    caption.setWordWrap(True)
+    caption.setBuddy(field)
+    field.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+    field.setFixedWidth(width)
+    row = QHBoxLayout()
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(8)
+    row.addWidget(caption, 1)
+    row.addWidget(field)
+    layout.addLayout(row)
+    return caption
+
+
+def _rotated(name: str, tint: str, size: int, angle: float) -> QPixmap:
+    source = icon(name, tint, size).pixmap(QSize(size, size))
+    if not angle:
+        return source
+    result = QPixmap(source.size())
+    result.setDevicePixelRatio(source.devicePixelRatio())
+    result.fill(Qt.transparent)
+    painter = QPainter(result)
+    painter.setRenderHint(QPainter.SmoothPixmapTransform)
+    middle = size / 2
+    painter.setTransform(QTransform().translate(middle, middle).rotate(angle).translate(-middle, -middle), True)
+    painter.drawPixmap(0, 0, source)
+    painter.end()
+    return result
+
+
+def turn_chevron(owner: QWidget, expanded: bool, apply) -> None:
+    """Rotate a disclosure chevron: right when closed, down when open."""
+    target = 90.0 if expanded else 0.0
+    start = getattr(owner, "_chevron_angle", target)
+
+    def draw(angle: float) -> None:
+        owner._chevron_angle = angle
+        apply(_rotated("chevron-right", color("text2"), 16, angle))
+
+    if owner.isVisible():
+        animate(owner, "chevron", start, target, 140, draw)
+    else:
+        animate(owner, "chevron", target, target, 0, draw)
 
 
 class CollapsibleSection(QWidget):
@@ -31,33 +175,36 @@ class CollapsibleSection(QWidget):
         self.setObjectName("CollapsibleSection")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(5)
-        self.header = QToolButton()
+        layout.setSpacing(0)
+        self.header = DisclosureHeader()
         self.header.setObjectName("DisclosureHeader")
-        from PySide6.QtWidgets import QSizePolicy
         self.header.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.header.setText(title)
         self.header.setCheckable(True)
         self.header.setChecked(expanded)
         self.header.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        self.header.setArrowType(Qt.DownArrow if expanded else Qt.RightArrow)
+        self.header.setIconSize(QSize(16, 16))
         self.header.setCursor(Qt.PointingHandCursor)
         self.header.toggled.connect(self.set_expanded)
         layout.addWidget(self.header)
         self.body = QFrame()
         self.body.setObjectName("DisclosureBody")
         self.body_layout = QVBoxLayout(self.body)
-        self.body_layout.setContentsMargins(9, 7, 9, 9)
-        self.body_layout.setSpacing(7)
+        self.body_layout.setContentsMargins(4, 4, 4, 12)
+        self.body_layout.setSpacing(8)
         self.body.setVisible(expanded)
         layout.addWidget(self.body)
+        self._turn(expanded)
+
+    def _turn(self, expanded: bool) -> None:
+        turn_chevron(self, expanded, lambda pixmap: self.header.setIcon(QIcon(pixmap)))
 
     def set_expanded(self, expanded: bool) -> None:
         self.header.blockSignals(True)
         self.header.setChecked(expanded)
-        self.header.setArrowType(Qt.DownArrow if expanded else Qt.RightArrow)
         self.header.blockSignals(False)
-        self.body.setVisible(expanded)
+        self._turn(expanded)
+        reveal(self, self.body, expanded)
 
     def is_expanded(self) -> bool:
         return not self.body.isHidden()
@@ -66,16 +213,21 @@ class CollapsibleSection(QWidget):
         """Keep the section visible while retaining its compact visual heading."""
         if collapsible:
             self.header.setCheckable(True)
-            self.header.setArrowType(Qt.DownArrow if self.is_expanded() else Qt.RightArrow)
+            self.header.setChecked(self.is_expanded())
+            self._turn(self.is_expanded())
             self.header.setCursor(Qt.PointingHandCursor)
             return
         self.set_expanded(True)
         self.header.setCheckable(False)
-        self.header.setArrowType(Qt.NoArrow)
+        self.header.setIcon(QIcon())
         self.header.setCursor(Qt.ArrowCursor)
 
 
-class SidebarButton(QToolButton):
+class DisclosureHeader(ButtonFeedback, QToolButton):
+    """Header row of a collapsible section."""
+
+
+class SidebarButton(ButtonFeedback, QToolButton):
     selected = Signal(str)
 
     def __init__(self, icon_name: str, text: str) -> None:
@@ -87,19 +239,62 @@ class SidebarButton(QToolButton):
         self.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
         self.setCheckable(True)
         self.setAccessibleName(text)
-        self.setFixedSize(74, 64)
+        self.setFixedSize(64, 56)
         self.setToolTip(text)
-        self.setIcon(icon(icon_name, "#B8C7DD", 22))
-        self.setIconSize(QSize(22, 22))
+        self.setIcon(icon(icon_name, color("text2"), 20))
+        self.setIconSize(QSize(20, 20))
         self.setCursor(Qt.PointingHandCursor)
         self.clicked.connect(lambda: self.selected.emit(self.tool_name))
 
     def set_active(self, active: bool) -> None:
         self.setChecked(active)
         self.setObjectName("SidebarActive" if active else "SidebarButton")
-        self.setIcon(icon(self.icon_name, "#E7BC64" if active else "#B8BCC3", 22))
+        self.setIcon(icon(self.icon_name, color("gold" if active else "text2"), 20))
         self.style().unpolish(self)
         self.style().polish(self)
+
+
+class SegmentedTrack(QWidget):
+    """Track of a segmented control: a thumb slides under the chosen button."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._current: QWidget | None = None
+        self._thumb = QRectF()
+
+    def set_current(self, button: QWidget) -> None:
+        self._current = button
+        self._move_thumb(animated=self.isVisible())
+
+    def _move_thumb(self, animated: bool) -> None:
+        if self._current is None:
+            return
+        target = QRectF(self._current.geometry())
+        origin = QRectF(self._thumb) if animated and self._thumb.isValid() else target
+
+        def draw(step: float) -> None:
+            self._thumb = QRectF(
+                origin.x() + (target.x() - origin.x()) * step, target.y(),
+                origin.width() + (target.width() - origin.width()) * step, target.height(),
+            )
+            self.update()
+
+        animate(self, "thumb", 0.0 if origin != target else 1.0, 1.0, 140, draw)
+
+    def event(self, event) -> bool:
+        handled = super().event(event)
+        if event.type() in {QEvent.LayoutRequest, QEvent.Resize, QEvent.Show}:
+            QTimer.singleShot(0, self, lambda: self._move_thumb(animated=False))
+        return handled
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(color("bg0")))
+        painter.drawRoundedRect(QRectF(self.rect()), 7, 7)
+        painter.setBrush(QColor(color("bg5")))
+        painter.drawRoundedRect(self._thumb, 5, 5)
 
 
 class Toggle(QWidget):
@@ -111,12 +306,22 @@ class Toggle(QWidget):
     def __init__(self, checked: bool = False) -> None:
         super().__init__()
         self.checked = checked
-        self.setFixedSize(28, 16)
+        self._position = 1.0 if checked else 0.0
+        self.setFixedSize(32, 18)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
+        self._ring = False
 
     def isChecked(self) -> bool:
         return self.checked
+
+    def _slide(self) -> None:
+        def draw(value: float) -> None:
+            self._position = value
+            self.update()
+
+        target = 1.0 if self.checked else 0.0
+        animate(self, "knob", self._position if self.isVisible() else target, target, 120, draw)
 
     def setChecked(self, checked: bool, emit: bool = False) -> None:
         """Set state programmatically. `emit=False` by default to avoid feedback loops
@@ -124,14 +329,14 @@ class Toggle(QWidget):
         if checked == self.checked:
             return
         self.checked = checked
-        self.update()
+        self._slide()
         if emit:
             self.toggled.emit(self.checked)
 
     def _toggle(self) -> None:
         self.checked = not self.checked
+        self._slide()
         self.toggled.emit(self.checked)
-        self.update()
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.LeftButton:
@@ -143,23 +348,132 @@ class Toggle(QWidget):
         else:
             super().keyPressEvent(event)
 
+    def focusInEvent(self, event) -> None:
+        self._ring = event.reason() in _KEYBOARD_FOCUS
+        super().focusInEvent(event)
+
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
-        track = QColor("#E7BC64") if self.checked else QColor("#667078")
-        knob = QColor("#F5F7FA")
+        off, on = QColor(color("control")), QColor(color("gold"))
+        step = self._position
+        track = QColor.fromRgbF(*(
+            low + (high - low) * step for low, high in zip(off.getRgbF()[:3], on.getRgbF()[:3])
+        ))
+        knob = QColor(color("on_gold")) if step > 0.5 else QColor(color("text"))
         if not self.isEnabled():
-            track.setAlpha(110)
-            knob.setAlpha(160)
+            track.setAlpha(100)
+            knob.setAlpha(150)
         painter.setBrush(track)
-        painter.drawRoundedRect(0, 1, 28, 14, 7, 7)
+        painter.drawRoundedRect(QRectF(0, 1, 32, 16), 8, 8)
         painter.setBrush(knob)
-        painter.drawEllipse(14 if self.checked else 2, 3, 10, 10)
-        if self.hasFocus():
-            painter.setPen(QColor("#00CFE8"))
+        painter.drawEllipse(QRectF(3 + 14 * step, 3, 12, 12))
+        if self._ring and self.hasFocus():
+            painter.setPen(QPen(QColor(color("text")), 1.5))
             painter.setBrush(Qt.NoBrush)
-            painter.drawRoundedRect(0, 0, 27, 15, 8, 8)
+            painter.drawRoundedRect(QRectF(1, 1, 30, 16), 8, 8)
+
+
+class SmoothProgressBar(QProgressBar):
+    """Thin bar whose fill glides to each value; ``value()`` is always the real one."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._shown = 0.0
+        self._sweep = 0.0
+        self._tint = "gold"
+        self.setTextVisible(False)
+        self._loop = QTimer(self)
+        self._loop.setInterval(33)
+        self._loop.timeout.connect(self._advance)
+
+    def set_tint(self, name: str) -> None:
+        self._tint = name
+        self.update()
+
+    def _busy(self) -> bool:
+        return self.minimum() == self.maximum()
+
+    def _advance(self) -> None:
+        self._sweep = (self._sweep + 0.02) % 1.0
+        self.update()
+
+    def _sync_loop(self) -> None:
+        if self._busy() and self.isVisible() and motion_enabled():
+            if not self._loop.isActive():
+                self._loop.start()
+        else:
+            self._loop.stop()
+
+    def _draw(self, value: float) -> None:
+        self._shown = value
+        self.update()
+
+    def setRange(self, minimum: int, maximum: int) -> None:
+        super().setRange(minimum, maximum)
+        if self._busy():
+            animate(self, "value", 0.0, 0.0, 0, self._draw)
+        self._sync_loop()
+        self.update()
+
+    def setValue(self, value: int) -> None:
+        super().setValue(value)
+        if self._busy():
+            return
+        target = (self.value() - self.minimum()) / max(1, self.maximum() - self.minimum())
+        # Going back means another task: there is nothing to follow.
+        start = self._shown if self.isVisible() and target > self._shown else target
+        animate(self, "value", start, target, 200, self._draw, curve=QEasingCurve.OutQuad)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._sync_loop()
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self._loop.stop()
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        area = QRectF(self.rect())
+        painter.fillRect(area, QColor(color("divider")))
+        tint = QColor(color(self._tint))
+        if not self._busy():
+            painter.fillRect(QRectF(0, 0, area.width() * self._shown, area.height()), tint)
+        elif self._loop.isActive():
+            width = area.width() * 0.28
+            painter.fillRect(QRectF((area.width() + width) * self._sweep - width, 0, width, area.height()), tint)
+        else:
+            tint.setAlpha(120)
+            painter.fillRect(area, tint)
+
+
+class StatusBadge(QLabel):
+    """One letter of a page's status; it flashes once when that step finishes."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self._flash = 0.0
+
+    def flash(self) -> None:
+        def draw(value: float) -> None:
+            self._flash = value
+            self.update()
+
+        if self.isVisible():
+            animate(self, "flash", 1.0, 0.0, 240, draw, curve=QEasingCurve.OutQuad)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if self._flash:
+            painter = QPainter(self)
+            painter.setRenderHint(QPainter.Antialiasing)
+            tint = QColor(color("success"))
+            tint.setAlphaF(self._flash)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(tint)
+            painter.drawRoundedRect(QRectF(self.rect()), 4, 4)
 
 
 class ToastNotification(QFrame):
@@ -167,59 +481,75 @@ class ToastNotification(QFrame):
 
     dismissed = Signal()
 
-    _ACCENTS = {
-        "success": "#38D477",
-        "error": "#FF6B6B",
-        "warning": "#FFB84D",
-        "info": "#4DA8FF",
-    }
     _ICONS = {"success": "check", "error": "x", "warning": "alert", "info": "info"}
 
     def __init__(self, title: str, detail: str, parent: QWidget, kind: str = "success") -> None:
         super().__init__(parent)
-        kind = kind if kind in self._ACCENTS else "info"
+        kind = kind if kind in self._ICONS else "info"
         self.setObjectName("Toast")
         self.setProperty("kind", kind)
         self.message_key = (str(title), str(detail), str(kind))
+        self._home = (0, 0)
+        self._offset = 0
         self.setFixedWidth(max(260, min(340, parent.width() - 36)))
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 6, 0)
-        layout.setSpacing(7)
-
-        accent_bar = QFrame()
-        accent_bar.setObjectName("ToastAccent")
-        accent_bar.setProperty("kind", kind)
-        accent_bar.setFixedWidth(3)
-        layout.addWidget(accent_bar)
+        layout.setContentsMargins(12, 0, 8, 0)
+        layout.setSpacing(10)
 
         icon_label = QLabel()
         icon_label.setObjectName("ToastIcon")
-        icon_label.setFixedSize(24, 24)
+        icon_label.setFixedSize(18, 18)
         icon_label.setAlignment(Qt.AlignCenter)
-        icon_label.setPixmap(icon(self._ICONS[kind], self._ACCENTS[kind], 15).pixmap(15, 15))
-        layout.addWidget(icon_label)
+        icon_label.setPixmap(icon(self._ICONS[kind], color(kind), 18).pixmap(18, 18))
+        icon_box = QVBoxLayout()
+        icon_box.setContentsMargins(0, 11, 0, 0)
+        icon_box.addWidget(icon_label)
+        icon_box.addStretch()
+        layout.addLayout(icon_box)
 
         copy = QVBoxLayout()
-        copy.setContentsMargins(0, 7, 0, 7)
-        copy.setSpacing(1)
+        copy.setContentsMargins(0, 10, 0, 11)
+        copy.setSpacing(2)
         title_label = QLabel(title)
         title_label.setObjectName("ToastTitle")
-        accent = self._ACCENTS.get(kind, self._ACCENTS["success"])
-        title_label.setStyleSheet(f"font-weight: 700; color: {accent};")
+        title_label.setWordWrap(True)
         copy.addWidget(title_label)
         detail_label = QLabel(detail)
         detail_label.setObjectName("ToastDetail")
         detail_label.setWordWrap(True)
         detail_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         copy.addWidget(detail_label)
+        copy.addStretch()
         layout.addLayout(copy, 1)
 
         close_button = QToolButton()
         close_button.setObjectName("ToastClose")
-        close_button.setIcon(icon("x", "#8E989D", 13))
-        close_button.setIconSize(QSize(13, 13))
-        close_button.setFixedSize(20, 20)
+        close_button.setIcon(icon("x", color("text3"), 14))
+        close_button.setIconSize(QSize(14, 14))
+        close_button.setFixedSize(24, 24)
         close_button.setCursor(Qt.PointingHandCursor)
         close_button.setToolTip("Cerrar aviso")
+        close_button.setAccessibleName("Cerrar aviso")
         close_button.clicked.connect(self.dismissed.emit)
-        layout.addWidget(close_button, 0, Qt.AlignTop)
+        close_box = QVBoxLayout()
+        close_box.setContentsMargins(0, 8, 0, 0)
+        close_box.addWidget(close_button)
+        close_box.addStretch()
+        layout.addLayout(close_box)
+
+    def fit(self, width: int) -> None:
+        """As tall as its text at that width; adjustSize left empty room below."""
+        self.setFixedWidth(width)
+        self.setFixedHeight(max(44, self.layout().heightForWidth(width)))
+
+    def place(self, x: int, y: int) -> None:
+        self._home = (int(x), int(y))
+        self.move(self._home[0], self._home[1] + self._offset)
+
+    def enter(self) -> None:
+        """Rise into place; the layout may move it meanwhile."""
+        def draw(value: float) -> None:
+            self._offset = int(round(value))
+            self.move(self._home[0], self._home[1] + self._offset)
+
+        animate(self, "enter", 12.0, 0.0, 160, draw)

@@ -1,9 +1,10 @@
 """Primary document actions and an always-accessible application menu."""
 from pathlib import Path
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QActionGroup, QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget
 
+from ui.theme import color
 from ui.widgets.controls import ModernButton
 from ui.widgets.icons import icon
 
@@ -15,21 +16,21 @@ class TopBar(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("TopBar")
-        self.setFixedHeight(54)
+        self.setFixedHeight(48)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(12, 0, 16, 0)
-        layout.setSpacing(12)
+        layout.setContentsMargins(20, 0, 12, 0)
+        layout.setSpacing(4)
         logo = QLabel()
         logo.setObjectName("BrandLogo")
         logo.setAlignment(Qt.AlignCenter)
-        logo.setFixedSize(30, 30)
+        logo.setFixedSize(32, 32)
         logo_path = Path(__file__).resolve().parents[1] / "assets/sample/kuro-logo.png"
         logo.setPixmap(QPixmap(str(logo_path)).scaled(28, 28, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                       if logo_path.exists() else icon("logo", "#FFC928", 28).pixmap(QSize(28, 28)))
+                       if logo_path.exists() else icon("logo", color("gold"), 28).pixmap(QSize(28, 28)))
         layout.addWidget(logo)
         brand_box = QFrame()
         brand_layout = QVBoxLayout(brand_box)
-        brand_layout.setContentsMargins(0, 0, 18, 0)
+        brand_layout.setContentsMargins(8, 0, 20, 0)
         brand_layout.setSpacing(1)
         self.brand = QLabel("KuroPanel Studio")
         self.brand.setObjectName("BrandTitle")
@@ -78,20 +79,21 @@ class TopBar(QFrame):
         self.history_buttons = {}
         for icon_name, action, tip in (("undo", "undo", "Deshacer (Ctrl+Z)"), ("redo", "redo", "Rehacer (Ctrl+Y)")):
             button = ModernButton("", "HeaderNav", icon_name=icon_name)
-            button.setFixedWidth(34)
+            button.setFixedSize(34, 32)
             button.setToolTip(tip)
             button.setAccessibleName(tip)
             button.clicked.connect(lambda _, value=action: self.action_requested.emit(value))
             self.history_buttons[action] = button
             layout.addWidget(button)
         self.focus_button = ModernButton("", "HeaderNav", icon_name="maximize")
+        self.focus_button.setFixedSize(34, 32)
         self.focus_button.setCheckable(True)
         self.focus_button.setToolTip("Ocultar o recuperar paneles (Ctrl+Shift+F)")
         self.focus_button.setAccessibleName("Ocultar o recuperar paneles")
         self.focus_button.clicked.connect(lambda: self.action_requested.emit("toggle_focus"))
         layout.addWidget(self.focus_button)
         self.menu_button = ModernButton("", "HeaderNav", icon_name="settings")
-        self.menu_button.setFixedWidth(38)
+        self.menu_button.setFixedSize(34, 32)
         self.menu_button.setToolTip("Proyecto, configuración y marca de agua")
         self.menu_button.setAccessibleName("Menú de aplicación")
         self.app_menu = QMenu(self.menu_button)
@@ -100,6 +102,12 @@ class TopBar(QFrame):
             self.app_menu.addAction(label).triggered.connect(lambda _, value=action: self.action_requested.emit(value))
         self.menu_button.setMenu(self.app_menu)
         layout.addWidget(self.menu_button)
+
+    def confirm_save(self) -> None:
+        """Answer Ctrl+S on the button itself: a check for a moment."""
+        self.save_button.setIcon(icon("check", color("success"), 18))
+        QTimer.singleShot(1200, self.save_button, lambda: self.save_button.setIcon(
+            icon("save", color("text2"), 18)))
 
     def set_focus_mode(self, enabled: bool) -> None:
         self.focus_button.setChecked(enabled)
