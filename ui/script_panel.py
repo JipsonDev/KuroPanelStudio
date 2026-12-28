@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QLineEdit, QListWidget, QPlainTextEdit, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
-from ui.widgets.controls import CollapsibleSection, ModernButton, SectionTitle
+from ui.widgets.controls import CollapsibleSection, ModernButton
 from ui.widgets.icons import icon
 
 
@@ -178,7 +178,9 @@ class ScriptPanel(QScrollArea):
         root.setContentsMargins(12, 12, 12, 12)
         root.setSpacing(8)
 
-        root.addWidget(SectionTitle("Guión y Traducción"))
+        heading = QLabel("Guión y Traducción")
+        heading.setObjectName("WorkflowHeading")
+        root.addWidget(heading)
 
         # Stats and Page Actions
         stats_layout = QHBoxLayout()

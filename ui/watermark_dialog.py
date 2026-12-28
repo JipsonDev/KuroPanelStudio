@@ -187,9 +187,10 @@ class WatermarkDialog(QDialog):
 
         root.addStretch()
         footer = QFrame()
+        footer.setObjectName("AIActionFooterPage")
         outer.addWidget(footer)
         root = QVBoxLayout(footer)
-        root.setContentsMargins(14, 10, 14, 14)
+        root.setContentsMargins(16, 10, 16, 14)
         root.addWidget(SectionTitle("Aplicar"))
         apply_row = QHBoxLayout()
         current = ModernButton("Página actual", "Primary")

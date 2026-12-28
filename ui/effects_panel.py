@@ -71,10 +71,13 @@ class TextEffectsPanel(QScrollArea):
 
         content = QFrame(); content.setObjectName("AIPanel"); self.setWidget(content)
         root = QVBoxLayout(content); root.setContentsMargins(12, 12, 12, 12); root.setSpacing(8)
-        root.addWidget(SectionTitle("Efectos de texto"))
+        heading = QLabel("Efectos de texto")
+        heading.setObjectName("WorkflowHeading")
+        root.addWidget(heading)
         self.layer_label = QLabel("Selecciona una capa de texto")
         self.layer_label.setObjectName("Muted"); self.layer_label.setWordWrap(True); root.addWidget(self.layer_label)
 
+        root.addSpacing(8)
         root.addWidget(SectionTitle("Preset profesional"))
         self.preset = QComboBox(); self.preset.addItem("Personalizado")
         self.preset.currentTextChanged.connect(self._preset_selected)
@@ -92,6 +95,7 @@ class TextEffectsPanel(QScrollArea):
         transfer_row.addWidget(copy_button); transfer_row.addWidget(paste_button)
         root.addLayout(transfer_row)
 
+        root.addSpacing(8)
         root.addWidget(SectionTitle("Trazo"))
         self.stroke_enabled = QCheckBox("Activar trazo exterior")
         self.stroke_width = self._spin(1, 20, " px")
@@ -103,6 +107,7 @@ class TextEffectsPanel(QScrollArea):
         root.addWidget(self.stroke2_enabled); field_row(root, "Grosor adicional exterior", self.stroke2_width)
         root.addWidget(self._color_button("stroke2_color", "Color del segundo trazo"))
 
+        root.addSpacing(8)
         root.addWidget(SectionTitle("Degradado"))
         self.gradient_enabled = QCheckBox("Relleno degradado")
         root.addWidget(self.gradient_enabled)
@@ -111,6 +116,7 @@ class TextEffectsPanel(QScrollArea):
         self.gradient_angle = self._spin(0, 359, "°")
         field_row(root, "Ángulo", self.gradient_angle)
 
+        root.addSpacing(8)
         root.addWidget(SectionTitle("Resplandor"))
         self.glow_enabled = QCheckBox("Activar resplandor")
         root.addWidget(self.glow_enabled)
@@ -121,6 +127,7 @@ class TextEffectsPanel(QScrollArea):
         self.glow_opacity = QSlider(Qt.Horizontal); self.glow_opacity.setRange(0, 100)
         root.addWidget(self.glow_opacity)
 
+        root.addSpacing(8)
         root.addWidget(SectionTitle("Sombra paralela"))
         self.shadow_enabled = QCheckBox("Activar sombra")
         root.addWidget(self.shadow_enabled)
@@ -135,6 +142,7 @@ class TextEffectsPanel(QScrollArea):
         self.shadow_opacity = QSlider(Qt.Horizontal); self.shadow_opacity.setRange(0, 100)
         root.addWidget(self.shadow_opacity)
 
+        root.addSpacing(8)
         root.addWidget(SectionTitle("Fusión"))
         self.blend_mode = QComboBox()
         self.blend_mode.addItem("Normal", "normal")
@@ -174,7 +182,7 @@ class TextEffectsPanel(QScrollArea):
         return field
 
     def _color_button(self, key: str, label: str) -> ModernButton:
-        button = ModernButton(label)
+        button = ModernButton(label, "Swatch")
         button.clicked.connect(lambda: self._pick_color(key))
         self._color_buttons[key] = button
         self._refresh_color_button(key)
@@ -195,7 +203,7 @@ class TextEffectsPanel(QScrollArea):
             "stroke2_color": "Trazo exterior", "shadow_color": "Sombra",
         }[key]
         swatch = QPixmap(16, 16); swatch.fill(QColor(self._colors[key])); button.setIcon(QIcon(swatch))
-        button.setText(f"{label}  {self._colors[key]}")
+        button.setText(f"  {label}  {self._colors[key]}")
 
     def set_layer(self, index: int, style: dict, selected_count: int = 1) -> None:
         self._loading = True; self._layer_index = index

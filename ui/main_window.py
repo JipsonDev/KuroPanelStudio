@@ -5456,7 +5456,7 @@ class MainWindow(QMainWindow):
         self.ai_panel.set_status(
             "clean",
             f"Máscara lista · {source} · {plan.get('masked_pixels', 0):,} píxeles",
-            self.ai_panel.STATUS_WARNING,
+            self.ai_panel.STATUS_OK,
         )
 
     def _erase_from_mask_preview(self, stroke: dict) -> None:

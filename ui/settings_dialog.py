@@ -20,7 +20,7 @@ class SettingsDialog(QDialog):
                  learning=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Configuración")
-        self.setMinimumSize(760, 560)
+        self.setMinimumSize(800, 560)
         layout = QVBoxLayout(self)
         tabs = QTabWidget()
         self._tabs = tabs
@@ -103,6 +103,7 @@ class SettingsDialog(QDialog):
         self.test_ocr_result = QLabel("Comprueba la clave, la región y el modelo con una sola solicitud.")
         self.test_ocr_result.setWordWrap(True); self.test_ocr_result.setObjectName("Muted")
         self.test_ocr_result.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        test_row.setSpacing(10)
         test_row.addWidget(self.test_ocr_button); test_row.addWidget(self.test_ocr_result, 1)
         workflow_form.addRow(test_row)
         self._test_executor = ThreadPoolExecutor(max_workers=1)

@@ -49,6 +49,7 @@ def color(name: str) -> str:
 
 def stylesheet() -> str:
     source = (_ASSETS / "styles" / "dark_theme.qss").read_text(encoding="utf-8")
-    # Absolute, so the icons load whatever folder the program starts from.
-    source = source.replace("@icons", (_ASSETS / "icons").as_posix())
-    return re.sub(r"@([a-z][a-z0-9_]*)", lambda match: COLORS[match[1]], source)
+    # The path goes in last: an «@» in the install folder is not a colour. It is
+    # absolute so the icons load whatever folder the program starts from.
+    source = re.sub(r"@(?!icons\b)([a-z][a-z0-9_]*)", lambda match: COLORS[match[1]], source)
+    return source.replace("@icons", (_ASSETS / "icons").as_posix())

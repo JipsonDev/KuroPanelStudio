@@ -699,7 +699,7 @@ ES_TO_EN = {
     "Cancelar operación en curso": "Cancel current operation",
     "Progreso de la operación": "Operation progress",
     "Error de proceso": "Processing error",
-    "Listo": "Ready", "Procesando…": "Processing…", "Completado": "Completed",
+    "Listo": "Ready", "Procesando": "Processing", "Procesando…": "Processing…", "Completado": "Completed",
     "Sin imagen · 0 × 0 px": "No image · 0 × 0 px",
     # Section titles and field labels, in sentence case.
     "Ancho exacto": "Exact width",

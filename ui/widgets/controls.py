@@ -11,6 +11,8 @@ from ui.theme import color
 from ui.widgets.icons import icon
 
 _KEYBOARD_FOCUS = {Qt.TabFocusReason, Qt.BacktabFocusReason, Qt.ShortcutFocusReason}
+# Coming back from another window or a menu is not a new choice of focus.
+_RETURNING_FOCUS = {Qt.ActiveWindowFocusReason, Qt.PopupFocusReason}
 
 
 def restyle(widget: QWidget) -> None:
@@ -55,12 +57,9 @@ class ButtonFeedback:
             animate(self, "hover", 0.0, 0.0, 0, self._set_hover)
 
     def focusInEvent(self, event) -> None:
-        self._ring = event.reason() in _KEYBOARD_FOCUS
+        if event.reason() not in _RETURNING_FOCUS:
+            self._ring = event.reason() in _KEYBOARD_FOCUS
         super().focusInEvent(event)
-
-    def focusOutEvent(self, event) -> None:
-        self._ring = False
-        super().focusOutEvent(event)
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
@@ -117,6 +116,40 @@ class ElidedText(QLabel):
         painter = QPainter(self)
         painter.setPen(self.palette().color(self.foregroundRole()))
         painter.drawText(area, int(self.alignment() | Qt.TextSingleLine), shown)
+
+
+class StatusLine(QLabel):
+    """«●  text» whose wrapped lines stay beside the dot instead of under it."""
+
+    _MARK = "\u25cf  "
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.setObjectName("StatusLabel")
+        self.setWordWrap(True)
+
+    def _copy(self) -> tuple[int, str]:
+        text = self.text()
+        if not text.startswith(self._MARK):
+            return 0, text
+        return self.fontMetrics().horizontalAdvance(self._MARK), text[len(self._MARK):]
+
+    def heightForWidth(self, width: int) -> int:
+        indent, text = self._copy()
+        margins = self.contentsMargins()
+        room = max(1, width - indent - margins.left() - margins.right())
+        return self.fontMetrics().boundingRect(
+            0, 0, room, 10000, int(Qt.TextWordWrap), text,
+        ).height() + margins.top() + margins.bottom()
+
+    def paintEvent(self, event) -> None:
+        indent, text = self._copy()
+        area = self.contentsRect()
+        painter = QPainter(self)
+        painter.setPen(self.palette().color(self.foregroundRole()))
+        if indent:
+            painter.drawText(area, int(Qt.AlignLeft | Qt.AlignTop), self._MARK)
+        painter.drawText(area.adjusted(indent, 0, 0, 0), int(Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap), text)
 
 
 def field_row(layout: QVBoxLayout, label: str | QLabel, field: QWidget, width: int = 104) -> QLabel:
@@ -349,7 +382,8 @@ class Toggle(QWidget):
             super().keyPressEvent(event)
 
     def focusInEvent(self, event) -> None:
-        self._ring = event.reason() in _KEYBOARD_FOCUS
+        if event.reason() not in _RETURNING_FOCUS:
+            self._ring = event.reason() in _KEYBOARD_FOCUS
         super().focusInEvent(event)
 
     def paintEvent(self, event) -> None:
@@ -540,7 +574,7 @@ class ToastNotification(QFrame):
     def fit(self, width: int) -> None:
         """As tall as its text at that width; adjustSize left empty room below."""
         self.setFixedWidth(width)
-        self.setFixedHeight(max(44, self.layout().heightForWidth(width)))
+        self.setFixedHeight(max(44, self.heightForWidth(width)))
 
     def place(self, x: int, y: int) -> None:
         self._home = (int(x), int(y))

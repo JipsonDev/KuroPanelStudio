@@ -35,7 +35,9 @@ class SFXPanel(QScrollArea):
 
         content = QFrame(); content.setObjectName("AIPanel"); self.setWidget(content)
         root = QVBoxLayout(content); root.setContentsMargins(12, 12, 12, 12); root.setSpacing(8)
-        root.addWidget(SectionTitle("SFX y texto especial"))
+        heading = QLabel("SFX y texto especial")
+        heading.setObjectName("WorkflowHeading")
+        root.addWidget(heading)
         self.layer_label = QLabel("Selecciona una capa de texto")
         self.layer_label.setObjectName("Muted"); self.layer_label.setWordWrap(True)
         root.addWidget(self.layer_label)
@@ -47,11 +49,13 @@ class SFXPanel(QScrollArea):
         )
         root.addWidget(self.auto_layout)
 
+        root.addSpacing(8)
         root.addWidget(SectionTitle("Preset"))
         self.preset = QComboBox(); self.preset.addItem("Personalizado")
         self.preset.addItems(BUILTIN_SFX_PRESETS)
         root.addWidget(self.preset)
 
+        root.addSpacing(8)
         root.addWidget(SectionTitle("Trayectoria"))
         self.bezier = QCheckBox("Curva Bézier editable en el lienzo")
         self.bezier.setToolTip("Muestra dos controles morados para modificar el recorrido y su tangente.")
@@ -63,6 +67,7 @@ class SFXPanel(QScrollArea):
         self.expansion = self._field(root, "Expansión", -80, 150, " %")
         self.impact = self._field(root, "Impacto / rotación", -100, 100, " %")
 
+        root.addSpacing(8)
         root.addWidget(SectionTitle("Perspectiva por nodos"))
         hint = QLabel("Arrastra libremente las cuatro esquinas directamente sobre el SFX en el lienzo. Los valores permanecen editables aquí.")
         hint.setObjectName("Muted"); hint.setWordWrap(True); root.addWidget(hint)

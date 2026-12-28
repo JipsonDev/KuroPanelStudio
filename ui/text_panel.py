@@ -54,7 +54,9 @@ class TextOptionsPanel(QScrollArea):
         root.setContentsMargins(12, 12, 12, 16)
         root.setSpacing(8)
 
-        root.addWidget(SectionTitle("Herramientas de texto"))
+        heading = QLabel("Herramientas de texto")
+        heading.setObjectName("WorkflowHeading")
+        root.addWidget(heading)
         self.layer_label = QLabel("Selecciona una capa de texto")
         self.layer_label.setObjectName("TextSelectionStatus")
         self.layer_label.setWordWrap(True)

@@ -233,14 +233,13 @@ class LayerItem(QFrame):
         confidence = float(region.get("confidence", 1.0))
         source = "Manual" if region.get("label") == "manual" else "YOLO"
         opacity = max(0, min(100, int(region.get("opacity", 100))))
-        metadata = ElidedText(
-            f"{source} · {int(region.get('width', 0))}×{int(region.get('height', 0))} px"
-            f" · {confidence:.0%} · {opacity}%"
-        )
+        size = f"{int(region.get('width', 0))}×{int(region.get('height', 0))} px"
+        # The row has room for the size; the tooltip carries the rest.
+        metadata = ElidedText(size)
         metadata.setObjectName("Caption")
         metadata.setMinimumWidth(0)
         metadata.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        metadata.setToolTip(metadata.text())
+        metadata.setToolTip(f"{size} · {source} · {confidence:.0%} · {opacity}%")
         details.addWidget(metadata)
         self.metadata = metadata
         layout.addLayout(details, 1)
@@ -280,10 +279,8 @@ class LayerItem(QFrame):
         confidence = float(region.get("confidence", 1.0))
         source = "Manual" if region.get("label") == "manual" else "YOLO"
         opacity = max(0, min(100, int(region.get("opacity", 100))))
-        metadata = (
-            f"{source} · {int(region.get('width', 0))}×{int(region.get('height', 0))} px"
-            f" · {confidence:.0%} · {opacity}%"
-        )
+        size = f"{int(region.get('width', 0))}×{int(region.get('height', 0))} px"
+        metadata = f"{size} · {source} · {confidence:.0%} · {opacity}%"
         overflow = bool(region.get("text_overflow", False))
         visible = bool(region.get("visible", True))
         locked = bool(region.get("locked", False))
@@ -295,7 +292,7 @@ class LayerItem(QFrame):
         current_base = self.metadata.toolTip().split(" · ⚠")[0]
         if current_base != metadata:
             self.metadata.setToolTip(metadata)
-            self.metadata.setText(metadata)
+            self.metadata.setText(size)
             self._overflow = None
         self.set_overflow(overflow)
         if state_changed:
@@ -310,9 +307,9 @@ class LayerItem(QFrame):
         self.metadata.setProperty("overflow", bool(overflow))
         self.metadata.setProperty("state", "warning" if overflow else "")
         restyle(self.metadata)
-        base = self.metadata.toolTip().split(" · ⚠")[0]
-        self.metadata.setText(base + (" · ⚠ Desborde" if overflow else ""))
-        self.metadata.setToolTip(self.metadata.text())
+        mark = " · ⚠ Desborde" if overflow else ""
+        self.metadata.setText(self.metadata.text().split(" · ⚠")[0] + mark)
+        self.metadata.setToolTip(self.metadata.toolTip().split(" · ⚠")[0] + mark)
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.LeftButton:

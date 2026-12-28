@@ -50,6 +50,7 @@ def main():
 
     from PySide6.QtWidgets import QApplication
     from PySide6.QtGui import QFontDatabase
+    from ui.theme import stylesheet
     from ui.watermark_dialog import WatermarkDialog
     app = QApplication.instance() or QApplication([])
     # Qt offscreen on Windows needs explicit system font registration.
@@ -57,7 +58,7 @@ def main():
     for name in ("segoeui.ttf", "segoeuib.ttf", "segoeuisl.ttf"):
         if (font_root / name).exists():
             QFontDatabase.addApplicationFont(str(font_root / name))
-    app.setStyleSheet((ROOT / "assets/styles/dark_theme.qss").read_text(encoding="utf-8"))
+    app.setStyleSheet(stylesheet())
     dialog = WatermarkDialog({**base, "distribution": "alternating", "source_name": "KuroPanel.png"})
     dialog.resize(480, 880)
     dialog.set_scope_status(True, 1, 1, 5)

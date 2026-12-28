@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QGridLayout, QGr
 from core.ocr_manager import OCR_DEFAULT_MODELS, OCR_PROVIDER_MODELS, OCR_PROVIDERS
 from ui.motion import reveal
 from ui.theme import color
-from ui.widgets.controls import ModernButton, SectionTitle, SegmentedTrack, Toggle, restyle, turn_chevron
+from ui.widgets.controls import ModernButton, SectionTitle, SegmentedTrack, StatusLine, Toggle, restyle, turn_chevron
 from ui.widgets.icons import icon
 
 
@@ -123,6 +123,11 @@ class AIOptionsPanel(QScrollArea):
         root = QVBoxLayout(content)
         root.setContentsMargins(12, 12, 12, 16)
         root.setSpacing(12)
+        # The bar takes its width from the margin, so opening a section neither
+        # shifts the content nor breaks its alignment with the fixed action.
+        self.verticalScrollBar().rangeChanged.connect(
+            lambda _low, high: root.setContentsMargins(12, 12, 2 if high else 12, 16)
+        )
         self.group = QGroupBox("")
         self.group.setObjectName("AIGroup")
         self.group.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -455,9 +460,7 @@ class AIOptionsPanel(QScrollArea):
         return box
 
     def _status(self, mode: str, text: str, state: str) -> QLabel:
-        status = QLabel(f"\u25cf  {text}")
-        status.setObjectName("StatusLabel")
-        status.setWordWrap(True)
+        status = StatusLine(f"\u25cf  {text}")
         status.setMinimumWidth(0)
         status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         status.setToolTip(text)

@@ -168,3 +168,35 @@ def test_status_badge_ends_without_leftover_colour(app, moving):
     QTest.qWait(340)
     assert badge._flash == 0
     badge.close()
+
+
+def test_install_folder_with_an_at_sign_is_not_read_as_a_colour(monkeypatch, tmp_path):
+    import shutil
+    from ui import theme
+
+    copy = tmp_path / "j@bob x" / "assets"
+    shutil.copytree(theme._ASSETS / "styles", copy / "styles")
+    monkeypatch.setattr(theme, "_ASSETS", copy)
+    assert "j@bob x/assets/icons/" in theme.stylesheet()
+
+
+def test_keyboard_ring_survives_a_trip_to_another_window(app):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QFocusEvent
+    from ui.widgets.controls import ModernButton
+
+    button = ModernButton("Guardar")
+    for reason, ring in (
+        (Qt.TabFocusReason, True), (Qt.ActiveWindowFocusReason, True), (Qt.MouseFocusReason, False),
+    ):
+        button.focusInEvent(QFocusEvent(QEvent.FocusIn, reason))
+        assert button._ring is ring
+        button.focusOutEvent(QFocusEvent(QEvent.FocusOut, reason))
+
+
+def test_status_line_reserves_room_for_the_indented_text(app):
+    from ui.widgets.controls import StatusLine
+
+    line = StatusLine("●  Agrega la API key del proveedor en Configuración")
+    assert line.heightForWidth(1000) < line.heightForWidth(120)
+    assert line.text().startswith("●  ")
