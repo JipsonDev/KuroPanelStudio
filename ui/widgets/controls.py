@@ -334,6 +334,9 @@ class SegmentedTrack(QWidget):
         return handled
 
     def paintEvent(self, event) -> None:
+        if self._current is not None and self._thumb == self._goal:
+            # At rest the thumb is wherever the layout has just put its button.
+            self._thumb = self._goal = QRectF(self._current.geometry())
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)

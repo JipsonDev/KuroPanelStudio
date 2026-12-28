@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.typography_manager import TypographyManager
-from ui.widgets.controls import ModernButton, SectionTitle, field_row
+from ui.widgets.controls import CollapsibleSection, ModernButton, field_row, reveal
 from ui.widgets.icons import swatch_icon
 
 
@@ -72,87 +72,76 @@ class TextEffectsPanel(QScrollArea):
 
         content = QFrame(); content.setObjectName("AIPanel"); self.setWidget(content)
         root = QVBoxLayout(content); root.setContentsMargins(12, 12, 12, 12); root.setSpacing(8)
-        heading = QLabel("Efectos de texto")
-        heading.setObjectName("WorkflowHeading")
-        root.addWidget(heading)
         self.layer_label = QLabel("Selecciona una capa de texto")
         self.layer_label.setObjectName("Muted"); self.layer_label.setWordWrap(True); root.addWidget(self.layer_label)
 
-        root.addSpacing(8)
-        root.addWidget(SectionTitle("Preset profesional"))
         self.preset = QComboBox(); self.preset.addItem("Personalizado")
         self.preset.currentTextChanged.connect(self._preset_selected)
-        root.addWidget(self.preset)
-        preset_row = QHBoxLayout()
-        self.preset_name = QLineEdit(); self.preset_name.setPlaceholderText("Nombre del preset")
-        save_preset = ModernButton("Guardar", "Accent")
-        save_preset.clicked.connect(self._save_preset)
-        preset_row.addWidget(self.preset_name, 1); preset_row.addWidget(save_preset)
-        root.addLayout(preset_row)
-        transfer_row = QHBoxLayout()
-        copy_button = ModernButton("Copiar", icon_name="copy")
-        paste_button = ModernButton("Pegar", icon_name="clipboard")
-        copy_button.clicked.connect(self.copy_requested.emit); paste_button.clicked.connect(self.paste_requested.emit)
-        transfer_row.addWidget(copy_button); transfer_row.addWidget(paste_button)
-        root.addLayout(transfer_row)
+        field_row(root, "Preset", self.preset, 200)
+        root.addSpacing(4)
 
-        root.addSpacing(8)
-        root.addWidget(SectionTitle("Trazo"))
-        self.stroke_enabled = QCheckBox("Activar trazo exterior")
+        # The switch is the title of its effect, and its values only appear
+        # while it is on.
+        self.stroke_enabled, group = self._effect(root, "Trazo")
         self.stroke_width = self._spin(1, 20, " px")
-        root.addWidget(self.stroke_enabled); field_row(root, "Grosor", self.stroke_width)
-        root.addWidget(self._color_button("stroke_color", "Color del trazo"))
-        self.stroke2_enabled = QCheckBox("Segundo trazo exterior")
+        field_row(group, "Grosor", self.stroke_width)
+        group.addWidget(self._color_button("stroke_color", "Color del trazo"))
+        self.stroke2_enabled, group = self._effect(root, "Segundo trazo exterior")
         self.stroke2_width = self._spin(1, 40, " px")
         self.stroke2_width.setToolTip("Grosor adicional que se extiende fuera del primer trazo")
-        root.addWidget(self.stroke2_enabled); field_row(root, "Grosor adicional exterior", self.stroke2_width)
-        root.addWidget(self._color_button("stroke2_color", "Color del segundo trazo"))
+        field_row(group, "Grosor adicional exterior", self.stroke2_width)
+        group.addWidget(self._color_button("stroke2_color", "Color del segundo trazo"))
 
-        root.addSpacing(8)
-        root.addWidget(SectionTitle("Degradado"))
-        self.gradient_enabled = QCheckBox("Relleno degradado")
-        root.addWidget(self.gradient_enabled)
-        root.addWidget(self._color_button("gradient_start", "Color inicial"))
-        root.addWidget(self._color_button("gradient_end", "Color final"))
+        self.gradient_enabled, group = self._effect(root, "Degradado")
+        group.addWidget(self._color_button("gradient_start", "Color inicial"))
+        group.addWidget(self._color_button("gradient_end", "Color final"))
         self.gradient_angle = self._spin(0, 359, "°")
-        field_row(root, "Ángulo", self.gradient_angle)
+        field_row(group, "Ángulo", self.gradient_angle)
 
-        root.addSpacing(8)
-        root.addWidget(SectionTitle("Resplandor"))
-        self.glow_enabled = QCheckBox("Activar resplandor")
-        root.addWidget(self.glow_enabled)
-        root.addWidget(self._color_button("glow_color", "Color del resplandor"))
+        self.glow_enabled, group = self._effect(root, "Resplandor")
+        group.addWidget(self._color_button("glow_color", "Color del resplandor"))
         self.glow_radius = self._spin(1, 80, " px")
-        field_row(root, "Radio", self.glow_radius)
-        root.addWidget(QLabel("Opacidad"))
+        field_row(group, "Radio", self.glow_radius)
+        group.addWidget(QLabel("Opacidad"))
         self.glow_opacity = QSlider(Qt.Horizontal); self.glow_opacity.setRange(0, 100)
-        root.addWidget(self.glow_opacity)
+        group.addWidget(self.glow_opacity)
 
-        root.addSpacing(8)
-        root.addWidget(SectionTitle("Sombra paralela"))
-        self.shadow_enabled = QCheckBox("Activar sombra")
-        root.addWidget(self.shadow_enabled)
-        root.addWidget(self._color_button("shadow_color", "Color de la sombra"))
+        self.shadow_enabled, group = self._effect(root, "Sombra paralela")
+        group.addWidget(self._color_button("shadow_color", "Color de la sombra"))
         self.shadow_blur = self._spin(0, 80, " px")
         self.shadow_x = self._spin(-100, 100, " px")
         self.shadow_y = self._spin(-100, 100, " px")
-        field_row(root, "Desenfoque", self.shadow_blur)
-        field_row(root, "Desplazamiento X", self.shadow_x)
-        field_row(root, "Desplazamiento Y", self.shadow_y)
-        root.addWidget(QLabel("Opacidad de sombra"))
+        field_row(group, "Desenfoque", self.shadow_blur)
+        field_row(group, "Desplazamiento X", self.shadow_x)
+        field_row(group, "Desplazamiento Y", self.shadow_y)
+        group.addWidget(QLabel("Opacidad de sombra"))
         self.shadow_opacity = QSlider(Qt.Horizontal); self.shadow_opacity.setRange(0, 100)
-        root.addWidget(self.shadow_opacity)
+        group.addWidget(self.shadow_opacity)
 
-        root.addSpacing(8)
-        root.addWidget(SectionTitle("Fusión"))
+        root.addSpacing(4)
+        self.more_section = CollapsibleSection("Más opciones", False)
+        root.addWidget(self.more_section)
+        more = self.more_section.body_layout
         self.blend_mode = QComboBox()
         self.blend_mode.addItem("Normal", "normal")
         self.blend_mode.addItem("Multiplicar", "multiply")
         self.blend_mode.addItem("Trama", "screen")
         self.blend_mode.addItem("Superponer", "overlay")
-        root.addWidget(self.blend_mode)
+        field_row(more, "Fusión", self.blend_mode, 150)
+        transfer_row = QHBoxLayout()
+        copy_button = ModernButton("Copiar", icon_name="copy")
+        paste_button = ModernButton("Pegar", icon_name="clipboard")
+        copy_button.clicked.connect(self.copy_requested.emit); paste_button.clicked.connect(self.paste_requested.emit)
+        transfer_row.addWidget(copy_button); transfer_row.addWidget(paste_button)
+        more.addLayout(transfer_row)
+        preset_row = QHBoxLayout()
+        self.preset_name = QLineEdit(); self.preset_name.setPlaceholderText("Nombre del preset")
+        save_preset = ModernButton("Guardar", "Accent")
+        save_preset.clicked.connect(self._save_preset)
+        preset_row.addWidget(self.preset_name, 1); preset_row.addWidget(save_preset)
+        more.addLayout(preset_row)
         reset = ModernButton("Restablecer efectos", icon_name="undo")
-        reset.clicked.connect(self._reset); root.addWidget(reset)
+        reset.clicked.connect(self._reset); more.addWidget(reset)
         root.addStretch()
 
         self._controls = [
@@ -176,6 +165,18 @@ class TextEffectsPanel(QScrollArea):
             )
             signal.connect(self._emit)
         self.clear_layer()
+
+    def _effect(self, root: QVBoxLayout, title: str) -> tuple[QCheckBox, QVBoxLayout]:
+        toggle = QCheckBox(title)
+        root.addWidget(toggle)
+        body = QFrame()
+        body.setObjectName("DisclosureBody")
+        layout = QVBoxLayout(body); layout.setContentsMargins(24, 0, 0, 8); layout.setSpacing(8)
+        body.hide()
+        root.addWidget(body)
+        toggle.toggled.connect(
+            lambda shown: body.setVisible(shown) if self._loading else reveal(toggle, body, shown))
+        return toggle, layout
 
     @staticmethod
     def _spin(low: int, high: int, suffix: str) -> QSpinBox:
@@ -212,6 +213,7 @@ class TextEffectsPanel(QScrollArea):
         self.layer_label.setText(
             f"Editando {selected_count} capas" if selected_count > 1 else f"Editando capa {index + 1:02}"
         )
+        self.layer_label.setVisible(selected_count > 1)
         self.stroke_enabled.setChecked(normalized["stroke_width"] > 0)
         self.stroke_width.setValue(max(1, normalized["stroke_width"] or 2))
         self.stroke2_enabled.setChecked(normalized["stroke2_enabled"])
@@ -234,7 +236,7 @@ class TextEffectsPanel(QScrollArea):
         self._loading = False
 
     def clear_layer(self) -> None:
-        self._layer_index = -1; self.layer_label.setText("Selecciona una capa de texto")
+        self._layer_index = -1; self.layer_label.setText("Selecciona una capa de texto"); self.layer_label.show()
         for control in getattr(self, "_controls", []): control.setEnabled(False)
 
     def values(self) -> dict:

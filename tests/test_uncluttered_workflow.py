@@ -36,21 +36,21 @@ def test_process_modes_are_visible_and_card_text_is_separated_from_icon(panel):
     assert all(button.isVisible() for button in panel.mode_buttons.values())
     card = panel.ocr_settings
     glyph = card.findChild(QLabel, "ActionCardIcon")
-    caption = card.findChild(QLabel, "ActionCardSubtitle")
     assert card.header.geometry().left() - glyph.geometry().right() >= 8
-    assert caption.geometry().left() == card.header.geometry().left()
+    # The explanation is in the tooltip, not in a second line.
+    assert card.summary.toolTip()
+    assert not panel.findChildren(QLabel, "ActionCardSubtitle")
     panel.mode_buttons["translation"].click()
     assert panel.current_mode == "translation"
     assert not panel.translate_provider.isVisible()
     assert panel._primary_buttons["translation"].isVisible()
     assert not panel.translation_settings.is_expanded()
-    assert panel.translation_settings.findChild(QLabel, "ActionCardSubtitle").isVisible()
     panel.mode_buttons["clean"].click()
     assert panel.current_mode == "clean"
     assert not panel.clean_provider.isVisible()
     assert panel._primary_buttons["clean"].isVisible()
     assert not panel.clean_settings.is_expanded()
-    assert panel.retouch_section.findChild(QLabel, "ActionCardSubtitle").isVisible()
+    assert panel.retouch_section.summary.toolTip()
     panel.mode_buttons["translation"].click()
     panel.translation_settings.header.click()
     assert panel.translate_provider.isVisible()

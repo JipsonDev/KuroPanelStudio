@@ -200,7 +200,8 @@ def test_reaching_enough_masks_is_announced_once(window):
 
 def test_a_ready_mask_does_not_take_the_keyboard_from_someone_typing(window):
     window.activateWindow()
-    field = window.images_panel.findChild(QLineEdit)
+    field = window.images_panel.search
+    field.show()  # it waits hidden while there are few pages
     field.setFocus()
     QApplication.processEvents()
     assert QApplication.focusWidget() is field

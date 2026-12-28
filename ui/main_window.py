@@ -507,7 +507,10 @@ class MainWindow(QMainWindow):
         self.status = StatusBar()
         self.task_progress.active_changed.connect(self.status.set_busy)
         self.status.set_refresh_interval(self.resource_policy.status_interval_ms)
-        root_layout.addWidget(self.status)
+        # It keeps measuring; the menu of the app shows it when someone asks.
+        self.status.setParent(root)
+        self.status.hide()
+        self.topbar.set_details_menu(self.status.details_menu)
         self.setCentralWidget(root)
         self.workspace = workspace
         self.tool_nav.tool_changed.connect(self._tool_changed)
@@ -1661,6 +1664,7 @@ class MainWindow(QMainWindow):
             self.text_panel.show_mixed_roles()
         if len(selected) > 1:
             self.text_panel.layer_label.setText(f"Editando {len(selected)} capas · los cambios de estilo se aplican en lote")
+            self.text_panel.layer_label.show()
 
     def _sync_script_panel(self) -> None:
         if hasattr(self, "script_panel"):
@@ -1978,9 +1982,7 @@ class MainWindow(QMainWindow):
             for patch in patches
         )
         self.ai_panel.set_quality_available(bool(counts.get("automatic", 0)), int(attention))
-        self.canvas_shell.compare_button.setEnabled(clean_available)
-        if not clean_available and self.canvas_shell.compare_button.isChecked():
-            self.canvas_shell.compare_button.setChecked(False)
+        self.canvas_shell.set_comparison_available(clean_available)
         self.layers.set_image_layers(
             bool(self.project.pages), clean_available, state, counts, retouch_states, history,
         )
@@ -3902,7 +3904,6 @@ class MainWindow(QMainWindow):
         self._strip_preview_generation += 1
         self.canvas_shell.canvas.clear_page()
         self.canvas_shell.page_label.setText("—  /  —")
-        self.inspector.update_page(0, 0)
         self.status.set_page("Sin imagen", 0, 0, "—")
         self.layers.set_image_layers(False, False, {})
         self.layers.set_source_layers([], {})
@@ -3966,7 +3967,6 @@ class MainWindow(QMainWindow):
             f"{index + 1}  /  {len(self.project.pages)}"
             + (" · Tira" if self.canvas_shell.canvas.strip_enabled else "")
         )
-        self.inspector.update_page(index, len(self.project.pages))
         if same_page:
             self.status.set_page(page.name, page.width, page.height, page.size_label)
         if self.tool_panel.currentWidget() is self.script_panel:
@@ -4441,7 +4441,7 @@ class MainWindow(QMainWindow):
                 self._render_page_layers(self._active_key())
             if applied:
                 self._record_history()
-            self.ai_panel.detection_status.setText(f"YOLO completado · {applied} página(s) procesadas")
+            self.ai_panel.set_detection_result(f"YOLO completado · {applied} página(s) procesadas")
 
         self._start_task(
             lambda progress, cancelled: detect_chapter(self.detector, pages, states, progress, cancelled),
@@ -6499,7 +6499,7 @@ class MainWindow(QMainWindow):
                 toast.place(right - width, max(8, bottom - toast.height()))
                 right -= width + 8
             return
-        bottom = self.height() - self.status.height() - 8
+        bottom = self.height() - 12
         for toast in reversed(self._active_toasts):
             toast.fit(300)
             bottom -= toast.height()

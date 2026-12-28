@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ui.widgets.controls import ModernButton, SectionTitle, Toggle
+from ui.widgets.controls import CollapsibleSection, ModernButton, Toggle
 
 
 class LayerTextEdit(QTextEdit):
@@ -38,16 +38,6 @@ class InspectorPanel(QFrame):
         root.setContentsMargins(12, 12, 12, 12)
         root.setSpacing(4)
 
-        page_header = QHBoxLayout()
-        page_header.setSpacing(6)
-        page_header.addWidget(SectionTitle("Página"))
-        page_header.addStretch()
-        self.page_label = QLabel("— / —")
-        self.page_label.setObjectName("InspectorPage")
-        self.page_label.setAlignment(Qt.AlignCenter)
-        page_header.addWidget(self.page_label)
-        root.addLayout(page_header)
-
         # Document navigation lives on the canvas; output belongs to the header.
         root.addWidget(self._build_layer_tab(), 1)
         self.format_choice = QComboBox(self)
@@ -60,10 +50,11 @@ class InspectorPanel(QFrame):
         page = QWidget()
         page.setObjectName("InspectorTabPage")
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 8, 0, 0)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
 
-        self.text_section = SectionTitle("Texto de la capa")
+        self.text_section = QLabel("Texto de la capa")
+        self.text_section.setObjectName("WorkflowHeading")
         layout.addWidget(self.text_section)
         self.ocr_source = QLabel("Selecciona una caja para ver su OCR original.")
         self.ocr_source.setObjectName("OCRSource")
@@ -71,33 +62,6 @@ class InspectorPanel(QFrame):
         self.ocr_source.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.ocr_source.setMaximumHeight(48)
         layout.addWidget(self.ocr_source)
-
-        ocr_header = QHBoxLayout()
-        ocr_header.addWidget(SectionTitle("OCR de la página"))
-        ocr_header.addStretch()
-        self.pending_text_label = QLabel("")
-        self.pending_text_label.setObjectName("Muted")
-        ocr_header.addWidget(self.pending_text_label)
-        layout.addLayout(ocr_header)
-        self.page_ocr = QTextEdit()
-        self.page_ocr.setObjectName("PageOCRSummary")
-        self.page_ocr.setReadOnly(True)
-        self.page_ocr.setPlaceholderText("El OCR completo aparecerá numerado aquí.")
-        self.page_ocr.setMinimumHeight(72)
-        self.page_ocr.setMaximumHeight(105)
-        layout.addWidget(self.page_ocr)
-        transfer_actions = QHBoxLayout()
-        transfer_actions.setSpacing(6)
-        copy_page = ModernButton("Copiar página", icon_name="clipboard")
-        copy_page.clicked.connect(lambda: self.action_requested.emit("copy_current"))
-        copy_chapter = ModernButton("Copiar capítulo")
-        copy_chapter.clicked.connect(lambda: self.action_requested.emit("copy_all"))
-        transfer_actions.addWidget(copy_page, 1)
-        transfer_actions.addWidget(copy_chapter, 1)
-        layout.addLayout(transfer_actions)
-        paste_text = ModernButton("Pegar y distribuir texto")
-        paste_text.clicked.connect(lambda: self.action_requested.emit("paste_ai"))
-        layout.addWidget(paste_text)
 
         self.text_editor = LayerTextEdit()
         self.text_editor.setObjectName("LayerTextEditor")
@@ -114,28 +78,57 @@ class InspectorPanel(QFrame):
         layout.addLayout(auto_row)
 
         text_actions = QHBoxLayout()
-        text_actions.setSpacing(6)
-        apply = ModernButton("Aplicar texto", "Primary")
-        apply.clicked.connect(lambda: self.action_requested.emit("apply_text"))
+        text_actions.setSpacing(8)
+        self.apply_button = ModernButton("Aplicar texto", "Primary")
+        self.apply_button.clicked.connect(lambda: self.action_requested.emit("apply_text"))
+        # With automatic application on there is nothing left to press.
+        self.apply_button.hide()
+        self.auto_apply.toggled.connect(lambda on: self.apply_button.setVisible(not on))
         clear = ModernButton("Vaciar")
         clear.clicked.connect(lambda: self.action_requested.emit("clear_text"))
-        text_actions.addWidget(apply, 2)
+        delete_selected = ModernButton("Eliminar caja", icon_name="trash")
+        delete_selected.setObjectName("DangerButton")
+        delete_selected.setToolTip("Eliminar las cajas seleccionadas")
+        delete_selected.clicked.connect(lambda: self.action_requested.emit("delete_selected"))
         text_actions.addWidget(clear, 1)
+        text_actions.addWidget(delete_selected, 1)
+        layout.addWidget(self.apply_button)
         layout.addLayout(text_actions)
 
-        layout.addSpacing(8)
-        layout.addWidget(SectionTitle("Gestión de cajas"))
+        self.page_section = CollapsibleSection("Texto de toda la página", False)
+        layout.addWidget(self.page_section)
+        whole = self.page_section.body_layout
+        self.pending_text_label = QLabel("")
+        self.pending_text_label.setObjectName("Muted")
+        self.pending_text_label.hide()
+        whole.addWidget(self.pending_text_label)
+        self.page_ocr = QTextEdit()
+        self.page_ocr.setObjectName("PageOCRSummary")
+        self.page_ocr.setReadOnly(True)
+        self.page_ocr.setPlaceholderText("El OCR completo aparecerá numerado aquí.")
+        self.page_ocr.setMinimumHeight(72)
+        self.page_ocr.setMaximumHeight(140)
+        whole.addWidget(self.page_ocr)
+        transfer_actions = QHBoxLayout()
+        transfer_actions.setSpacing(8)
+        for label, command in (("Copiar página", "copy_current"), ("Copiar capítulo", "copy_all")):
+            button = ModernButton(label)
+            button.clicked.connect(lambda _, value=command: self.action_requested.emit(value))
+            transfer_actions.addWidget(button, 1)
+        whole.addLayout(transfer_actions)
+        paste_text = ModernButton("Pegar y distribuir texto")
+        paste_text.clicked.connect(lambda: self.action_requested.emit("paste_ai"))
+        whole.addWidget(paste_text)
+
+        self.boxes_section = CollapsibleSection("Eliminar varias cajas", False)
+        layout.addWidget(self.boxes_section)
         remove_actions = QHBoxLayout()
-        remove_actions.setSpacing(6)
+        remove_actions.setSpacing(8)
         for label, command in (("Eliminar última", "delete_last"), ("Eliminar todas", "delete_all")):
             button = ModernButton(label)
             button.clicked.connect(lambda _, value=command: self.action_requested.emit(value))
             remove_actions.addWidget(button)
-        layout.addLayout(remove_actions)
-        delete_selected = ModernButton("Eliminar seleccionadas", icon_name="trash")
-        delete_selected.setObjectName("DangerButton")
-        delete_selected.clicked.connect(lambda: self.action_requested.emit("delete_selected"))
-        layout.addWidget(delete_selected)
+        self.boxes_section.body_layout.addLayout(remove_actions)
         layout.addStretch()
         return page
 
@@ -146,19 +139,16 @@ class InspectorPanel(QFrame):
         self._stage = str(text)
         self.set_progress(value)
 
-    def update_page(self, index: int, total: int) -> None:
-        self.page_label.setText(f"{index + 1} / {total}" if total else "— / —")
-
     def export_format(self) -> str:
         return self.format_choice.currentText()
 
     def set_layer_text(self, index: int, source: str, translated: str, number: int | None = None) -> None:
         box_number = int(number if number is not None else index + 1)
-        self.text_section.setText(f"Caja #{box_number:02} · OCR y traducción")
+        self.text_section.setText(f"Caja {box_number:02}")
         self.ocr_source.setProperty("kuro_i18n_ignore", bool(source))
         self.ocr_source.setText(
-            f"#{box_number:02}  {source}" if source
-            else f"#{box_number:02}  Sin OCR. Puedes escribir directamente el texto final."
+            source if source
+            else "Sin OCR. Puedes escribir directamente el texto final."
         )
         self.ocr_source.setToolTip(source)
         self.text_editor.blockSignals(True)
@@ -176,7 +166,9 @@ class InspectorPanel(QFrame):
     def set_page_ocr(self, text: str, pending: int = 0) -> None:
         self.page_ocr.setPlainText(str(text or ""))
         self.pending_text_label.setText(f"{pending} pendiente(s)" if pending else "")
+        self.pending_text_label.setVisible(bool(pending))
 
     def clear_page_ocr(self) -> None:
         self.page_ocr.clear()
         self.pending_text_label.clear()
+        self.pending_text_label.hide()

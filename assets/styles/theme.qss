@@ -69,7 +69,7 @@ QPushButton#DangerButton:disabled { color: @disabled; }
 QPushButton::menu-indicator { width: 0; height: 0; }
 QToolButton { border-radius: 8px; }
 QToolButton:focus { border: 1px solid @accent; }
-QToolButton#LayerMore { background: @bg3; border: 1px solid @bg3; padding: 4px 8px; }
+QToolButton#LayerMore { background: transparent; border: 1px solid transparent; padding: 0; }
 QToolButton#LayerMore:hover { background: @bg4; border-color: @bg4; }
 QToolButton#LayerMore:focus { border-color: @accent; }
 QToolButton#LayerMore:disabled { background: @bg2; color: @disabled; border-color: @divider; }
@@ -97,9 +97,9 @@ QTabBar::tab:focus { color: @accent; }
 QPushButton#Swatch { text-align: left; }
 
 /* Disclosure rows */
-QToolButton#DisclosureHeader { background: transparent; border: 0; border-top: 1px solid @divider; border-radius: 0; padding: 0 4px; text-align: left; font-weight: 600; min-height: 38px; }
+QToolButton#DisclosureHeader { background: transparent; border: 0; border-radius: 8px; padding: 0 4px; text-align: left; font-weight: 600; min-height: 34px; }
 QFrame#DisclosureBody, QFrame#ActionCardBody { background: transparent; border: 0; }
-QFrame#ActionCardHeader { background: transparent; border: 0; border-top: 1px solid @divider; }
+QFrame#ActionCardHeader { background: transparent; border: 0; border-radius: 8px; }
 QFrame#ActionCardHeader:hover { background: @bg3; }
 QPushButton#ActionCardButton, QPushButton#ActionCardButton:checked, QPushButton#ActionCardButton:hover { color: @text; background: transparent; border: 1px solid transparent; border-radius: 4px; font-weight: 600; text-align: left; padding: 0; min-height: 18px; }
 QPushButton#ActionCardButton:focus { border-color: @accent; }
@@ -111,6 +111,11 @@ QLineEdit:hover, QTextEdit:hover, QPlainTextEdit:hover, QComboBox:hover, QSpinBo
 QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: @accent; }
 QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled { background: @bg2; border-color: @divider; color: @disabled; }
 QTextEdit#PageOCRSummary { background: @bg1; border-color: @divider; color: @text2; }
+/* Pickers are filled like the buttons; only what is written into has a line. */
+QComboBox, QSpinBox, QDoubleSpinBox { background: @bg3; border-color: @bg3; }
+QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover { background: @bg4; border-color: @bg4; }
+QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: @accent; }
+QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled { background: @bg2; border-color: @divider; }
 QComboBox QLineEdit { border: 0; padding: 0; background: transparent; }
 QComboBox::drop-down { border: 0; width: 26px; }
 QComboBox::down-arrow { image: url("@icons/chevron-down.svg"); width: 12px; height: 12px; }
@@ -156,9 +161,9 @@ QListWidget#PageCards::item:selected:focus { background: @selected; border-color
 QWidget#PageCard { background: transparent; }
 QLabel#PageThumbnail { background: @bg3; border: 0; border-radius: 8px; }
 QLabel#PageName, QLabel#LayerName { font-weight: 600; }
-QLabel#PageStatusBadge { background: @bg3; border-radius: 4px; color: @text3; font-size: 11px; font-weight: 600; }
-QLabel#PageStatusBadge[done="true"] { background: @success_bg; color: @success; }
-QLabel#PageStatusBadge[error="true"] { background: @error_bg; color: @error; }
+QLabel#PageStatusBadge { background: @bg5; border-radius: 2px; }
+QLabel#PageStatusBadge[done="true"] { background: @success; }
+QLabel#PageStatusBadge[error="true"] { background: @error; border-radius: 9px; color: @on_accent; font-weight: 700; }
 
 /* Layers */
 QFrame#LayerRow, QFrame#ImageLayerRow { background: transparent; border: 1px solid transparent; border-radius: 8px; }

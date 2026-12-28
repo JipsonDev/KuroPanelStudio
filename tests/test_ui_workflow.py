@@ -1657,7 +1657,7 @@ class UIWorkflowTests(unittest.TestCase):
         ocr_page = panel.pages.widget(panel._mode_index["ocr"])
         labels = {button.text() for button in ocr_page.findChildren(QPushButton)}
         self.assertNotIn("Abrir imágenes", labels)
-        self.assertIn("Detectar cajas de la página", labels)
+        self.assertIn("Detectar cajas", panel.detect_button.text())
         self.assertNotIn("Pincel máscara", labels)
 
     def test_comparison_divider_clips_clean_result_to_the_right(self) -> None:

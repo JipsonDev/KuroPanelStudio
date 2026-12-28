@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QGridLayout, QGroupBox,
                                QHBoxLayout, QLabel, QScrollArea, QSlider,
                                QPushButton, QSizePolicy, QSpinBox, QStackedWidget, QToolButton,
@@ -36,7 +36,7 @@ class ActionCard(QWidget):
         self.summary.setObjectName("ActionCardHeader")
         self.summary.setCursor(Qt.PointingHandCursor)
         summary_layout = QHBoxLayout(self.summary)
-        summary_layout.setContentsMargins(4, 9, 4, 9)
+        summary_layout.setContentsMargins(4, 8, 4, 8)
         summary_layout.setSpacing(8)
         glyph = QLabel()
         glyph.setObjectName("ActionCardIcon")
@@ -54,11 +54,8 @@ class ActionCard(QWidget):
         self.header.setCursor(Qt.PointingHandCursor)
         self.header.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.header.setAccessibleName(title)
-        copy.addWidget(self.header, 0, Qt.AlignLeft)
-        caption = QLabel(subtitle)
-        caption.setObjectName("ActionCardSubtitle")
-        caption.setWordWrap(True)
-        copy.addWidget(caption)
+        self.summary.setToolTip(subtitle)
+        copy.addWidget(self.header, 0, Qt.AlignLeft | Qt.AlignVCenter)
         summary_layout.addLayout(copy, 1)
         self.chevron = QLabel()
         self.chevron.setFixedSize(18, 18)
@@ -335,6 +332,16 @@ class AIOptionsPanel(QScrollArea):
             label.setText(f"\u25cf  {text}")
             label.setToolTip(text)
             self._paint_state(label, state)
+            self._sync_status(mode)
+
+    def _sync_status(self, mode: str) -> None:
+        """Say something only when it matters.
+
+        «Configurar» on the button already tells that the provider is missing,
+        and a neutral state asks for nothing.
+        """
+        label = self._status_labels[mode]
+        label.setVisible(self.is_ready(mode) and label.property("state") != self.STATUS_NEUTRAL)
 
     @staticmethod
     def _paint_state(label: QLabel, state: str) -> None:
@@ -352,9 +359,13 @@ class AIOptionsPanel(QScrollArea):
             else:
                 button.setText("Configurar OCR" if mode == "ocr" else "Configurar traducción")
                 glyph = "settings"
-            button.setIcon(icon(glyph, color("on_accent"), 18))
+            if mode != "ocr":
+                button.setIcon(icon(glyph, color("on_accent"), 18))
             button.setToolTip(reason if not ready else "")
-            getattr(self, f"{mode}_scope").setEnabled(ready)
+            # Finding boxes needs no provider, so its scope stays open.
+            getattr(self, f"{mode}_scope").setEnabled(ready or mode == "ocr")
+            if mode in self._status_labels:
+                self._sync_status(mode)
 
     def is_ready(self, mode: str) -> bool:
         return self._ready.get(mode, True)
@@ -371,25 +382,7 @@ class AIOptionsPanel(QScrollArea):
         layout.setSpacing(12)
         return page, layout
 
-    def _heading(self, layout, title, description, icon_name=None):
-        heading_block = QWidget()
-        block = QVBoxLayout(heading_block)
-        block.setContentsMargins(0, 0, 0, 0)
-        block.setSpacing(4)
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        heading = QLabel(title)
-        heading.setObjectName("WorkflowHeading")
-        row.addWidget(heading)
-        row.addStretch()
-        block.addLayout(row)
-        hint = QLabel(description)
-        hint.setObjectName("Muted")
-        hint.setWordWrap(True)
-        block.addWidget(hint)
-        layout.addWidget(heading_block)
-
-    def _scope_action(self, layout, mode, title, actions):
+    def _scope_action(self, layout, mode, title, actions, before=None):
         footer = QFrame()
         footer.setObjectName("AIActionFooterPage")
         footer_layout = QVBoxLayout(footer)
@@ -412,7 +405,18 @@ class AIOptionsPanel(QScrollArea):
             scope.currentIndexChanged.connect(
                 lambda index: button.setText("Limpiar capítulo" if index == 2 else title)
             )
-        footer_layout.addWidget(button)
+        if before is None:
+            footer_layout.addWidget(button)
+        else:
+            # Two actions share the row: the names need all of it.
+            button.setIcon(QIcon())
+            button.setMinimumWidth(0)
+            button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            row.addWidget(before, 1)
+            row.addWidget(button, 1)
+            footer_layout.addLayout(row)
         self._primary_buttons[mode] = button
         self._primary_titles[mode] = title
         self._primary_actions[mode] = actions
@@ -427,6 +431,17 @@ class AIOptionsPanel(QScrollArea):
             # Straight to the tab with the keys, not to «Interfaz».
             self.action_requested.emit("settings_ocr" if mode == "ocr" else
                                        "settings_translation" if mode == "translation" else "settings")
+
+    def _detect_scope_follows(self, index: int) -> None:
+        # Boxes are found page by page, also when only one of them is to be read.
+        if index == 0:
+            blocked = self.detect_scope.blockSignals(True)
+            self.detect_scope.setCurrentIndex(0)
+            self.detect_scope.blockSignals(blocked)
+
+    def set_detection_result(self, text: str) -> None:
+        self.detection_status.setText(text)
+        self.detection_status.setVisible(bool(text))
 
     def set_scope(self, index: int) -> None:
         """One scope for every step: choosing «Todo el capítulo» once is enough.
@@ -466,6 +481,7 @@ class AIOptionsPanel(QScrollArea):
         status.setToolTip(text)
         status.setProperty("state", state)
         self._status_labels[mode] = status
+        status.setVisible(state != self.STATUS_NEUTRAL)
         return status
 
     @staticmethod
@@ -508,27 +524,30 @@ class AIOptionsPanel(QScrollArea):
         )
         self.process_chapter_button.clicked.connect(lambda: self.action_requested.emit("process_chapter"))
         layout.addWidget(self.process_chapter_button)
-        layout.addWidget(self._divider())
-        self._heading(layout, "Detectar cajas", "Detección local de texto, sin usar la API.")
+        # One scope for the whole step: this one follows the visible scope of
+        # the fixed footer, where both actions of the step live.
         self.detect_scope = self._combo(["Página actual", "Todo el capítulo"])
+        self.detect_scope.setParent(page)
+        self.detect_scope.hide()
         self.detect_scope.setProperty("kuro_i18n_choices", True)
         self.detect_scope.setItemData(0, "page")
         self.detect_scope.setItemData(1, "chapter")
         self.detect_scope.setAccessibleName("Alcance de detección YOLO")
-        layout.addWidget(self.detect_scope)
-        self.detect_button = ModernButton("Detectar cajas de la página", icon_name="scan")
+        self.detect_button = ModernButton("Detectar cajas")
+        self.detect_button.setMinimumHeight(36)
+        self.detect_button.setMinimumWidth(0)
+        self.detect_button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.detect_button.setToolTip(
+            "Busca el texto en este equipo, sin usar la API. En lote se conservan las páginas que ya tienen cajas."
+        )
         self.detect_button.clicked.connect(lambda: self.action_requested.emit(
             "run_yolo_all" if self.detect_scope.currentIndex() == 1 else "run_yolo"))
-        self.detect_scope.currentIndexChanged.connect(lambda index: self.detect_button.setText(
-            "Detectar cajas del capítulo" if index == 1 else "Detectar cajas de la página"))
         self.detect_scope.currentIndexChanged.connect(lambda index: self.set_scope(index + 1))
-        layout.addWidget(self.detect_button)
-        self.detection_status = QLabel("En lote se conservan las páginas que ya tienen cajas.")
+        self.detection_status = QLabel()
         self.detection_status.setObjectName("Muted")
         self.detection_status.setWordWrap(True)
+        self.detection_status.hide()
         layout.addWidget(self.detection_status)
-        layout.addWidget(self._divider())
-        self._heading(layout, "Reconocer texto · OCR", "Lee las cajas detectadas y reutiliza el OCR guardado.")
         self.ocr_settings = ActionCard("Proveedor y modelo", "Configura el motor de OCR", "chip")
         config = self.ocr_settings.body_layout
         self.ocr_provider = self._combo(list(OCR_PROVIDERS))
@@ -558,7 +577,8 @@ class AIOptionsPanel(QScrollArea):
         layout.addWidget(self._status("ocr", "Configura las credenciales del proveedor", self.STATUS_WARNING))
         action_stack = QVBoxLayout()
         action_stack.setSpacing(9)
-        self.ocr_scope = self._scope_action(action_stack, "ocr", "Leer texto", ("run_ocr_api_one", "run_ocr_api", "run_ocr_api_all"))
+        self.ocr_scope = self._scope_action(action_stack, "ocr", "Leer texto", ("run_ocr_api_one", "run_ocr_api", "run_ocr_api_all"), self.detect_button)
+        self.ocr_scope.currentIndexChanged.connect(self._detect_scope_follows)
         layout.addLayout(action_stack)
         reread = ModernButton("Releer caja seleccionada")
         reread.setToolTip("Realiza una nueva solicitud al proveedor, aunque haya OCR guardado")
@@ -592,7 +612,6 @@ class AIOptionsPanel(QScrollArea):
 
     def _translation_page(self) -> QWidget:
         page, layout = self._page_layout()
-        self._heading(layout, "Traducir diálogo", "Traduce el texto reconocido usando el glosario del proyecto.", "languages")
         self.translation_settings = ActionCard("Proveedor y modelo", "Configura el motor de traducción", "chip")
         config = self.translation_settings.body_layout
         self.translate_provider = self._combo([
@@ -641,9 +660,9 @@ class AIOptionsPanel(QScrollArea):
             "los globos donde el texto no cabe siguen reduciéndolo"
         )
         self.unify_font_button.clicked.connect(lambda: self.action_requested.emit("unify_font_size"))
-        layout.addWidget(self.unify_font_button)
         layout.addWidget(self.translation_settings)
-        self._add_text_options(layout, mode="translation", include_mask=False, include_manga=True)
+        self._add_text_options(
+            layout, mode="translation", include_mask=False, include_manga=True, extra=self.unify_font_button)
         layout.addStretch()
         return page
 
@@ -671,7 +690,6 @@ class AIOptionsPanel(QScrollArea):
     def _clean_page(self) -> QWidget:
         page, layout = self._page_layout()
         page_layout = layout
-        self._heading(layout, "Limpiar página", "Prepara la máscara, revisa los trazos y aplica la limpieza.", "eraser")
         self.clean_settings = ActionCard("Motor de limpieza", "Modelo local y rendimiento", "chip")
         # Do not expose the old remote selector: it never had an implementation.
         self.clean_provider = self._combo(["Local (AI)"])
@@ -939,13 +957,14 @@ class AIOptionsPanel(QScrollArea):
     # Only expose controls with a real consumer. Brush opacity belongs to the
     # retouch layer; OCR has no independent mask thickness or margin.
     # ------------------------------------------------------------------ #
-    def _add_text_options(self, layout: QVBoxLayout, mode: str, include_mask: bool, include_manga: bool) -> None:
+    def _add_text_options(self, layout: QVBoxLayout, mode: str, include_mask: bool, include_manga: bool,
+                          extra: QWidget | None = None) -> None:
         if mode != "clean":
-            section = ActionCard("Lectura y portapapeles", "Opciones de copia y formato", "clipboard")
+            section = ActionCard("Más opciones", "Sentido de lectura, copiar y pegar", "more")
             layout.addWidget(section)
             layout = section.body_layout
-        layout.addSpacing(2)
-        layout.addWidget(SectionTitle("Ajustes del pincel" if mode == "clean" else "Flujo y lectura"))
+            if extra is not None:
+                layout.addWidget(extra)
         if include_mask:
             brush = ModernButton("Pincel máscara", icon_name="eraser")
             brush.setMinimumWidth(0)

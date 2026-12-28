@@ -40,7 +40,10 @@ class TopBar(QFrame):
         self.subtitle.setObjectName("BrandCaption")
         brand_layout.addWidget(self.subtitle)
         self.subtitle.hide()
+        # The window title and the logo already say it.
+        brand_box.hide()
         layout.addWidget(brand_box)
+        layout.addSpacing(12)
         self.open_button = ModernButton("Abrir", "HeaderNav", icon_name="folder")
         self.open_button.setToolTip("Abrir capítulo (Ctrl+O) o archivo PSD/PSB")
         open_menu = QMenu(self.open_button)
@@ -107,6 +110,11 @@ class TopBar(QFrame):
         self.menu_button.setMenu(self.app_menu)
         layout.addWidget(self.menu_button)
 
+    def set_details_menu(self, menu: QMenu) -> None:
+        menu.setTitle("Detalles del sistema")
+        self.app_menu.addSeparator()
+        self.app_menu.addMenu(menu)
+
     def confirm_save(self) -> None:
         """Answer Ctrl+S on the button itself: a check for a moment."""
         self.save_button.setIcon(icon("check", color("success"), 18))
@@ -128,13 +136,11 @@ class TopBar(QFrame):
         """
         self.subtitle.hide()
         for step in range(6):
-            self.brand.setText("KuroPanel Studio" if step == 0 else "KuroPanel")
             # The tools keep their names the longest: the document actions are
             # three well-known icons with a tooltip.
             for button, text in ((self.open_button, "Abrir"), (self.save_button, "Guardar"), (self.export_button, "Exportar")):
                 button.setText(text if step < 2 else "")
                 button.setAccessibleName(text)
-            self.brand_box.setVisible(step not in (3, 5))
             if self.navigation is not None:
                 self.navigation.set_icon_only(step >= 4)
                 self.navigation.layout().activate()

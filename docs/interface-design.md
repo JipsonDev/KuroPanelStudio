@@ -13,12 +13,12 @@ Las capturas provienen de la ventana Qt real con una página de muestra original
   Editar, Procesar, Guión, Texto, Efectos y SFX. Cada uno abre su panel a la
   derecha. **Editar** abre el Inspector; **Procesar** abre OCR, Traducir y Limpiar.
 - Las páginas forman una tira bajo el lienzo, siempre visible. Las miniaturas se
-  decodifican en segundo plano. Se pueden ver en una fila o en varias, buscar,
-  filtrar por estado e invertir. La rueda del ratón recorre la tira. La selección
+  decodifican en segundo plano. El menú de tres puntos las muestra en varias
+  filas o invierte el orden; con más de ocho páginas aparecen buscar y filtrar. La rueda del ratón recorre la tira. La selección
   conserva el índice real del capítulo al invertir el orden.
 - OCR, Traducir y Limpiar mantienen la misma jerarquía: estado, proveedor,
   alcance, acción principal y tarjetas de ajustes. Cada tarjeta alinea icono,
-  título y descripción; los tres modos permanecen visibles arriba.
+  título y flecha, con la descripción al pasar el cursor; los tres modos permanecen visibles arriba.
 - OCR, traducción y limpieza muestran un selector de alcance (globo, página o
   capítulo) y una acción principal fijos al pie del panel, accesibles incluso
   en ventanas bajas. Proveedores, modelos y retoque manual están en secciones
@@ -30,10 +30,10 @@ Las capturas provienen de la ventana Qt real con una página de muestra original
 - Al estrechar la ventana, las acciones de la cabecera pasan a icono con nombre
   accesible y descripción emergente; si aún no caben, también las
   herramientas. En ventanas bajas la tira de páginas muestra tarjetas más pequeñas.
-- Capas usa desplazamiento vertical en ventanas bajas. La opacidad individual
-  ocupa una segunda línea dentro de cada capa y sigue siendo editable. La
-  acción **Renombrar** permanece visible y **Más** agrupa duplicar, mostrar,
-  bloquear, ordenar y eliminar con nombres claros. Sin cajas de texto, el panel
+- Capas usa desplazamiento vertical en ventanas bajas. Cada capa ocupa una línea.
+  El menú de tres puntos agrupa renombrar, duplicar, mostrar, bloquear, ordenar
+  y eliminar; un doble clic también renombra. La imagen limpia, los retoques y el
+  buscador aparecen cuando existen o hacen falta. Sin cajas de texto, el panel
   ofrece **Detectar cajas** en cuanto hay una página abierta.
 - Los nombres largos de página se acortan por el centro para conservar el número;
   el nombre completo y las dimensiones están en la descripción emergente.
@@ -44,8 +44,8 @@ Las capturas provienen de la ventana Qt real con una página de muestra original
 - Páginas puede filtrar por detección, OCR, traducción, limpieza y errores.
   **Siguiente pendiente** (`Ctrl+Alt+N`) avanza en orden del capítulo incluso
   cuando la vista de miniaturas está invertida.
-- La barra inferior muestra actividad y página; el botón **Detalles** ofrece
-  RAM, CPU, GPU y tiempos de operación sin llenar el pie de cifras.
+- **Detalles del sistema**, en el menú del engranaje, muestra la página, RAM,
+  CPU, GPU y tiempos de operación. No hay barra inferior.
 - **Enfoque** oculta los paneles auxiliares para ampliar el lienzo. Se activa
   desde la barra superior o con `Ctrl+Shift+F`; al salir recupera la distribución.
 - La barra superior mantiene Abrir, Guardar, historial, Exportar y el menú de

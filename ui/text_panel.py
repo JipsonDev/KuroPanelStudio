@@ -55,9 +55,6 @@ class TextOptionsPanel(QScrollArea):
         root.setContentsMargins(12, 12, 12, 16)
         root.setSpacing(8)
 
-        heading = QLabel("Herramientas de texto")
-        heading.setObjectName("WorkflowHeading")
-        root.addWidget(heading)
         self.layer_label = QLabel("Selecciona una capa de texto")
         self.layer_label.setObjectName("TextSelectionStatus")
         self.layer_label.setWordWrap(True)
@@ -123,10 +120,11 @@ class TextOptionsPanel(QScrollArea):
         self.balloon_kind_hint = QLabel("Usa la fuente asignada a ese tipo en el proyecto.")
         self.balloon_kind_hint.setObjectName("Muted")
         self.balloon_kind_hint.setWordWrap(True)
-        quick_grid.addWidget(self.balloon_kind_hint)
-        quick_header = QLabel("Estilos rápidos")
-        quick_header.setObjectName("Caption")
-        quick_grid.addWidget(quick_header)
+        # What was detected is told by the tooltip of the choice itself.
+        self.balloon_kind_hint.setParent(quick_card)
+        self.balloon_kind_hint.hide()
+        self.quick_section = CollapsibleSection("Estilos rápidos", False)
+        styles = self.quick_section.body_layout
         row1 = QHBoxLayout(); row1.setSpacing(8)
         self.btn_dialogue = ModernButton("Diálogo", "Secondary", icon_name="text")
         self.btn_dialogue.setToolTip("Estilo estándar para globos de diálogo (centrado, seminegrita, contorno)")
@@ -135,7 +133,7 @@ class TextOptionsPanel(QScrollArea):
         self.btn_shout.setToolTip("Estilo enérgico con mayúsculas y doble trazo para acción o gritos")
         self.btn_shout.clicked.connect(lambda: self._apply_quick_preset("shout"))
         row1.addWidget(self.btn_dialogue, 1); row1.addWidget(self.btn_shout, 1)
-        quick_grid.addLayout(row1)
+        styles.addLayout(row1)
         row2 = QHBoxLayout(); row2.setSpacing(8)
         self.btn_thought = ModernButton("Pensamiento", "Secondary", icon_name="moon")
         self.btn_thought.setToolTip("Estilo cursiva suave con resplandor para pensamientos")
@@ -144,11 +142,11 @@ class TextOptionsPanel(QScrollArea):
         self.btn_whisper.setToolTip("Estilo ligero y suave para susurros o voces bajas")
         self.btn_whisper.clicked.connect(lambda: self._apply_quick_preset("whisper"))
         row2.addWidget(self.btn_thought, 1); row2.addWidget(self.btn_whisper, 1)
-        quick_grid.addLayout(row2)
+        styles.addLayout(row2)
         self.btn_narrator = ModernButton("Narración", "Secondary", icon_name="script")
         self.btn_narrator.setToolTip("Estilo para cuadros de narración y carteles")
         self.btn_narrator.clicked.connect(lambda: self._apply_quick_preset("narrator"))
-        quick_grid.addWidget(self.btn_narrator)
+        styles.addWidget(self.btn_narrator)
         for button in (self.btn_dialogue, self.btn_shout, self.btn_thought, self.btn_whisper, self.btn_narrator):
             button.setMinimumHeight(34)
             button.setIconSize(QSize(17, 17))
@@ -212,7 +210,7 @@ class TextOptionsPanel(QScrollArea):
         self.size_label = QLabel("Tamaño máximo")
         self.size = self._spin(6, 300, " px")
         self.auto_fit = QCheckBox("Ajustar fuente automáticamente")
-        self.fit_now = ModernButton("Ajustar texto ahora", "Primary", icon_name="scan")
+        self.fit_now = ModernButton("Ajustar texto ahora", icon_name="scan")
         self.fit_now.setToolTip("Calcula una vez el mayor tamaño que cabe y vuelve inmediatamente al modo manual.")
         self.fit_now.clicked.connect(self.fit_requested.emit)
         self.text_color = self._color_control("Color del texto", "#111111", font_layout)
@@ -256,22 +254,23 @@ class TextOptionsPanel(QScrollArea):
         self.layout_hint = QLabel("El texto se centra y mantiene distancia del borde detectado.")
         self.layout_hint.setObjectName("Muted")
         self.layout_hint.setWordWrap(True)
-        composition_layout.addWidget(self.layout_hint)
+        self.layout_hint.setParent(self.composition_section)
+        self.layout_hint.hide()
         self.balloon_shape_label = QLabel("Forma de adaptación")
-        composition_layout.addWidget(self.balloon_shape_label)
+        advanced_layout.addWidget(self.balloon_shape_label)
         self.balloon_shape = QComboBox()
         self.balloon_shape.addItem("Automático (según el globo)", "auto")
         self.balloon_shape.addItem("Ovalado / Elipse (Diálogo)", "ellipse")
         self.balloon_shape.addItem("Diamante / Puntiagudo (Gritos)", "diamond")
         self.balloon_shape.addItem("Rectangular (Cuadros)", "rectangle")
         self.balloon_shape.setProperty("kuro_i18n_choices", True)
-        composition_layout.addWidget(self.balloon_shape)
+        advanced_layout.addWidget(self.balloon_shape)
         self.balloon_padding_label = QLabel("Margen mínimo del globo")
         self.balloon_padding = self._spin(2, 80, " px")
         self.balloon_padding.setToolTip("El programa aumenta este margen en globos grandes o con contornos gruesos para que las letras no toquen el borde.")
-        field_row(composition_layout, self.balloon_padding_label, self.balloon_padding)
+        field_row(advanced_layout, self.balloon_padding_label, self.balloon_padding)
         self.optical_center = QCheckBox("Centrado óptico")
-        composition_layout.addWidget(self.optical_center)
+        advanced_layout.addWidget(self.optical_center)
         composition_layout.addWidget(self.fit_now)
         field_row(advanced_layout, "Interlineado", self.spacing)
 
@@ -346,14 +345,14 @@ class TextOptionsPanel(QScrollArea):
         preset_row.addWidget(save_preset)
         preset_layout.addLayout(preset_row)
         for section in (
-            self.composition_section, self.font_section, self.advanced_section,
+            self.composition_section, self.quick_section, self.font_section, self.advanced_section,
             self.profile_section, self.preset_section,
         ):
             root.addWidget(section)
 
         for section in (
             self.profile_section, self.font_section, self.composition_section,
-            self.advanced_section, self.preset_section,
+            self.advanced_section, self.preset_section, self.quick_section,
         ):
             section.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             section.header.setMinimumWidth(0)
@@ -425,7 +424,10 @@ class TextOptionsPanel(QScrollArea):
             hint = "El texto se centra y mantiene distancia del borde detectado."
         else:
             hint = "El texto usa la caja rectangular y su margen interior."
+        # While the size follows the text there is nothing to adjust by hand.
+        self.fit_now.setVisible(not self.auto_fit.isChecked())
         self.layout_hint.setText(hint)
+        self.balloon_fit.setToolTip(hint)
 
     def _apply_quick_preset(self, preset_key: str) -> None:
         if self._loading or self._layer_index < 0:
@@ -564,6 +566,7 @@ class TextOptionsPanel(QScrollArea):
         self._layer_index = index
         self._set_editing_enabled(True)
         self.layer_label.setText(f"Editando capa {index + 1:02} · los cambios se ven en tiempo real")
+        self.layer_label.hide()
         normalized = TypographyManager.normalized(style)
         select_font_family(self.family, normalized["font_family"])
         self._font_file = str(normalized.get("font_file", ""))
@@ -629,6 +632,7 @@ class TextOptionsPanel(QScrollArea):
         self._layer_index = -1
         self.show_learned("")
         self.layer_label.setText("Selecciona una capa de texto")
+        self.layer_label.show()
         self._show_quick_preset("")
         self.set_balloon_kind("dialogue", False)
         self._set_editing_enabled(False)
@@ -642,6 +646,7 @@ class TextOptionsPanel(QScrollArea):
             "Usa la fuente asignada a ese tipo en el proyecto."
             if manual else f"Detectado: {names.get(kind, 'Diálogo')} · puedes corregirlo aquí."
         )
+        self.balloon_kind.setToolTip(self.balloon_kind_hint.text())
         self._loading = False
 
     def _emit_balloon_kind(self, *_args) -> None:

@@ -3,8 +3,10 @@
 ## Sin publicar
 
 - **Interfaz nueva, clara y con otra estructura.** Las herramientas pasan a una barra arriba, las páginas del capítulo quedan siempre a la vista en una tira bajo el lienzo y el panel derecho muestra la herramienta elegida. Paneles blancos redondeados, azul para lo seleccionado y la acción principal. Los comandos y atajos hacen lo mismo que antes.
+- **Menos cosas a la vista.** Se quitan los títulos y explicaciones repetidos (quedan al pasar el cursor), la barra de estado y los controles que aún no hacen falta: *Comparar* aparece al haber limpieza, los buscadores con más de 8 páginas, capas o diálogos, y los ajustes de cada efecto al activarlo. OCR usa un solo alcance para detectar y leer.
+- **Dónde quedó cada cosa:** *Detalles del sistema* en el menú del engranaje; varias filas e invertir orden en el menú de *Páginas*; renombrar capa en el menú de *Capas*; copiar, pegar, sentido de lectura e igualar tamaño de letra en *Más opciones*; copiar la página y eliminar todas las cajas en las secciones de *Editar*.
 - **Capas** está ahora en la barra de herramientas y se abre a la derecha.
-- **El estado de cada página (D, O, L, T, R) se ve siempre** en su tarjeta, y la miniatura llena la tarjeta también en páginas muy largas. La tira se puede ampliar a varias filas.
+- **El avance de cada página se ve en su tarjeta** como una línea de cinco pasos (detectar, OCR, limpiar, traducir, rotular), y la miniatura llena la tarjeta también en páginas muy largas. La tira se puede ampliar a varias filas.
 - Los valores numéricos de Texto, Efectos, SFX y Marca de agua van en una sola línea.
 - **Microinteracciones**: la herramienta activa y OCR, Traducir y Limpiar se deslizan, las secciones se despliegan, el progreso avanza sin saltos y Guardar responde con una marca. Se desactivan si Windows tiene apagados los efectos de animación o con el perfil *Bajo consumo*.
 - Corregido: en Capas, el ojo y el candado podían quedar fuera del panel, y «Abrir» parecía seleccionado al iniciar.

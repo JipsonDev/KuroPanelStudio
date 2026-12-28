@@ -4083,7 +4083,7 @@ class CanvasShell(QFrame):
         toolbar.setContentsMargins(4, 3, 4, 3)
         toolbar.setSpacing(2)
         self.canvas = CanvasView()
-        for label, icon_name, tip, action in (("", "zoom-in", "Acercar", lambda: self.active_view().zoom_in()), ("", "zoom-out", "Alejar", lambda: self.active_view().zoom_out()), ("Ajustar", None, "Ajustar imagen", lambda: self.active_view().fit_image())):
+        for label, icon_name, tip, action in (("", "minus", "Alejar", lambda: self.active_view().zoom_out()), ("", "plus", "Acercar", lambda: self.active_view().zoom_in()), ("Ajustar", None, "Ajustar imagen", lambda: self.active_view().fit_image())):
             button = ModernButton(label, icon_name=icon_name)
             button.setObjectName("CanvasTool")
             button.setToolTip(tip)
@@ -4096,14 +4096,8 @@ class CanvasShell(QFrame):
         self.zoom_label.setObjectName("CanvasZoom")
         self.zoom_label.setToolTip("Restablecer zoom al 100%")
         self.zoom_label.clicked.connect(lambda: self.active_view().set_zoom(100))
-        self.zoom_label.setFixedSize(60, 28)
-        toolbar.addWidget(self.zoom_label)
-        separator = QFrame()
-        separator.setObjectName("ToolSeparator")
-        separator.setFixedSize(1, 16)
-        toolbar.addSpacing(6)
-        toolbar.addWidget(separator, 0, Qt.AlignVCenter)
-        toolbar.addSpacing(6)
+        self.zoom_label.setFixedSize(52, 28)
+        toolbar.insertWidget(1, self.zoom_label)
         self.compare_button = ModernButton("Comparar", icon_name="eye")
         self.compare_button.setObjectName("CanvasCompare")
         self.compare_button.setFixedHeight(28)
@@ -4112,6 +4106,7 @@ class CanvasShell(QFrame):
         self.compare_button.setAccessibleName("Comparar original y limpieza")
         self.compare_button.toggled.connect(self.canvas.set_comparison_mode)
         toolbar.addWidget(self.compare_button)
+        self.set_comparison_available(False)
         self.strip_button = ModernButton("Tira continua")
         self.strip_button.setObjectName("CanvasTool")
         self.strip_button.setFixedHeight(28)
@@ -4173,6 +4168,13 @@ class CanvasShell(QFrame):
             self.canvas if ready else self.welcome))
         layout.addWidget(stage, 1)
         self.canvas.zoom_changed.connect(lambda value: self.zoom_label.setText(f"{value}%"))
+
+    def set_comparison_available(self, available: bool) -> None:
+        """Comparing needs a cleaned page; until then the button only distracts."""
+        if not available and self.compare_button.isChecked():
+            self.compare_button.setChecked(False)
+        self.compare_button.setEnabled(available)
+        self.compare_button.setVisible(available)
 
     def active_view(self):
         return self.canvas

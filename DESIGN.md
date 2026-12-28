@@ -6,13 +6,22 @@ contenido del lienzo tiene prioridad sobre los controles.
 ## Estructura
 
 De arriba abajo: cabecera con el documento, las herramientas y la configuración;
-página y panel de la herramienta; tira de páginas; estado.
+página y panel de la herramienta; tira de páginas.
 
 - Las siete herramientas (Capas, Editar, Procesar, Guión, Texto, Efectos, SFX)
   están en una barra en el centro de la cabecera y cambian el panel derecho.
 - Las páginas del capítulo quedan siempre a la vista bajo el lienzo. No son una
   herramienta: no ocupan el panel ni hay que ir a buscarlas.
 - El lienzo y el panel son dos superficies redondeadas con 12 px entre ellas.
+
+## Solo lo que hace falta
+
+- El título de un panel no repite el nombre de la herramienta ya marcada arriba.
+- Una explicación va en la descripción emergente, no en una línea fija.
+- Un control sin efecto en ese momento no se muestra: los ajustes de un efecto
+  apagado, *Comparar* sin limpieza, o un buscador con ocho elementos o menos.
+- Lo que está activo nunca se oculta: un filtro puesto, una capa bloqueada, un error.
+- Lo ocasional va en una sección plegada o en el menú de tres puntos del panel.
 
 ## Sistema visual
 
@@ -32,7 +41,8 @@ No se escriben colores sueltos en los paneles.
   22 px para el inicio y los diálogos. Etiquetas en minúscula, sin mayúsculas.
 - Radio de 4 px en insignias, 8 px en controles, 10 px en tarjetas y 14 px en
   paneles. Espaciado de 4/8/12/16 px.
-- Cabecera de 60 px y estado de 28 px. Al estrechar la ventana, primero pasan a
+- Los selectores van rellenos como los botones; solo lo que se escribe lleva línea.
+- Cabecera de 60 px. Al estrechar la ventana, primero pasan a
   icono Abrir, Guardar y Exportar; si aún no caben, también las herramientas.
 - Un valor corto va en la misma línea que su nombre (`field_row`).
 

@@ -13,6 +13,7 @@ from core.project_manager import Page
 from ui.images_panel import ImagesPanel, ImageListItem
 from ui.layers_panel import LayersPanel
 from ui.main_window import MainWindow
+from ui.effects_panel import TextEffectsPanel
 from ui.status_bar import StatusBar
 from ui.task_progress import TaskProgress
 from ui.tool_nav import ToolNav
@@ -44,15 +45,15 @@ def test_page_search_filter_reverse_and_selection_use_chapter_indices(app, tmp_p
     panel.search.setText("canvas_03")
     assert sum(not panel.list.item(i).isHidden() for i in range(12)) == 1
     panel.search.clear()
-    panel.sort_button.click()
+    panel.sort_action.trigger()
     assert panel.list.itemWidget(panel.list.item(0)).name.full_text == "canvas_11.png"
     panel.list.setCurrentRow(3)  # Public API stays in project order.
     assert received[-1] == 3
     assert panel.list.currentRow() == 8
-    panel.grid_button.click()
-    assert panel.grid_button.isChecked()
-    panel.list_button.click()
-    assert panel.list_button.isChecked()
+    panel.grid_action.trigger()
+    assert panel.list.isWrapping()
+    panel.grid_action.trigger()
+    assert not panel.list.isWrapping()
     panel.request_visible_thumbnails()
     assert len(panel._loaded_thumbnails) < len(pages)
     visible_row = panel.list.itemWidget(panel.list.item(panel.list.currentRow()))
@@ -112,7 +113,7 @@ def test_pending_page_filters_and_next_navigation(app, tmp_path):
     panel.filter.setCurrentText("Pendiente traducción")
     panel.next_pending.click()
     assert panel.list.currentRow() == 2
-    panel.sort_button.click()
+    panel.sort_action.trigger()
     panel.next_pending.click()
     assert panel.list.currentRow() == panel.list.source_to_row[2]
     panel.filter.setCurrentText("Con error")
@@ -160,11 +161,11 @@ def test_page_strip_is_one_row_grid_wraps_and_low_window_shrinks_it(app):
     strip = panel.height()
     assert len(tops()) == 1
     assert panel.list.horizontalScrollBar().maximum() > 0
-    panel.grid_button.click()
+    panel.grid_action.trigger()
     app.processEvents()
     assert len(tops()) > 1
     assert panel.height() > strip
-    panel.list_button.click()
+    panel.grid_action.trigger()
     panel.set_short(True)
     app.processEvents()
     assert panel.height() < strip
@@ -175,13 +176,20 @@ def test_page_strip_is_one_row_grid_wraps_and_low_window_shrinks_it(app):
 def test_layers_scroll_in_compact_workspace_without_row_overlap(app):
     layers = LayersPanel()
     # The real page strip: its height is what leaves the layers short of room.
-    workspace = EditorWorkspace(ImagesPanel([], ImageManager()), layers, QWidget(), QLabel("Herramientas"), QWidget())
+    workspace = EditorWorkspace(
+        ImagesPanel([Page("p.png", None, 800, 1200)], ImageManager()), layers, QWidget(), QLabel("Herramientas"), QWidget())
     workspace.resize(720, 440)
     workspace.adapt_to_width(720)
     workspace.show()
     workspace.show_panel(workspace.layers_scroll)
+    layers.set_image_layers(True, True, {})
+    layers.set_regions([{"id": str(i), "x": 2, "y": 3, "width": 80, "height": 40} for i in range(12)])
     app.processEvents()
     assert workspace.layers_scroll.verticalScrollBar().maximum() > 0
+    rects = [layers.layers.visualItemRect(layers.layers.item(i)) for i in range(12)]
+    assert all(a.bottom() < b.top() for a, b in zip(rects, rects[1:]))
+    row = layers.layers.itemWidget(layers.layers.item(0))
+    assert row.height() <= rects[0].height()
     assert layers.original_layer.geometry().bottom() < layers.clean_layer.geometry().top()
     assert layers.original_layer.opacity.isVisibleTo(layers)
     workspace.close()
@@ -198,7 +206,7 @@ def test_layers_fit_a_narrow_document_panel(app):
     assert layers.width() <= scroll.viewport().width()
     assert layers.original_layer.eye.geometry().right() <= layers.original_layer.width()
     assert layers.more_button.geometry().right() <= layers.width()
-    assert layers.rename_button.text() == "Renombrar"
+    assert layers.more_actions["rename"].text() == "Renombrar capa…"
     scroll.close()
 
 
@@ -251,6 +259,35 @@ def test_tool_bar_tracks_the_open_document_tools_and_inspector(app, tmp_path, mo
         window.close()
 
 
+def test_only_what_is_useful_now_is_on_screen(app):
+    pages = [Page(f"p{index:02}.png", None, 800, 1200) for index in range(12)]
+    strip = ImagesPanel(pages[:3], ImageManager())
+    assert strip.search.isHidden() and strip._filter_row.isHidden()
+    strip.filter.setCurrentIndex(1)
+    assert not strip._filter_row.isHidden()  # an active filter is always in sight
+    strip.filter.setCurrentIndex(0)
+    strip.refresh_pages([])
+    assert strip.height() == 0  # no chapter, no empty strip
+    strip.refresh_pages(pages)
+    assert strip.height() > 0
+    assert not strip.search.isHidden() and not strip._filter_row.isHidden()
+    strip.close()
+    layers = LayersPanel()
+    layers.set_image_layers(True, False, {})
+    assert layers.clean_layer.isHidden() and layers.retouch_section.isHidden()
+    layers.set_image_layers(True, True, {}, {}, {"paint": {"locked": True}})
+    assert not layers.clean_layer.isHidden()
+    assert not layers.retouch_section.isHidden()  # it can still be unlocked
+    layers.close()
+    effects = TextEffectsPanel()
+    effects.set_layer(0, {"stroke_width": 3, "glow_enabled": False})
+    assert effects.stroke_width.isVisibleTo(effects)
+    assert not effects.glow_radius.isVisibleTo(effects)
+    effects.glow_enabled.setChecked(True)
+    assert effects.glow_radius.isVisibleTo(effects)
+    effects.close()
+
+
 def test_status_details_keep_diagnostics_available_without_crowding_the_strip(app):
     bar = StatusBar()
     bar.resize(720, 38)
@@ -289,3 +326,17 @@ def test_header_actions_and_progress_banner_stay_functional(app):
     progress.dismiss.click()
     assert progress.isHidden()
     bar.close()
+
+
+def test_the_mark_of_the_active_tool_stays_on_its_button_when_the_bar_shrinks(app):
+    nav = ToolNav()
+    nav.set_tool("Texto")
+    nav.show()
+    app.processEvents()
+    button = next(button for button in nav.buttons if button.tool_name == "Texto")
+    for icon_only in (True, False):
+        nav.set_icon_only(icon_only)
+        nav.adjustSize()
+        nav.grab()
+        assert nav._thumb.toRect() == button.geometry()
+    nav.close()

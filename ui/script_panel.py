@@ -178,10 +178,6 @@ class ScriptPanel(QScrollArea):
         root.setContentsMargins(12, 12, 12, 12)
         root.setSpacing(8)
 
-        heading = QLabel("Guión y Traducción")
-        heading.setObjectName("WorkflowHeading")
-        root.addWidget(heading)
-
         # Stats and Page Actions
         stats_layout = QHBoxLayout()
         self.stats_label = QLabel("0 diálogos")
@@ -201,20 +197,12 @@ class ScriptPanel(QScrollArea):
 
         root.addLayout(stats_layout)
 
-        queue_card = QFrame()
-        queue_card.setObjectName("TranslationQueueCard")
-        queue_layout = QVBoxLayout(queue_card)
-        queue_layout.setContentsMargins(10, 10, 10, 10)
-        queue_layout.setSpacing(8)
-        queue_title = QLabel("Traducciones para cajas nuevas")
-        queue_title.setObjectName("CardTitle")
-        queue_layout.addWidget(queue_title)
-        queue_hint = QLabel("Pega una entrada por línea o separa párrafos con una línea vacía. Se omiten los números.")
-        queue_hint.setObjectName("Muted")
-        queue_hint.setWordWrap(True)
-        queue_layout.addWidget(queue_hint)
+        self.queue_section = CollapsibleSection("Traducciones para cajas nuevas", False)
+        queue_layout = self.queue_section.body_layout
         self.queue_input = QPlainTextEdit()
         self.queue_input.setPlaceholderText("1. Primera traducción\n2. Segunda traducción")
+        self.queue_input.setToolTip(
+            "Pega una entrada por línea o separa párrafos con una línea vacía. Se omiten los números.")
         self.queue_input.setMinimumHeight(100)
         self.queue_input.setMaximumHeight(180)
         queue_layout.addWidget(self.queue_input)
@@ -237,7 +225,7 @@ class ScriptPanel(QScrollArea):
         self.queue_list.setFocusPolicy(Qt.NoFocus)
         self.queue_list.setObjectName("QueueList")
         queue_layout.addWidget(self.queue_list)
-        root.addWidget(queue_card)
+        root.addWidget(self.queue_section)
 
         # Collapsible Find & Replace Section
         self.find_section = CollapsibleSection("Búsqueda y Reemplazo", False)
@@ -290,14 +278,11 @@ class ScriptPanel(QScrollArea):
         root.addWidget(self.find_section)
 
         # Dialogue Cards Container
-        dialogues_header = QLabel("Diálogos de la página")
-        dialogues_header.setObjectName("Caption")
-        root.addWidget(dialogues_header)
-
-        # Filter bar
+        # Filter bar, only when there are enough dialogues to look for one
         self.filter_input = QLineEdit()
         self.filter_input.setPlaceholderText("Filtrar diálogos...")
         self.filter_input.textChanged.connect(self._filter_cards)
+        self.filter_input.hide()
         root.addWidget(self.filter_input)
 
         self.cards_container = QVBoxLayout()
@@ -319,6 +304,9 @@ class ScriptPanel(QScrollArea):
         count = len(pending)
         self.queue_status.setText(f"{count} traducciones pendientes")
         self.btn_clear_queue.setEnabled(bool(count))
+        self.queue_status.setVisible(bool(count))
+        if count:
+            self.queue_section.set_expanded(True)
         self.queue_list.setUpdatesEnabled(False)
         try:
             self.queue_list.clear()
@@ -384,6 +372,7 @@ class ScriptPanel(QScrollArea):
             self.widget().setUpdatesEnabled(updates_enabled)
 
         total = len(regions)
+        self.filter_input.setVisible(total > 8 or bool(self.filter_input.text()))
         self.stats_label.setText(f"{total} diálogos · {translated_count} traducidos")
 
     def select_region(self, region_id: str) -> None:
