@@ -17,6 +17,8 @@ class ContextImportDialog(QDialog):
         self.setWindowTitle(f"Importar contexto · {project}")
         self.setMinimumSize(640, 600)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 20, 20, 16)
+        layout.setSpacing(10)
 
         step_one = QLabel(
             f"<b>1. Prompt para obtener el contexto.</b> Cópialo o guárdalo y envíalo en el chat "
@@ -65,6 +67,7 @@ class ContextImportDialog(QDialog):
         note.setWordWrap(True)
         layout.addWidget(note)
         buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Cancel).setText("Cancelar")
         self.import_button = buttons.addButton("Importar al proyecto", QDialogButtonBox.AcceptRole)
         self.import_button.setObjectName("Primary")
         self.import_button.setEnabled(False)

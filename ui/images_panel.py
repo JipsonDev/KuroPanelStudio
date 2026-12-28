@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import deque
 
 from PySide6.QtCore import QPointF, QRectF, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QHBoxLayout,
                                QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem,
                                QMenu, QSizePolicy, QVBoxLayout, QWidget)
@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QHBoxLayout
 from core.image_manager import ImageManager
 from core.project_manager import Page
 from ui.theme import color
-from ui.widgets.controls import ModernButton, StatusBadge
+from ui.widgets.controls import ModernButton, StatusBadge, restyle
 from ui.widgets.icons import icon
 
 
@@ -28,16 +28,6 @@ class ProjectImageList(QListWidget):
     def setCurrentRow(self, source_index: int) -> None:
         # MainWindow works in chapter order even when this view is reversed.
         super().setCurrentRow(self.source_to_row.get(source_index, source_index))
-
-    def wheelEvent(self, event) -> None:
-        # In the strip the wheel moves along the chapter.
-        bar = self.horizontalScrollBar()
-        delta = event.angleDelta()
-        if not self.isWrapping() and bar.maximum() and not delta.x():
-            bar.setValue(bar.value() - delta.y())
-            event.accept()
-            return
-        super().wheelEvent(event)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -80,7 +70,7 @@ class ThumbnailTask(QRunnable):
 
     def run(self) -> None:
         try:
-            image = self.manager.thumbnail_image(self.path, 128)
+            image = self.manager.thumbnail_image(self.path, 192)
         except (OSError, ValueError, RuntimeError):
             image = None
         self.finished.emit(self.index, self.generation, image)
@@ -125,13 +115,13 @@ class ImageListItem(QWidget):
         ("error", "Error de proceso en esta página"),
     )
 
-    CARD = QSize(80, 118)
-    SHORT_CARD = QSize(60, 84)
+    CARD = QSize(100, 154)
+    SHORT_CARD = QSize(64, 104)
 
     def __init__(self, page: Page) -> None:
         super().__init__()
         self.setObjectName("PageCard")
-        layout = QVBoxLayout(self); layout.setContentsMargins(4, 4, 4, 3); layout.setSpacing(4)
+        layout = QVBoxLayout(self); layout.setContentsMargins(4, 4, 4, 4); layout.setSpacing(4)
         self.thumbnail = QLabel()
         self.thumbnail.setObjectName("PageThumbnail")
         self.thumbnail.setAlignment(Qt.AlignCenter)
@@ -190,13 +180,21 @@ class ImageListItem(QWidget):
         super().leaveEvent(event)
 
     def set_short(self, short: bool) -> None:
-        """A low window shows the picture and the name; the steps wait."""
+        """A narrow window shows a smaller picture and the name; the steps wait."""
         size = self.SHORT_CARD if short else self.CARD
         self.setFixedSize(size)
-        self.thumbnail.setFixedSize(size.width() - 8, 60 if short else 84)
+        self.thumbnail.setFixedSize(size.width() - 8, 72 if short else 118)
         self.more.move(size.width() - 28, 8)
         self._short = short
         self._show_steps()
+        if self._thumbnail_pixmap is not None:
+            self.set_thumbnail(self._thumbnail_pixmap)
+
+    def set_current(self, current: bool) -> None:
+        if bool(self.property("current")) == current:
+            return
+        self.setProperty("current", current)
+        restyle(self)
         if self._thumbnail_pixmap is not None:
             self.set_thumbnail(self._thumbnail_pixmap)
 
@@ -227,10 +225,13 @@ class ImageListItem(QWidget):
         shape.addRoundedRect(area, 4, 4)
         painter.setClipPath(shape)
         painter.drawPixmap(QPointF((size.width() - filled.width() / scale) / 2, 0), filled)
-        # White pages need an edge on the white strip.
         painter.setClipping(False)
-        painter.setPen(QColor(color("page_edge")))
-        painter.drawRoundedRect(area.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4)
+        if self.property("current"):
+            painter.setPen(QPen(QColor(color("accent")), 2))
+            painter.drawRoundedRect(area.adjusted(1, 1, -1, -1), 4, 4)
+        else:
+            # Dimmed, so the page being edited stands out in the column.
+            painter.fillPath(shape, QColor(0, 0, 0, 70))
         painter.end()
         self.thumbnail.setPixmap(picture)
 
@@ -275,12 +276,11 @@ class ImagesPanel(QFrame):
         self.pages = pages
         self.image_manager = image_manager
         self._short = False
-        self._arranged_width = -1
-        outer = QHBoxLayout(self); outer.setContentsMargins(14, 6, 8, 2); outer.setSpacing(8)
+        outer = QVBoxLayout(self); outer.setContentsMargins(0, 0, 0, 0); outer.setSpacing(0)
         controls = QWidget()
         self._controls = controls
         outer.addWidget(controls)
-        layout = QVBoxLayout(controls); layout.setContentsMargins(0, 2, 0, 2); layout.setSpacing(6)
+        layout = QVBoxLayout(controls); layout.setContentsMargins(12, 8, 6, 6); layout.setSpacing(6)
         self.title = QLabel(f"Páginas ({len(pages)})")
         self.title.setObjectName("PagesHeading")
         heading = QHBoxLayout(); heading.setSpacing(6)
@@ -291,7 +291,7 @@ class ImagesPanel(QFrame):
         self.more_button.setToolTip("Vista y orden de las páginas")
         self.more_button.setAccessibleName("Vista y orden de las páginas")
         view_menu = QMenu(self.more_button)
-        self.grid_action = view_menu.addAction("Ver las páginas en varias filas")
+        self.grid_action = view_menu.addAction("Ver las páginas en dos columnas")
         self.grid_action.setCheckable(True)
         self.grid_action.toggled.connect(lambda _on: self._arrange())
         self.sort_action = view_menu.addAction("Invertir orden de visualización")
@@ -328,10 +328,9 @@ class ImagesPanel(QFrame):
         self.search.setAccessibleName("Buscar página")
         self.search.textChanged.connect(self._filter_edited)
         layout.addWidget(self.search)
-        layout.addStretch()
         self.list = ProjectImageList()
         self.list.setObjectName("PageCards")
-        self.list.setFlow(QListView.LeftToRight)
+        self.list.setFlow(QListView.TopToBottom)
         self.list.setResizeMode(QListView.Adjust)
         self.list.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.list.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
@@ -346,11 +345,11 @@ class ImagesPanel(QFrame):
             lambda row: self.page_selected.emit(self._display_to_source[row]
                                               if 0 <= row < len(self._display_to_source) else -1)
         )
+        self.list.currentRowChanged.connect(self._mark_current)
         self.list.folder_dropped.connect(self.folder_dropped)
         for bar in (self.list.verticalScrollBar(), self.list.horizontalScrollBar()):
             bar.valueChanged.connect(lambda _: self._queue_thumbnails())
         self.list.viewport_resized.connect(self._queue_thumbnails)
-        self.list.viewport_resized.connect(self._fit_rows)
         outer.addWidget(self.list, 1)
         self._statuses: list[dict[str, bool | str]] = []
         self._display_to_source: list[int] = []
@@ -370,7 +369,7 @@ class ImagesPanel(QFrame):
 
     def refresh_pages(self, pages: list[Page]) -> None:
         self.pages = pages
-        self.title.setText(f"Páginas ({len(pages)})")
+        self._show_title()
         if pages and pages[0].path:
             self.title.setToolTip(str(pages[0].path.parent))
         else:
@@ -398,8 +397,15 @@ class ImagesPanel(QFrame):
             self.list.setCurrentRow(0)
             self.list.scrollToItem(self.list.item(self.list.currentRow()))
         self.list.blockSignals(False)
+        self._mark_current(self.list.currentRow())
         self._apply_filter()
         self._arrange()
+
+    def _mark_current(self, row: int) -> None:
+        for index in range(self.list.count()):
+            widget = self.list.itemWidget(self.list.item(index))
+            if isinstance(widget, ImageListItem):
+                widget.set_current(index == row)
 
     def request_visible_thumbnails(self) -> None:
         """Decode only visible thumbnails and yield between rows."""
@@ -507,13 +513,14 @@ class ImagesPanel(QFrame):
         self.list.scrollToItem(self.list.item(self.list.source_to_row[target]))
 
     def _cell(self) -> QSize:
-        """A card and the room for its selection outline."""
+        """A card and a little air."""
         card = ImageListItem.SHORT_CARD if self._short else ImageListItem.CARD
-        return card + QSize(4, 4)
+        return card + QSize(4, 6)
 
     def set_short(self, short: bool) -> None:
         if short != self._short:
             self._short = short
+            self._show_title()
             self._arrange()
 
     # Up to here every page is in sight, and there is nothing to look for.
@@ -523,29 +530,25 @@ class ImagesPanel(QFrame):
         # A filter or a search that hides pages is never hidden itself.
         many = len(self.pages) > self.FEW_PAGES
         self.search.setVisible(many or bool(self.search.text()))
-        searching = many or bool(self.search.text()) or self.filter.currentIndex() > 0
-        self._controls.setFixedWidth(188 if searching else 116)
         self._filter_row.setVisible(
             self.filter.currentIndex() > 0
-            or many and (not self._short or self.grid_action.isChecked()))
+            or many and not self._short)
+
+    def _show_title(self) -> None:
+        self.title.setText(str(len(self.pages)) if self._short else f"Páginas ({len(self.pages)})")
+        self.title.setAccessibleName(f"Páginas ({len(self.pages)})")
 
     def _arrange(self) -> None:
-        """One row that scrolls sideways, or two rows and a half that scroll down."""
-        grid = self.grid_action.isChecked()
+        """One column, or two for a long chapter; both scroll down."""
+        columns = 2 if self.grid_action.isChecked() else 1
         cell = self._cell()
-        self._arranged_width = self.list.viewport().width()
-        self.list.setWrapping(grid)
+        self.list.setFlow(QListView.LeftToRight if columns > 1 else QListView.TopToBottom)
+        self.list.setWrapping(columns > 1)
         self.list.setSpacing(2)
-        self.list.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded if grid else Qt.ScrollBarAlwaysOff)
-        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff if grid else Qt.ScrollBarAsNeeded)
-        rows = 0
-        if grid:
-            # Only the rows there are pages for, up to two and a half.
-            shown = sum(not self.list.item(row).isHidden() for row in range(self.list.count()))
-            across = max(1, (self.list.viewport().width() - 4) // (cell.width() + 4))
-            rows = int(cell.height() * min(1.5, max(0, -(-shown // across) - 1)))
-        # Without a chapter there is no strip: the start screen uses the room.
-        self.setFixedHeight(cell.height() + rows + 24 if self.pages else 0)
+        self.list.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # Without a chapter there is no column: the start screen uses the room.
+        self.setFixedWidth(columns * (cell.width() + 4) + 24 if self.pages else 0)
         self._show_filters()
         for row in range(self.list.count()):
             item = self.list.item(row)
@@ -557,10 +560,6 @@ class ImagesPanel(QFrame):
             QTimer.singleShot(0, self, lambda: self.list.scrollToItem(self.list.currentItem())
                               if self.list.currentItem() is not None else None)
         self._queue_thumbnails()
-
-    def _fit_rows(self) -> None:
-        if self.grid_action.isChecked() and self.list.viewport().width() != self._arranged_width:
-            QTimer.singleShot(0, self, self._arrange)
 
     def _toggle_sort(self) -> None:
         self._reverse = not self._reverse

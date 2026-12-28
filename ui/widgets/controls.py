@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEasingCurve, QEvent, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap, QTransform
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import (
-    QCheckBox, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSizePolicy, QToolButton,
+    QCheckBox, QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSizePolicy, QToolButton,
     QVBoxLayout, QWidget,
 )
 from ui.motion import animate, motion_enabled, reveal
@@ -71,9 +71,9 @@ class ButtonFeedback:
         painter.setRenderHint(QPainter.Antialiasing)
         area = QRectF(self.rect())
         if self._hover or pressed:
-            wash = QColor(0, 0, 0, int((34 if self.objectName() == "Primary" else 13) * self._hover))
+            wash = QColor(255, 255, 255, int((40 if self.objectName() == "Primary" else 18) * self._hover))
             if pressed:
-                wash = QColor(0, 0, 0, 60 if self.objectName() == "Primary" else 28)
+                wash = QColor(0, 0, 0, 50 if self.objectName() == "Primary" else 70)
             painter.setPen(Qt.NoPen)
             painter.setBrush(wash)
             painter.drawRoundedRect(area, self._radius, self._radius)
@@ -119,7 +119,7 @@ class SpacedIcon:
 
 class ModernButton(SpacedIcon, ButtonFeedback, QPushButton):
     # Icon colour by role: white on blue, blue on the quieter main action.
-    _ICON_COLORS = {"Primary": "on_accent", "Coral": "on_accent", "Accent": "accent"}
+    _ICON_COLORS = {"Primary": "on_accent", "Coral": "on_accent", "Accent": "accent_text"}
 
     def __init__(self, text: str = "", role: str = "", parent: QWidget | None = None, icon_name: str | None = None) -> None:
         super().__init__(text, parent)
@@ -145,6 +145,28 @@ class ElidedText(QLabel):
         painter = QPainter(self)
         painter.setPen(self.palette().color(self.foregroundRole()))
         painter.drawText(area, int(self.alignment() | Qt.TextSingleLine), shown)
+
+
+class PanelHeading(QLabel):
+    """First line of every panel, at the same height so tools change without a jump."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.setObjectName("PanelHeading")
+        self.setFixedHeight(28)
+
+
+def align_form(form: QFormLayout) -> None:
+    """Names in the middle of their field and away from it."""
+    form.setHorizontalSpacing(16)
+    form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+    for row in range(form.rowCount()):
+        label = form.itemAt(row, QFormLayout.LabelRole)
+        if label is not None and label.widget() is not None:
+            label.widget().setMinimumHeight(30)
+        field = form.itemAt(row, QFormLayout.FieldRole)
+        if field is not None and field.layout() is not None:
+            field.layout().setSpacing(8)  # would take none from the form
 
 
 class StatusLine(QLabel):
@@ -306,7 +328,9 @@ class DisclosureHeader(ButtonFeedback, QPushButton):
 
 
 class NavButton(SpacedIcon, ButtonFeedback, QToolButton):
-    """A destination of the tool bar: icon and name, or only the icon."""
+    """A destination of the tool column: the icon with its name below, or only the icon."""
+
+    _glyph_size = 20
 
     selected = Signal(str)
 
@@ -316,10 +340,10 @@ class NavButton(SpacedIcon, ButtonFeedback, QToolButton):
         self.icon_name = icon_name
         self.setObjectName("NavButton")
         self.setText(text)
-        self.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
         self.setCheckable(True)
         self.setAccessibleName(text)
-        self.setFixedHeight(32)
+        self.setFixedSize(60, 54)
         self.setToolTip(text)
         self.setCursor(Qt.PointingHandCursor)
         self.set_active(False)
@@ -327,31 +351,21 @@ class NavButton(SpacedIcon, ButtonFeedback, QToolButton):
 
     def set_active(self, active: bool) -> None:
         self.setChecked(active)
-        self.setIcon(icon(self.icon_name, color("accent" if active else "text2")))
+        self.setIcon(icon(self.icon_name, color("accent_text" if active else "text2"), 20))
 
     def set_icon_only(self, icon_only: bool) -> None:
-        self.setToolButtonStyle(Qt.ToolButtonIconOnly if icon_only else Qt.ToolButtonTextBesideIcon)
+        self.setToolButtonStyle(Qt.ToolButtonIconOnly if icon_only else Qt.ToolButtonTextUnderIcon)
+        self.setFixedSize(*((40, 40) if icon_only else (60, 54)))
         self._place_icon()
 
     def _shows_text(self) -> bool:
-        return self.toolButtonStyle() != Qt.ToolButtonIconOnly
-
-    def sizeHint(self) -> QSize:
-        """Room for the bold name of the active tool, so choosing one moves nothing."""
-        hint = super().sizeHint()
-        if self._shows_text():
-            font = self.font()
-            font.setWeight(QFont.DemiBold)
-            hint.setWidth(QFontMetrics(font).horizontalAdvance(self.text()) + 44)
-        return hint
-
-    minimumSizeHint = sizeHint
+        return False  # the name is below, so the icon needs no room beside it
 
 
 class SegmentedTrack(QWidget):
     """Track of a segmented control: a thumb slides under the chosen button."""
 
-    track, thumb = "bg4", "bg2"
+    track, thumb = "bg0", "bg4"
     radius, inset = 6, 2
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -375,7 +389,8 @@ class SegmentedTrack(QWidget):
 
         def draw(step: float) -> None:
             self._thumb = QRectF(
-                origin.x() + (target.x() - origin.x()) * step, target.y(),
+                origin.x() + (target.x() - origin.x()) * step,
+                origin.y() + (target.y() - origin.y()) * step,
                 origin.width() + (target.width() - origin.width()) * step, target.height(),
             )
             self.update()
@@ -399,6 +414,43 @@ class SegmentedTrack(QWidget):
         painter.drawRoundedRect(QRectF(self.rect()), self.radius, self.radius)
         painter.setBrush(QColor(color(self.thumb)))
         painter.drawRoundedRect(self._thumb, self.radius - self.inset, self.radius - self.inset)
+
+
+class SegmentedChoice(SegmentedTrack):
+    """The options of a combo box side by side; the combo keeps the value."""
+
+    def __init__(self, combo: QComboBox, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.combo = combo
+        self.setFixedHeight(32)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(3, 3, 3, 3)
+        layout.setSpacing(2)
+        self.buttons: list[QToolButton] = []
+        for index in range(combo.count()):
+            button = QToolButton()
+            button.setObjectName("AIMode")
+            button.setText(combo.itemText(index))
+            button.setCheckable(True)
+            button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
+            button.setCursor(Qt.PointingHandCursor)
+            button.clicked.connect(lambda _=False, row=index: self._choose(row))
+            layout.addWidget(button, 1)
+            self.buttons.append(button)
+        combo.setParent(self)
+        combo.hide()
+        combo.currentIndexChanged.connect(lambda _index: self.sync())
+        self.sync()
+
+    def _choose(self, row: int) -> None:
+        self.combo.setCurrentIndex(row)
+        self.sync()  # a second click must not leave it unchecked
+
+    def sync(self) -> None:
+        for index, button in enumerate(self.buttons):
+            button.setChecked(index == self.combo.currentIndex())
+        if 0 <= self.combo.currentIndex() < len(self.buttons):
+            self.set_current(self.buttons[self.combo.currentIndex()])
 
 
 class Switch(QCheckBox):
@@ -458,7 +510,7 @@ def _draw_switch(painter: QPainter, x: float, y: float, step: float, enabled: bo
     track = QColor.fromRgbF(*(
         low + (high - low) * step for low, high in zip(off.getRgbF()[:3], on.getRgbF()[:3])
     ))
-    knob = QColor(color("on_accent"))
+    knob = QColor("#FFFFFF")
     if not enabled:
         track.setAlpha(100)
         knob.setAlpha(150)

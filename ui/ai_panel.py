@@ -12,7 +12,7 @@ from core.ocr_manager import OCR_DEFAULT_MODELS, OCR_PROVIDER_MODELS, OCR_PROVID
 from ui.motion import reveal
 from ui.theme import color
 from ui.widgets.controls import (
-    ElidedText, ModernButton, SectionTitle, SegmentedTrack, StatusLine, Switch, restyle, turn_chevron,
+    ElidedText, ModernButton, PanelHeading, SectionTitle, SegmentedTrack, StatusLine, Switch, restyle, turn_chevron,
 )
 from ui.widgets.icons import icon
 
@@ -102,7 +102,7 @@ class AIOptionsPanel(QScrollArea):
     # of the app instead of living only inside the widgets that display them.
     style_options_changed = Signal(str, dict)  # mode, {"thickness", "margin", "opacity", "manga_mode"?}
 
-    MODES = (("ocr", "&OCR"), ("translation", "&Traducir"), ("clean", "&Limpiar"))
+    MODES = (("ocr", "OCR"), ("translation", "Traducir"), ("clean", "Limpiar"))
 
     BRUSH_HINTS = {
         None: "Elige un pincel. Shift + mover cambia su tamaño.",
@@ -137,12 +137,12 @@ class AIOptionsPanel(QScrollArea):
         content.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.setWidget(content)
         root = QVBoxLayout(content)
-        root.setContentsMargins(16, 14, 16, 16)
-        root.setSpacing(12)
+        root.setContentsMargins(16, 10, 16, 16)
+        root.setSpacing(8)
         # The bar takes its width from the margin, so opening a section neither
         # shifts the content nor breaks its alignment with the fixed action.
         self.verticalScrollBar().rangeChanged.connect(
-            lambda _low, high: root.setContentsMargins(16, 14, 6 if high else 16, 16)
+            lambda _low, high: root.setContentsMargins(16, 10, 6 if high else 16, 16)
         )
         self.group = QGroupBox("")
         self.group.setObjectName("AIGroup")
@@ -162,6 +162,7 @@ class AIOptionsPanel(QScrollArea):
         self._action_footers: dict[str, QFrame] = {}
         self.current_mode = "ocr"
         self._mask_preview_active = False
+        self._open_before_mask: list = []
 
         self.chapter_count = QLabel(self)
         self.chapter_count.hide()
@@ -177,8 +178,9 @@ class AIOptionsPanel(QScrollArea):
             radio = QToolButton()
             radio.setText(text)
             radio.setObjectName("AIMode")
-            radio.setToolTip(f"Cambiar al modo {text.replace('&', '')}")
-            radio.setAccessibleName(text.replace("&", ""))
+            radio.setToolTip(f"Cambiar al modo {text}")
+            radio.setAccessibleName(text)
+            radio.setShortcut(f"Alt+{text[0]}")
             radio.setCheckable(True)
             radio.setCursor(Qt.PointingHandCursor)
             radio.setMinimumHeight(28)
@@ -198,6 +200,7 @@ class AIOptionsPanel(QScrollArea):
         layout.addWidget(self.pages)
         # The whole chain is not part of any of the three steps: it goes first.
         layout.insertWidget(0, self.process_chapter_button)
+        root.insertWidget(0, PanelHeading("Procesar"))
         self.provider_changed.connect(self._show_choices)
         self._show_choices()
         # The scope and primary action stay in view while the settings scroll.
@@ -357,12 +360,12 @@ class AIOptionsPanel(QScrollArea):
             widgets["manga"].setChecked(bool(options["manga_mode"]))
             widgets["manga"].blockSignals(False)
 
-    def set_status(self, mode: str, text: str, state: str = STATUS_NEUTRAL) -> None:
+    def set_status(self, mode: str, text: str, state: str = STATUS_NEUTRAL, detail: str = "") -> None:
         """Update a page's status line, e.g. once credentials are actually verified."""
         label = self._status_labels.get(mode)
         if label is not None:
             label.setText(f"\u25cf  {text}")
-            label.setToolTip(text)
+            label.setToolTip(detail or text)
             self._paint_state(label, state)
             self._sync_status(mode)
 
@@ -766,8 +769,7 @@ class AIOptionsPanel(QScrollArea):
         self.set_training_state(0, 30, None)
         layout.addWidget(self._status("clean", "El modelo se cargará al primer uso", self.STATUS_NEUTRAL))
         self.clean_scope = self._scope_action(layout, "clean", "Preparar limpieza", ("run_clean_one", "run_clean", "run_clean_all"))
-        self.mask_preview_hint = QLabel("Lo rojo se va a borrar. Pinta para añadir o quitar; Alt hace lo contrario.\n"
-                                        "Shift + mover: tamaño · Intro: aplicar · Esc: cancelar")
+        self.mask_preview_hint = QLabel("Lo rojo se va a borrar.")
         self.mask_preview_hint.setObjectName("Muted")
         self.mask_preview_hint.setWordWrap(True)
         self.mask_preview_hint.setMinimumWidth(0)
@@ -776,9 +778,9 @@ class AIOptionsPanel(QScrollArea):
         mask_tools = QHBoxLayout()
         mask_tools.setSpacing(8)
         self.mask_add_button = ModernButton("Añadir", icon_name="plus")
-        self.mask_add_button.setToolTip("Pinta lo que falta por borrar (M)")
+        self.mask_add_button.setToolTip("Pinta lo que falta por borrar (M). Alt quita; Shift + mover cambia el tamaño")
         self.mask_erase_button = ModernButton("Quitar", icon_name="minus")
-        self.mask_erase_button.setToolTip("Pinta lo que la limpieza no debe tocar (N)")
+        self.mask_erase_button.setToolTip("Pinta lo que la limpieza no debe tocar (N). Alt añade; Shift + mover cambia el tamaño")
         for button, action in ((self.mask_add_button, "mask_brush"), (self.mask_erase_button, "mask_preview_erase")):
             button.setMinimumWidth(0)
             button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
@@ -788,18 +790,20 @@ class AIOptionsPanel(QScrollArea):
             )
             mask_tools.addWidget(button, 1)
         layout.addLayout(mask_tools)
-        preview_actions = QVBoxLayout()
+        preview_actions = QHBoxLayout()
         preview_actions.setSpacing(8)
         self.apply_mask_button = ModernButton("Aplicar limpieza", "Primary")
+        self.apply_mask_button.setToolTip("Borra lo marcado en rojo (Intro)")
         self.apply_mask_button.setMinimumWidth(0)
         self.apply_mask_button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.apply_mask_button.clicked.connect(lambda: self.action_requested.emit("apply_clean_mask"))
-        self.cancel_mask_button = ModernButton("Descartar máscara")
+        self.cancel_mask_button = ModernButton("Descartar")
+        self.cancel_mask_button.setToolTip("Descartar máscara (Esc)")
         self.cancel_mask_button.setMinimumWidth(0)
         self.cancel_mask_button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.cancel_mask_button.clicked.connect(lambda: self.action_requested.emit("cancel_clean_mask"))
-        preview_actions.addWidget(self.apply_mask_button, 1)
-        preview_actions.addWidget(self.cancel_mask_button, 1)
+        preview_actions.addWidget(self.cancel_mask_button, 2)
+        preview_actions.addWidget(self.apply_mask_button, 3)
         layout.addLayout(preview_actions)
         self.quality_button = ModernButton("Control de calidad", icon_name="check")
         self.quality_button.setMinimumWidth(0)
@@ -929,6 +933,13 @@ class AIOptionsPanel(QScrollArea):
 
     def set_mask_preview_active(self, active: bool) -> None:
         self.mask_preview_hint.setVisible(bool(active))
+        if hasattr(self, "retouch_section") and bool(active) != self._mask_preview_active:
+            # Reviewing the mask is the only task: the settings step aside meanwhile.
+            sections = (self.clean_settings, self.retouch_section)
+            if active:
+                self._open_before_mask = [section for section in sections if section.is_expanded()]
+            for section in self._open_before_mask:
+                section.set_expanded(not active)
         self._mask_preview_active = bool(active)
         if hasattr(self, "mask_brush_button"):
             # «Añadir» is this same brush while there is a mask.

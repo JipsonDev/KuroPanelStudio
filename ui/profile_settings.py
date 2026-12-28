@@ -17,6 +17,7 @@ from ui.font_utils import (
     font_families, invalidate_font_cache, select_font_family,
 )
 from ui.theme import color
+from ui.widgets.controls import align_form
 from ui.widgets.icons import icon, swatch_icon
 
 
@@ -102,6 +103,7 @@ class ProfileSettingsWidget(QWidget):
         project_actions.addWidget(self.rename_project_button)
         project_actions.addWidget(self.delete_project_button)
         form.addRow("", project_actions)
+        align_form(form)
         hierarchy_layout.addLayout(form)
         root.addWidget(hierarchy)
 
@@ -211,6 +213,7 @@ class ProfileSettingsWidget(QWidget):
         font_form.addRow("Énfasis", emphasis)
         font_form.addRow("Mayúsculas", self.font_case)
         font_form.addRow("Vista previa", self.preview)
+        align_form(font_form)
         fonts_layout.addLayout(font_form)
 
         for control in (

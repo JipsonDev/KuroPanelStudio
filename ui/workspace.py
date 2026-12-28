@@ -1,22 +1,29 @@
 """Workspace composition and responsive panel placement, independent of editing logic."""
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QScrollArea, QSplitter, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QScrollArea, QSizePolicy, QSplitter, QTabWidget, QWidget
 
 
 class EditorWorkspace(QWidget):
-    """Canvas and tool panel side by side, with the page strip below both."""
+    """Tools and pages at the left, the canvas, and the panels at the right.
+
+    The right column is the panel of the tool with the layers always below it;
+    the tool «Capas» gives the layers the whole column.
+    """
 
     focus_changed = Signal(bool)
     start_changed = Signal(bool)
     dock_collapsed_changed = Signal(bool)
 
     COMPACT_WIDTH = 1180
-    SHORT_HEIGHT = 600
-    DOCK_WIDTH = 340
+    NARROW_WIDTH = 900
+    # Below this height the panel of the tool needs the whole column.
+    LAYERS_HEIGHT = 620
+    LAYERS_SHARE = 280
+    DOCK_WIDTH = 330
 
-    def __init__(self, pages, layers, canvas, tools, inspector, parent=None):
+    def __init__(self, pages, layers, canvas, tools, inspector, navigation=None, parent=None):
         super().__init__(parent)
-        root = QVBoxLayout(self)
+        root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
         self.splitter = QSplitter(Qt.Horizontal)
@@ -32,27 +39,45 @@ class EditorWorkspace(QWidget):
         self.dock = QTabWidget()
         self.dock.setObjectName("WorkspaceDock")
         self.dock.setAttribute(Qt.WA_StyledBackground, True)
-        self.dock.setMinimumWidth(290)
+        self.dock.setMinimumWidth(276)
         self.dock.setMaximumWidth(370)
         self.dock.addTab(tools, "Herramientas")
         self.dock.addTab(inspector, "Caja seleccionada")
-        self.dock.addTab(self.layers_scroll, "Capas")
-        # The tool bar at the top already names and switches these views.
+        # The tools at the left already name and switch these views.
         self.dock.tabBar().hide()
+        self.dock.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
+        self.side = QSplitter(Qt.Vertical)
+        self.side.setObjectName("SideColumn")
+        self.side.setAttribute(Qt.WA_StyledBackground, True)
+        self.side.setChildrenCollapsible(False)
+        self.side.setHandleWidth(1)
+        self.side.addWidget(self.dock)
+        self.side.addWidget(self.layers_scroll)
+        self.side.setStretchFactor(0, 1)
+        self.side.setStretchFactor(1, 0)
+        self.side.setMinimumWidth(276)
+        self.side.setMaximumWidth(370)
         self.tools = tools
         self.pages = pages
         self.splitter.addWidget(canvas)
-        self.splitter.addWidget(self.dock)
+        self.splitter.addWidget(self.side)
         self.splitter.setStretchFactor(0, 1)
         self.splitter.setStretchFactor(1, 0)
-        root.addWidget(self.splitter, 1)
+        self.navigation = navigation
+        if navigation is not None:
+            root.addWidget(navigation)
         root.addWidget(pages)
+        root.addWidget(self.splitter, 1)
         self.compact = False
         self.focus_mode = False
         self.start = False
         self.dock_collapsed = False
         self._open_sizes = None
         self._initial_split_applied = False
+        self.layers_only = False
+        self.panel_only = False
+        self._layers_height = self.LAYERS_SHARE
+        self.side.splitterMoved.connect(self._remember_layers_height)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -62,22 +87,44 @@ class EditorWorkspace(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        # A low window keeps the page readable by giving up the status row.
-        if hasattr(self.pages, "set_short"):
-            self.pages.set_short(self.height() < self.SHORT_HEIGHT)
+        self._share_side()
+
+    def _remember_layers_height(self, *_):
+        if not self.layers_only and self.layers_scroll.isVisible():
+            self._layers_height = self.side.sizes()[1]
+
+    def _share_side(self):
+        """The layers keep their place under the tool while there is height for both."""
+        both = self.height() >= self.LAYERS_HEIGHT and not self.panel_only
+        self.dock.setVisible(not self.layers_only)
+        self.layers_scroll.setVisible(self.layers_only or both)
+        if both and not self.layers_only:
+            layers = min(self._layers_height, int(self.height() * 0.4))
+            self.side.setSizes([self.height() - layers, layers])
+
+    def set_panel_only(self, alone: bool) -> None:
+        """For a tool that is itself a list of the boxes, like the script."""
+        if bool(alone) != self.panel_only:
+            self.panel_only = bool(alone)
+            self._share_side()
+
+    def _side_visible(self) -> bool:
+        return not self.start and not self.focus_mode and not self.dock_collapsed
 
     def _apply_initial_split(self):
         width = 300 if self.compact else self.DOCK_WIDTH
         self.splitter.setSizes([max(300, self.splitter.width() - width - 1), width])
 
     def adapt_to_width(self, width):
+        if hasattr(self.pages, "set_short"):
+            self.pages.set_short(width < self.NARROW_WIDTH)
         compact = width < self.COMPACT_WIDTH
         if compact == self.compact:
             return
         self.compact = compact
         if not compact and self.dock_collapsed:
             self.dock_collapsed = False
-            self.dock.setVisible(not self.focus_mode and not self.start)
+            self.side.setVisible(self._side_visible())
             self.dock_collapsed_changed.emit(False)
 
     def set_start(self, start: bool) -> None:
@@ -85,11 +132,13 @@ class EditorWorkspace(QWidget):
         if bool(start) == self.start:
             return
         self.start = bool(start)
-        self.dock.setVisible(not self.start and not self.focus_mode and not self.dock_collapsed)
+        self.side.setVisible(self._side_visible())
+        if self.navigation is not None:
+            self.navigation.setVisible(not self.start)
         self.start_changed.emit(self.start)
 
     def _store_sizes(self):
-        if self.dock.isVisible():
+        if self.side.isVisible():
             self._open_sizes = self.splitter.sizes()
 
     def _restore_sizes(self):
@@ -103,7 +152,7 @@ class EditorWorkspace(QWidget):
         if enabled:
             self._store_sizes()
         self.focus_mode = enabled
-        self.dock.setVisible(not enabled and not self.dock_collapsed and not self.start)
+        self.side.setVisible(self._side_visible())
         self.pages.setVisible(not enabled)
         if not enabled:
             self._restore_sizes()
@@ -116,7 +165,7 @@ class EditorWorkspace(QWidget):
         if collapsed:
             self._store_sizes()
         self.dock_collapsed = collapsed
-        self.dock.setVisible(not collapsed and not self.focus_mode and not self.start)
+        self.side.setVisible(self._side_visible())
         if not collapsed and not self.focus_mode:
             self._restore_sizes()
         self.dock_collapsed_changed.emit(collapsed)
@@ -125,7 +174,16 @@ class EditorWorkspace(QWidget):
         self.set_start(False)
         self.set_focus_mode(False)
         self.set_dock_collapsed(False)
-        self.dock.setCurrentWidget(panel)
+        layers_only = panel is self.layers_scroll
+        if layers_only != self.layers_only:
+            self._remember_layers_height()
+            self.layers_only = layers_only
+        if not layers_only:
+            self.dock.setCurrentWidget(panel)
+        self._share_side()
+
+    def current_panel(self):
+        return self.layers_scroll if self.layers_only else self.dock.currentWidget()
 
     def show_tools(self):
         self.show_panel(self.tools)

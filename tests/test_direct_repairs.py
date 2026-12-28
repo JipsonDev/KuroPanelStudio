@@ -143,12 +143,17 @@ def test_notices_leave_the_tabs_the_page_and_the_main_action_free(window, width)
     window._toast("Uno", "Primero")
     window._toast("Dos", "Segundo")
     panel = window.ai_panel
+    canvas = window.canvas_shell.canvas
+    page = canvas.mapFromScene(canvas.page_scene_rect()).boundingRect()
+    page.moveTopLeft(canvas.mapTo(window, page.topLeft()))
 
     def area(widget):
         return QRect(widget.mapTo(window, QPoint(0, 0)), widget.size())
 
     for toast in window._active_toasts:
-        for widget in (panel.mode_selector, panel.action_footer, window.canvas_shell.canvas):
+        assert not area(toast).intersects(page)
+        for widget in (panel.mode_selector, panel.action_footer, window.canvas_shell.header.children()[-1],
+                       *window.tool_nav.buttons):
             assert not area(toast).intersects(area(widget))
         assert window.rect().contains(area(toast))
 

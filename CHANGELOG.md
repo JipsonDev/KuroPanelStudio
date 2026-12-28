@@ -2,11 +2,15 @@
 
 ## Sin publicar
 
-- **Interfaz nueva, clara y con otra estructura.** Las herramientas pasan a una barra arriba, las páginas del capítulo quedan siempre a la vista en una tira bajo el lienzo y el panel derecho muestra la herramienta elegida. Todo encaja borde con borde, en blanco y gris neutro, con azul para lo seleccionado y la acción principal. Los comandos y atajos hacen lo mismo que antes.
+- **Interfaz nueva, oscura y con los paneles a la vista.** Las herramientas y las páginas del capítulo van en columnas a la izquierda, la página en el centro, y *Texto*, *Efectos* y *Capas* juntos a la derecha, sin cambiar de pestaña. Todo encaja borde con borde, en grises neutros, con coral para lo seleccionado y la acción principal. Los comandos y atajos hacen lo mismo que antes.
+- **Contorno, sombra y resplandor son tres deslizadores**: en cero, el efecto está apagado. Lo demás (segundo trazo, degradado, detalles, estilos) está en *Más efectos*.
+- **La alineación del texto se elige con tres botones** y tamaño y color van en la misma línea.
+- **El número de cada caja sale por fuera**, encima de la caja, y ya no tapa las primeras letras.
+- **Al revisar una máscara** solo quedan a la vista *Añadir*, *Quitar*, *Descartar* y *Aplicar limpieza*; los ajustes se pliegan y vuelven al terminar.
 - **Menos cosas a la vista.** Se quitan los títulos y explicaciones repetidos (quedan al pasar el cursor), la barra de estado y los controles que aún no hacen falta: *Comparar* aparece al haber limpieza, los buscadores con más de 8 páginas, capas o diálogos, y los ajustes de cada efecto al activarlo. OCR usa un solo alcance para detectar y leer.
-- **Dónde quedó cada cosa:** *Detalles del sistema* en el menú del engranaje; varias filas e invertir orden en el menú de *Páginas*; renombrar capa en el menú de *Capas*; copiar, pegar, sentido de lectura e igualar tamaño de letra en *Más opciones*; copiar la página y eliminar todas las cajas en las secciones de *Editar*.
+- **Dónde quedó cada cosa:** *Detalles del sistema* en el menú del engranaje; dos columnas e invertir orden en el menú de *Páginas*; renombrar capa en el menú de *Capas*; copiar, pegar, sentido de lectura e igualar tamaño de letra en *Más opciones*; copiar la página y eliminar todas las cajas en las secciones de *Editar*.
 - **El inicio solo muestra lo que sirve**: abrir una carpeta, un proyecto o un PSD. Las herramientas aparecen con el capítulo.
-- **Herramientas del lienzo en su propia barra**, y cajas más finas con tiradores del mismo tamaño a cualquier zoom.
+- **Zoom, ajuste y número de página en una barra bajo la página**, y cajas más finas con tiradores del mismo tamaño a cualquier zoom.
 - **Guión** muestra primero los diálogos; buscar y preparar traducciones quedan debajo, plegados.
 - **Texto** reúne los estilos del proyecto y los guardados en una sola sección.
 - **Configuración** tiene las secciones a la izquierda, y las casillas de los paneles son interruptores.
@@ -15,15 +19,15 @@
 - Corregido: el contador de Guión decía «todo traducido» con diálogos sin traducir.
 - Corregido: el pincel seguía activo al cambiar de herramienta y pintaba al elegir una caja.
 - *Pegar traducciones* en Editar nunca cambia el texto OCR, y *Procesar capítulo completo* avisa antes de empezar si falta configurar la traducción.
-- **Capas** está ahora en la barra de herramientas y se abre a la derecha.
-- **El avance de cada página se ve en su tarjeta** como una línea de cinco pasos (detectar, OCR, limpiar, traducir, rotular), y la miniatura llena la tarjeta también en páginas muy largas. La tira se puede ampliar a varias filas.
+- **Capas** queda siempre debajo de la herramienta elegida, salvo en *Guión*; elegida como herramienta, ocupa toda la columna.
+- **El avance de cada página se ve en su tarjeta** como una línea de cinco pasos (detectar, OCR, limpiar, traducir, rotular), y la miniatura llena la tarjeta también en páginas muy largas.
 - Los valores numéricos de Texto, Efectos, SFX y Marca de agua van en una sola línea.
 - **Microinteracciones**: la herramienta activa y OCR, Traducir y Limpiar se deslizan, las secciones se despliegan, el progreso avanza sin saltos y Guardar responde con una marca. Se desactivan si Windows tiene apagados los efectos de animación o con el perfil *Bajo consumo*.
 - Corregido: en Capas, el ojo y el candado podían quedar fuera del panel, y «Abrir» parecía seleccionado al iniciar.
 - **Reparar un borrado con menos clics.** La máscara roja se puede ampliar y recortar ahí mismo: *Añadir* (M), ya activo al abrirla, y *Quitar* (N). Con Alt haces lo contrario durante un trazo, Intro aplica, Esc cancela y Ctrl+Z deshace el último trazo. En el control de calidad, *Aceptar caja* pasa a la siguiente pendiente.
 - **Ctrl + clic selecciona varias cajas** en la página. Antes borraba la caja; para borrar usa Supr o el menú de la caja.
 - **La fuente del proyecto (diálogo, grito…) está arriba en Texto**, sin abrir ninguna sección.
-- **Los avisos ya no tapan OCR, Traducir y Limpiar**: salen al final de la tira de páginas.
+- **Los avisos ya no tapan OCR, Traducir y Limpiar**: salen en la esquina inferior izquierda, junto a la página.
 - **Reentrenar la IA de borrado con tus máscaras.** Con 30 máscaras corregidas se activa el botón en *Limpiar → Motor de limpieza*. Se hace en tu equipo, solo se usa si mejora en cajas que no vio al aprender y se puede volver a la original.
 - **Aprende de tus correcciones de typeo.** Cuando corriges igual tres cajas parecidas (tipo de globo, fuente, tamaño, mayúsculas, color o contorno), **Texto** lo sugiere en las demás: *Aplicar*, *En el capítulo* o *Ignorar*. Con cinco que coincidan se aplica solo al traducir. Nunca cambia lo que elegiste a mano, y Ctrl+Z también retira lo aprendido.
 - **Aprende cuánto margen necesita el borrado.** Si añades máscara alrededor de las letras en varias cajas, las siguientes máscaras salen más anchas (hasta 6 px en globos lisos, sin tocar el contorno, y 3 px sobre dibujo).

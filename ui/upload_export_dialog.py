@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout)
 
 from core.upload_export import UploadOptions
+from ui.widgets.controls import align_form
 
 
 class UploadExportDialog(QDialog):
@@ -15,6 +16,8 @@ class UploadExportDialog(QDialog):
         self.setWindowTitle("Exportar listo para subir")
         self.setMinimumWidth(520)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 20, 20, 16)
+        layout.setSpacing(12)
         intro = QLabel(
             "Une las páginas del capítulo y las corta a la misma altura, sin cortar por las cajas de texto, "
             "con nombres 001, 002… y un .zip para subir. Las imágenes numeradas de una exportación "
@@ -55,10 +58,12 @@ class UploadExportDialog(QDialog):
         folder_row.addWidget(self.folder, 1)
         folder_row.addWidget(browse)
         form.addRow("Carpeta", folder_row)
+        align_form(form)
         layout.addLayout(form)
         self.format_name.currentTextChanged.connect(lambda name: self.quality.setEnabled(name != "PNG"))
         self.quality.setEnabled(self.format_name.currentText() != "PNG")
         buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Cancel).setText("Cancelar")
         export = buttons.addButton("Exportar", QDialogButtonBox.AcceptRole)
         export.setObjectName("Primary")
         buttons.accepted.connect(self.accept)

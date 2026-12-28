@@ -6,14 +6,14 @@ from test_direct_repairs import window  # noqa: F401  (fixture)
 
 
 def test_start_screen_only_offers_what_works_without_a_chapter(window):
-    bar, workspace = window.topbar, window.workspace
-    assert not workspace.start and bar.navigation.isVisible()
+    bar, workspace, tools = window.topbar, window.workspace, window.tool_nav
+    assert not workspace.start and tools.isVisible()
     workspace.set_start(True)
-    assert not workspace.dock.isVisible()
+    assert not workspace.side.isVisible()
     assert not any(widget.isVisible() for widget in (
-        bar.navigation, bar.save_button, bar.export_button, bar.focus_button, *bar.history_buttons.values()))
+        tools, bar.save_button, bar.export_button, bar.focus_button, *bar.history_buttons.values()))
     workspace.set_start(False)
-    assert workspace.dock.isVisible() and bar.navigation.isVisible() and bar.save_button.isVisible()
+    assert workspace.side.isVisible() and tools.isVisible() and bar.save_button.isVisible()
 
 
 def test_replace_reaches_the_other_pages_of_the_chapter(window):
@@ -51,3 +51,40 @@ def test_watermark_is_applied_only_once_there_is_a_png(window):
     assert not any(button.isEnabled() for button in dialog.apply_buttons)
     dialog._load_png(window.project.pages[0].path)
     assert all(button.isEnabled() for button in dialog.apply_buttons)
+
+
+def test_text_effects_and_layers_are_seen_together(window):
+    window.tool_nav._select("Texto")
+    assert window.text_panel.size.isVisible() and window.effects_panel.sliders[0].isVisible()
+    assert window.layers.isVisible()
+    window.tool_nav._select("Guión")  # the script is already the list of the boxes
+    assert window.script_panel.isVisible() and not window.layers.isVisible()
+    window.tool_nav._select("Capas")
+    assert window.layers.isVisible() and not window.workspace.dock.isVisible()
+    window.tool_nav._select("Procesar")
+    assert window.ai_panel.isVisible() and window.layers.isVisible()
+
+
+def test_an_effect_slider_turns_it_on_sets_it_and_turns_it_off(window):
+    effects = window.effects_panel
+    effects.set_layer(0, {"stroke_width": 0, "glow_enabled": False})
+    sent = []
+    effects.effects_changed.connect(sent.append)
+    stroke, _shadow, glow = effects.sliders
+    stroke.slider.setValue(5)
+    assert len(sent) == 1 and sent[-1]["stroke_width"] == 5
+    glow.slider.setValue(12)
+    assert sent[-1]["glow_enabled"] and sent[-1]["glow_radius"] == 12
+    glow.slider.setValue(0)
+    assert not sent[-1]["glow_enabled"]
+    effects.set_layer(1, {"stroke_width": 3})
+    assert stroke.slider.value() == 3 and stroke.number.text() == "3"
+
+
+def test_alignment_buttons_and_their_saved_value_agree(window):
+    panel = window.text_panel
+    panel.set_layer(0, {"alignment": "left"})
+    choice = panel.alignment_choice
+    assert choice.buttons[0].isChecked()
+    choice.buttons[2].click()
+    assert panel.values()["alignment"] == "right" and not choice.buttons[0].isChecked()

@@ -303,7 +303,6 @@ def configure_searchable_font_combo(combo: QComboBox, selected: str = "") -> Non
     combo.setToolTip("Abre el menú o escribe parte del nombre para buscar entre todas las fuentes")
     if combo.lineEdit() is not None:
         combo.lineEdit().setPlaceholderText("Buscar fuente por nombre…")
-        combo.lineEdit().setClearButtonEnabled(True)
     populate_font_combo(combo, selected)
     combo.view().setUniformItemSizes(True)
     combo.view().setMinimumWidth(260)

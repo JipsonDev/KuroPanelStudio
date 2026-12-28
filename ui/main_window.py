@@ -79,6 +79,7 @@ from ui.status_bar import StatusBar
 from ui.script_panel import ScriptPanel
 from ui.settings_dialog import SettingsDialog
 from ui.sfx_panel import SFXPanel
+from ui.style_panel import StylePanel
 from ui.text_panel import TextOptionsPanel
 from ui.topbar import TopBar
 from ui.workspace import EditorWorkspace
@@ -451,9 +452,8 @@ class MainWindow(QMainWindow):
         self.task_progress.cancel_requested.connect(self._cancel_current_task)
         root_layout.addWidget(self.task_progress)
         self.tool_nav = ToolNav()
-        self.topbar.set_navigation(self.tool_nav)
         self.ai_panel = AIOptionsPanel()
-        self.ai_panel.setMinimumWidth(280)
+        self.ai_panel.setMinimumWidth(270)
         self.ai_panel.set_configuration(self.settings.data)
         self.ai_panel.set_scope(int(self.settings.data.get("general", {}).get("scope", 1)))
         self.ai_panel.scope_changed.connect(self._remember_scope)
@@ -466,12 +466,12 @@ class MainWindow(QMainWindow):
         self.sfx_panel = SFXPanel()
         self._refresh_font_profiles()
         self.tool_panel = QStackedWidget()
-        self.tool_panel.setMinimumWidth(280)
+        self.tool_panel.setMinimumWidth(270)
         self.tool_panel.setMaximumWidth(370)
         self.tool_panel.addWidget(self.ai_panel)
         self.tool_panel.addWidget(self.script_panel)
-        self.tool_panel.addWidget(self.text_panel)
-        self.tool_panel.addWidget(self.effects_panel)
+        self.style_panel = StylePanel(self.text_panel, self.effects_panel)
+        self.tool_panel.addWidget(self.style_panel)
         self.tool_panel.addWidget(self.sfx_panel)
         self.layers = LayersPanel(0)
         self.images_panel = ImagesPanel(self.project.pages, self.images)
@@ -496,7 +496,7 @@ class MainWindow(QMainWindow):
         self.inspector_scroll.setWidget(self.inspector)
         workspace = EditorWorkspace(
             self.images_panel, self.layers, self.canvas_shell,
-            self.tool_panel, self.inspector_scroll,
+            self.tool_panel, self.inspector_scroll, self.tool_nav,
         )
         workspace.focus_changed.connect(self.topbar.set_focus_mode)
         workspace.start_changed.connect(self.topbar.set_start)
@@ -760,24 +760,30 @@ class MainWindow(QMainWindow):
             return
         if tool == "Editar":
             self.workspace.show_panel(self.inspector_scroll)
+            self.workspace.set_panel_only(False)
             self.canvas_shell.canvas.clear_sfx_nodes()
             self.tool_nav.set_tool(tool)
             return
         self.workspace.show_tools()
+        self.workspace.set_panel_only(tool == "Guión")
         if hasattr(self, "canvas_shell") and tool != "SFX":
             self.canvas_shell.canvas.clear_sfx_nodes()
         if tool == "Guión":
             self.tool_panel.setCurrentWidget(self.script_panel)
             self._sync_script_panel()
         elif tool == "Texto":
-            self.tool_panel.setCurrentWidget(self.text_panel)
+            self.tool_panel.setCurrentWidget(self.style_panel)
+            self.style_panel.show_part(tool)
             self._ensure_typography_resources()
             self._refresh_font_profiles()
             self._layer_selected(self.layers.current_index())
         elif tool == "Procesar":
             self.tool_panel.setCurrentWidget(self.ai_panel)
         elif tool == "Efectos":
-            self.tool_panel.setCurrentWidget(self.effects_panel)
+            self.tool_panel.setCurrentWidget(self.style_panel)
+            self.style_panel.show_part(tool)
+            self._ensure_typography_resources()
+            self._refresh_font_profiles()
             self._layer_selected(self.layers.current_index())
         elif tool == "SFX":
             self.tool_panel.setCurrentWidget(self.sfx_panel)
@@ -785,7 +791,7 @@ class MainWindow(QMainWindow):
         self.tool_nav.set_tool(tool)
 
     def _sync_tool_from_dock(self, _index: int) -> None:
-        current = self.workspace.dock.currentWidget()
+        current = self.workspace.current_panel()
         if current is self.workspace.layers_scroll:
             self.tool_nav.set_tool("Capas")
         elif current is self.inspector_scroll:
@@ -793,8 +799,7 @@ class MainWindow(QMainWindow):
             self.tool_nav.set_tool("Editar")
         else:
             destination = {
-                self.script_panel: "Guión", self.text_panel: "Texto",
-                self.effects_panel: "Efectos", self.sfx_panel: "SFX",
+                self.script_panel: "Guión", self.style_panel: "Texto", self.sfx_panel: "SFX",
             }.get(self.tool_panel.currentWidget(), "Procesar")
             self.tool_nav.set_tool(destination)
 
@@ -962,7 +967,7 @@ class MainWindow(QMainWindow):
         size = int(self.ai_panel.style_options("clean").get("thickness", 15))
         if mode is not None and not self.workspace.focus_mode and not self.workspace.dock_collapsed:
             # A brush taken with its key shows its colour, size and way out.
-            if self.workspace.dock.currentWidget() is not self.tool_panel or self.tool_panel.currentWidget() is not self.ai_panel:
+            if self.workspace.current_panel() is not self.tool_panel or self.tool_panel.currentWidget() is not self.ai_panel:
                 self._tool_changed("Procesar")
             self.ai_panel.mode_buttons["clean"].setChecked(True)
         self.canvas_shell.canvas.set_brush_mode(mode, size)
@@ -3934,6 +3939,7 @@ class MainWindow(QMainWindow):
         self._strip_preview_generation += 1
         self.canvas_shell.canvas.clear_page()
         self.canvas_shell.page_label.setText("—  /  —")
+        self.topbar.set_document("")
         self.status.set_page("Sin imagen", 0, 0, "—")
         self.layers.set_image_layers(False, False, {})
         self.layers.set_source_layers([], {})
@@ -3997,6 +4003,8 @@ class MainWindow(QMainWindow):
             f"{index + 1}  /  {len(self.project.pages)}"
             + (" · Tira" if self.canvas_shell.canvas.strip_enabled else "")
         )
+        folder = page.path.parent.name if page.path else ""
+        self.topbar.set_document("  ·  ".join(part for part in (folder, page.name) if part))
         if same_page:
             self.status.set_page(page.name, page.width, page.height, page.size_label)
         if self.tool_panel.currentWidget() is self.script_panel:
@@ -5468,8 +5476,9 @@ class MainWindow(QMainWindow):
             source = "caché" if plan.get("cached") else "detector neural"
         self.ai_panel.set_status(
             "clean",
-            f"Máscara lista · {source} · {plan.get('masked_pixels', 0):,} píxeles",
+            "Máscara lista",
             self.ai_panel.STATUS_OK,
+            f"{source} · {plan.get('masked_pixels', 0)} píxeles",
         )
 
     def _erase_from_mask_preview(self, stroke: dict) -> None:
@@ -6493,22 +6502,17 @@ class MainWindow(QMainWindow):
     def _layout_toasts(self) -> None:
         if not self._active_toasts:
             return
-        # Never over the page (a wide toast hid the box being painted) nor over
-        # the tools: in a row at the right end of the page strip. Without the
-        # strip, stacked in the lower left corner.
-        strip = self.images_panel
-        if strip.isVisible():
-            origin = strip.mapTo(self, QPoint(0, 0))
-            right, bottom = origin.x() + strip.width() - 12, origin.y() + strip.height() - 12
-            width = max(220, min(300, (strip.width() - 44) // 2))
-            for toast in reversed(self._active_toasts):
-                toast.fit(width)
-                toast.place(right - width, max(8, bottom - toast.height()))
-                right -= width + 8
-            return
+        # In the lower left corner, under the tools: never over the page (a wide
+        # toast hid the box being painted) nor over the panels.
+        canvas = self.canvas_shell.canvas
+        free = 300
+        if canvas.isVisible():
+            page = canvas.mapFromScene(canvas.page_scene_rect()).boundingRect()
+            free = canvas.mapTo(self, page.topLeft()).x() - 20
+        width = max(180, min(300, free))
         bottom = self.height() - 12
         for toast in reversed(self._active_toasts):
-            toast.fit(300)
+            toast.fit(width)
             bottom -= toast.height()
             toast.place(12, max(8, bottom))
             bottom -= 6

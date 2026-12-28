@@ -1145,10 +1145,10 @@ class UIWorkflowTests(unittest.TestCase):
         panel.show()
         QApplication.processEvents()
 
-        self.assertTrue(panel.composition_section.is_expanded())
-        self.assertFalse(panel.font_section.is_expanded())
+        self.assertFalse(panel.composition_section.is_expanded())
+        for always in (panel.family, panel.size, panel.alignment_choice):
+            self.assertTrue(always.isVisible())
         self.assertFalse(panel.advanced_section.is_expanded())
-        self.assertLess(panel.composition_section.y(), panel.font_section.y())
         self.assertEqual(panel.horizontalScrollBar().maximum(), 0)
         self.assertEqual(panel.size_label.text(), "Tamaño máximo")
         self.assertTrue(panel.balloon_padding.isEnabled())

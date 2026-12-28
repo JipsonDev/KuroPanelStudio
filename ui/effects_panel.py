@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.typography_manager import TypographyManager
-from ui.widgets.controls import CollapsibleSection, ModernButton, Switch, field_row, reveal
+from ui.widgets.controls import CollapsibleSection, ModernButton, PanelHeading, SectionTitle, Switch, field_row, reveal
 from ui.widgets.icons import swatch_icon
 
 
@@ -45,6 +45,53 @@ BUILTIN_EFFECT_PRESETS = {
 }
 
 
+class EffectSlider(QWidget):
+    """Name, colour, slider and value of one effect; at zero it is off."""
+
+    edited = Signal()
+
+    def __init__(self, title: str, swatch: ModernButton, enabled: Switch, value: QSpinBox | QSlider) -> None:
+        super().__init__()
+        self.enabled, self.value = enabled, value
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        self.name = QLabel(title)
+        self.name.setObjectName("FieldLabel")
+        self.name.setFixedWidth(76)
+        row.addWidget(self.name)
+        swatch.setFixedSize(26, 26)
+        self.swatch = swatch
+        row.addWidget(swatch)
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.setRange(0, value.maximum())
+        self.slider.setMinimumWidth(60)
+        self.slider.setAccessibleName(title)
+        self.slider.valueChanged.connect(lambda _value: self.edited.emit())
+        row.addWidget(self.slider, 1)
+        self.number = QLabel("0")
+        self.number.setFixedWidth(26)
+        self.number.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.slider.valueChanged.connect(self.number.setNum)
+        row.addWidget(self.number)
+        self.setFixedHeight(30)
+
+    def store(self) -> None:
+        """From the slider to the values that are saved."""
+        amount = self.slider.value()
+        self.value.blockSignals(True)
+        if amount:
+            self.value.setValue(amount)
+        self.value.blockSignals(False)
+        self.enabled.setChecked(amount > 0)
+
+    def sync(self) -> None:
+        self.slider.blockSignals(True)
+        self.slider.setValue(self.value.value() if self.enabled.isChecked() else 0)
+        self.slider.blockSignals(False)
+        self.number.setNum(self.slider.value())
+
+
 class TextEffectsPanel(QScrollArea):
     """Layer effects kept separate from typography and applied live."""
 
@@ -71,57 +118,72 @@ class TextEffectsPanel(QScrollArea):
         self._presets: dict[str, dict] = {}
 
         content = QFrame(); content.setObjectName("AIPanel"); self.setWidget(content)
-        root = QVBoxLayout(content); root.setContentsMargins(16, 14, 16, 16); root.setSpacing(8)
+        root = QVBoxLayout(content); root.setContentsMargins(16, 10, 16, 16); root.setSpacing(8)
         self.layer_label = QLabel("Selecciona una capa de texto")
         self.layer_label.setObjectName("Muted"); self.layer_label.setWordWrap(True); root.addWidget(self.layer_label)
 
+        root.insertWidget(0, PanelHeading("Efectos"))
+        # One line per effect: at zero it is off, so there is nothing to enable.
+        # The switches and numbers behind keep the style as it is saved.
+        self.stroke_enabled, self.stroke_width = Switch("Trazo", self), self._spin(1, 20, " px")
+        self.glow_enabled, self.glow_radius = Switch("Resplandor", self), self._spin(1, 80, " px")
+        self.shadow_enabled = Switch("Sombra paralela", self)
+        self.shadow_opacity = QSlider(Qt.Horizontal, self); self.shadow_opacity.setRange(0, 100)
+        self.sliders: list[EffectSlider] = []
+        for title, key, enabled, value in (
+            ("Contorno", "stroke_color", self.stroke_enabled, self.stroke_width),
+            ("Sombra", "shadow_color", self.shadow_enabled, self.shadow_opacity),
+            ("Resplandor", "glow_color", self.glow_enabled, self.glow_radius),
+        ):
+            for hidden in (enabled, value):
+                hidden.setParent(self)
+                hidden.hide()
+            swatch = self._color_button(key, {"stroke_color": "Color del trazo", "shadow_color": "Color de la sombra",
+                                              "glow_color": "Color del resplandor"}[key], compact=True)
+            slider = EffectSlider(title, swatch, enabled, value)
+            slider.edited.connect(self._slider_edited)
+            root.addWidget(slider)
+            self.sliders.append(slider)
+
+        root.addSpacing(4)
+        self.more_section = CollapsibleSection("Más efectos", False)
+        root.addWidget(self.more_section)
+        more = self.more_section.body_layout
         self.preset = QComboBox(); self.preset.addItem("Personalizado")
         self.preset.currentTextChanged.connect(self._preset_selected)
-        field_row(root, "Estilo completo", self.preset, 176)
-        root.addSpacing(4)
-
-        # The switch is the title of its effect, and its values only appear
-        # while it is on.
-        self.stroke_enabled, group = self._effect(root, "Trazo")
-        self.stroke_width = self._spin(1, 20, " px")
-        field_row(group, "Grosor", self.stroke_width)
-        group.addWidget(self._color_button("stroke_color", "Color del trazo"))
-        self.stroke2_enabled, group = self._effect(root, "Segundo trazo exterior")
+        field_row(more, "Estilo completo", self.preset, 150)
+        self.stroke2_enabled, group = self._effect(more, "Segundo trazo exterior")
         self.stroke2_width = self._spin(1, 40, " px")
         self.stroke2_width.setToolTip("Grosor adicional que se extiende fuera del primer trazo")
         field_row(group, "Grosor adicional exterior", self.stroke2_width)
         group.addWidget(self._color_button("stroke2_color", "Color del segundo trazo"))
-
-        self.gradient_enabled, group = self._effect(root, "Degradado")
+        self.gradient_enabled, group = self._effect(more, "Degradado")
         group.addWidget(self._color_button("gradient_start", "Color inicial"))
         group.addWidget(self._color_button("gradient_end", "Color final"))
         self.gradient_angle = self._spin(0, 359, "°")
         field_row(group, "Ángulo", self.gradient_angle)
 
-        self.glow_enabled, group = self._effect(root, "Resplandor")
-        group.addWidget(self._color_button("glow_color", "Color del resplandor"))
-        self.glow_radius = self._spin(1, 80, " px")
-        field_row(group, "Radio", self.glow_radius)
-        group.addWidget(QLabel("Opacidad"))
-        self.glow_opacity = QSlider(Qt.Horizontal); self.glow_opacity.setRange(0, 100)
-        group.addWidget(self.glow_opacity)
+        def details(title: str, enabled: Switch) -> QVBoxLayout:
+            """The fine values of a slider above, only while that effect is on."""
+            box = QFrame(); box.setObjectName("DisclosureBody")
+            layout = QVBoxLayout(box); layout.setContentsMargins(0, 4, 0, 4); layout.setSpacing(8)
+            layout.addWidget(SectionTitle(title))
+            box.hide()
+            enabled.toggled.connect(box.setVisible)
+            more.addWidget(box)
+            return layout
 
-        self.shadow_enabled, group = self._effect(root, "Sombra paralela")
-        group.addWidget(self._color_button("shadow_color", "Color de la sombra"))
+        group = details("Sombra", self.shadow_enabled)
         self.shadow_blur = self._spin(0, 80, " px")
         self.shadow_x = self._spin(-100, 100, " px")
         self.shadow_y = self._spin(-100, 100, " px")
         field_row(group, "Desenfoque", self.shadow_blur)
         field_row(group, "Desplazamiento X", self.shadow_x)
         field_row(group, "Desplazamiento Y", self.shadow_y)
-        group.addWidget(QLabel("Opacidad de sombra"))
-        self.shadow_opacity = QSlider(Qt.Horizontal); self.shadow_opacity.setRange(0, 100)
-        group.addWidget(self.shadow_opacity)
+        group = details("Resplandor", self.glow_enabled)
+        self.glow_opacity = self._spin(0, 100, " %")
+        field_row(group, "Opacidad", self.glow_opacity)
 
-        root.addSpacing(4)
-        self.more_section = CollapsibleSection("Más opciones", False)
-        root.addWidget(self.more_section)
-        more = self.more_section.body_layout
         self.blend_mode = QComboBox()
         self.blend_mode.addItem("Normal", "normal")
         self.blend_mode.addItem("Multiplicar", "multiply")
@@ -153,17 +215,15 @@ class TextEffectsPanel(QScrollArea):
             self.shadow_opacity, self.blend_mode, *self._color_buttons.values(), reset,
         ]
         for control in (
-            self.stroke_enabled, self.stroke_width, self.stroke2_enabled, self.stroke2_width,
-            self.gradient_enabled, self.gradient_angle,
-            self.glow_enabled, self.glow_radius, self.glow_opacity,
-            self.shadow_enabled, self.shadow_blur, self.shadow_x, self.shadow_y,
-            self.shadow_opacity, self.blend_mode,
+            self.stroke2_enabled, self.stroke2_width, self.gradient_enabled, self.gradient_angle,
+            self.glow_opacity, self.shadow_blur, self.shadow_x, self.shadow_y, self.blend_mode,
         ):
             signal = (
                 getattr(control, "toggled", None) or getattr(control, "valueChanged", None)
                 or getattr(control, "currentIndexChanged", None)
             )
             signal.connect(self._emit)
+        self.sync_sliders()
         self.clear_layer()
 
     def _effect(self, root: QVBoxLayout, title: str) -> tuple[Switch, QVBoxLayout]:
@@ -183,15 +243,18 @@ class TextEffectsPanel(QScrollArea):
         field = QSpinBox(); field.setRange(low, high); field.setSuffix(suffix); field.setMinimumHeight(30)
         return field
 
-    def _color_button(self, key: str, label: str) -> ModernButton:
-        button = ModernButton(label, "Swatch")
+    def _color_button(self, key: str, label: str, compact: bool = False) -> ModernButton:
+        button = ModernButton("" if compact else label, "IconButton" if compact else "Swatch")
+        button.setProperty("color_name", label)
+        button.setAccessibleName(label)
+        button.setToolTip(label)
         button.clicked.connect(lambda: self._pick_color(key))
         self._color_buttons[key] = button
         self._refresh_color_button(key)
         return button
 
     def _pick_color(self, key: str) -> None:
-        color = QColorDialog.getColor(QColor(self._colors[key]), self, self._color_buttons[key].text())
+        color = QColorDialog.getColor(QColor(self._colors[key]), self, self._color_buttons[key].property("color_name"))
         if color.isValid():
             self._colors[key] = color.name().upper()
             self._refresh_color_button(key)
@@ -205,7 +268,17 @@ class TextEffectsPanel(QScrollArea):
             "stroke2_color": "Trazo exterior", "shadow_color": "Sombra",
         }[key]
         button.setIcon(swatch_icon(self._colors[key]))
-        button.setText(f"  {label}  {self._colors[key]}")
+        if button.objectName() == "Swatch":
+            button.setText(f"  {label}  {self._colors[key]}")
+
+    def _slider_edited(self) -> None:
+        for slider in self.sliders:
+            slider.store()
+        self._emit()
+
+    def sync_sliders(self) -> None:
+        for slider in self.sliders:
+            slider.sync()
 
     def set_layer(self, index: int, style: dict, selected_count: int = 1) -> None:
         self._loading = True; self._layer_index = index
@@ -232,12 +305,13 @@ class TextEffectsPanel(QScrollArea):
         for key in self._colors:
             self._colors[key] = normalized[key]
             self._refresh_color_button(key)
-        for control in self._controls: control.setEnabled(True)
+        for control in (*self._controls, *self.sliders): control.setEnabled(True)
+        self.sync_sliders()
         self._loading = False
 
     def clear_layer(self) -> None:
         self._layer_index = -1; self.layer_label.setText("Selecciona una capa de texto"); self.layer_label.show()
-        for control in getattr(self, "_controls", []): control.setEnabled(False)
+        for control in (*self._controls, *self.sliders): control.setEnabled(False)
 
     def values(self) -> dict:
         return {
@@ -305,4 +379,5 @@ class TextEffectsPanel(QScrollArea):
             "stroke2_color": "#111111", "shadow_color": "#000000",
         })
         for key in self._colors: self._refresh_color_button(key)
+        self.sync_sliders()
         self._loading = False; self._emit()

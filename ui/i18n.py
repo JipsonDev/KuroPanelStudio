@@ -283,20 +283,26 @@ ES_TO_EN = {
     "Preparar cola": "Prepare queue", "Vaciar": "Clear",
     "0 traducciones pendientes": "0 pending translations",
     "Reemplazar por": "Replace with", "Ámbito": "Scope",
-    "¡Guión copiado al portapapeles!": "Script copied to clipboard!",
+    "Copiado": "Copied", "Contorno": "Outline", "Más efectos": "More effects",
+    "Tira": "Strip", "Ver las páginas en dos columnas": "Show the pages in two columns",
+    "Fuente del proyecto: diálogo, grito, narración… Cada rol trae su fuente, tamaño y color.":
+        "Project font: dialogue, shout, narration… Each role brings its font, size and colour.",
     "Arrastra para mover · Ctrl + clic o Supr para borrar":
         "Drag to move · Ctrl + click or Delete to remove",
     "Arrastra para mover · Esquinas para redimensionar · Ctrl + clic para borrar":
         "Drag to move · Corners to resize · Ctrl + click to remove",
     "Arrastra para mover · Esquinas para redimensionar · Ctrl + arrastrar esquina para escalar texto · Ctrl + clic para seleccionar varias · Supr para borrar":
         "Drag to move · Corners to resize · Ctrl + drag a corner to scale text · Ctrl + click to select several · Delete to remove",
-    "Lo rojo se va a borrar. Pinta para añadir o quitar; Alt hace lo contrario.\n"
-    "Shift + mover: tamaño · Intro: aplicar · Esc: cancelar":
-        "Red areas will be erased. Paint to add or remove; Alt does the opposite.\n"
-        "Shift + move: size · Enter: apply · Esc: cancel",
+    "Lo rojo se va a borrar.":
+        "Red areas will be erased.",
     "Añadir": "Add",
-    "Pinta lo que falta por borrar (M)": "Paint what is still to be erased (M)",
-    "Pinta lo que la limpieza no debe tocar (N)": "Paint what cleaning must not touch (N)",
+    "Pinta lo que falta por borrar (M). Alt quita; Shift + mover cambia el tamaño":
+        "Paint what is still to be erased (M). Alt removes; Shift + move changes the size",
+    "Pinta lo que la limpieza no debe tocar (N). Alt añade; Shift + mover cambia el tamaño":
+        "Paint what cleaning must not touch (N). Alt adds; Shift + move changes the size",
+    "Borra lo marcado en rojo (Intro)": "Erases what is marked in red (Enter)",
+    "Descartar": "Discard", "Descartar máscara (Esc)": "Discard mask (Esc)",
+    "Máscara lista": "Mask ready",
     "Pinta lo que falta por borrar y pulsa Intro. Con Alt quitas.":
         "Paint what is still to be erased and press Enter. Hold Alt to remove.",
     "Reentrenar con mis máscaras": "Retrain with my masks",
@@ -1070,7 +1076,6 @@ PATTERNS = (
     (r"^Retoque · (\d+) parches$", r"Retouch · \1 patches"),
     (r"^(\d+) diálogos$", r"\1 dialogues"),
     (r"^(\d+) diálogos · (\d+) sin traducir$", r"\1 dialogues · \2 untranslated"),
-    (r"^(\d+) diálogos · todo traducido$", r"\1 dialogues · all translated"),
     (r"^(\d+) reemplazo\(s\) hecho\(s\)\.$", r"\1 replacements made."),
     (r"^Reemplazado en la caja (\d+)$", r"Replaced in box \1"),
     (r"^Encontrado en la caja (\d+)$", r"Found in box \1"),

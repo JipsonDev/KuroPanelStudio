@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from ui.theme import color
-from ui.widgets.controls import CollapsibleSection, ElidedText, ModernButton, SectionTitle, restyle
+from ui.widgets.controls import CollapsibleSection, ElidedText, ModernButton, PanelHeading, SectionTitle, restyle
 from ui.widgets.icons import icon
 
 
@@ -108,7 +108,8 @@ class ImageLayerItem(QFrame):
             self.percent.hide()
 
         if not self.editable:
-            self.opacity.setFixedWidth(72)
+            self.opacity.setFixedWidth(48)
+            self.percent.hide()  # nothing to read while it is whole
             layout.addWidget(self.opacity)
             layout.addWidget(self.percent)
         self.eye = ModernButton("", icon_name="eye")
@@ -133,7 +134,7 @@ class ImageLayerItem(QFrame):
         self.opacity.blockSignals(True)
         self.opacity.setValue(value)
         self.opacity.blockSignals(False)
-        self.percent.setText(f"{value}%")
+        self._show_percent(value)
         self.opacity.setEnabled(self.available)
         self.eye.setEnabled(self.available)
         lock_button = getattr(self, "lock_button", None)
@@ -172,8 +173,12 @@ class ImageLayerItem(QFrame):
         self._refresh()
         self.lock_changed.emit(self.key, self.locked)
 
-    def _opacity_changed(self, value: int) -> None:
+    def _show_percent(self, value: int) -> None:
         self.percent.setText(f"{value}%")
+        self.percent.setVisible(not self.editable and value < 100)
+
+    def _opacity_changed(self, value: int) -> None:
+        self._show_percent(value)
         self.opacity_changed.emit(self.key, value)
 
     def _toggle_visibility(self) -> None:
@@ -186,7 +191,7 @@ class ImageLayerItem(QFrame):
         self.eye.setIcon(icon("eye" if self.visible else "eye-off", color("text2"), 16))
         self.eye.setToolTip("Ocultar capa" if self.visible else "Mostrar capa")
         if hasattr(self, "lock_button"):
-            self.lock_button.setIcon(icon("lock" if self.locked else "unlock", color("accent" if self.locked else "text2"), 16))
+            self.lock_button.setIcon(icon("lock" if self.locked else "unlock", color("accent_text" if self.locked else "text2"), 16))
             self.lock_button.setToolTip("Desbloquear capa" if self.locked else "Bloquear capa")
         restyle(self)
 
@@ -324,7 +329,7 @@ class LayerItem(QFrame):
     def _refresh_buttons(self) -> None:
         self.eye.setIcon(icon("eye" if self.visible else "eye-off", color("text2"), 16))
         self.eye.setToolTip("Ocultar capa" if self.visible else "Mostrar capa")
-        self.lock_button.setIcon(icon("lock" if self.locked else "unlock", color("accent" if self.locked else "text2"), 16))
+        self.lock_button.setIcon(icon("lock" if self.locked else "unlock", color("accent_text" if self.locked else "text2"), 16))
         self.lock_button.setToolTip("Desbloquear geometría" if self.locked else "Bloquear geometría")
         # An open lock is the normal case: it shows on the row being used.
         self.lock_button.setVisible(self.locked or bool(self.property("active")))
@@ -389,13 +394,11 @@ class LayersPanel(QFrame):
         self._realized_layer_rows: set[int] = set()
         self._layer_filter_query = ""
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 14, 16, 8)
+        layout.setContentsMargins(16, 10, 16, 8)
         layout.setSpacing(8)
 
         header = QHBoxLayout()
-        heading = QLabel("Capas")
-        heading.setObjectName("PagesHeading")
-        header.addWidget(heading)
+        header.addWidget(PanelHeading("Capas"))
         self.count_label = QLabel("0")
         self.count_label.setObjectName("LayerCount")
         self.count_label.hide()
@@ -407,17 +410,14 @@ class LayersPanel(QFrame):
         for image_layer in (self.original_layer, self.clean_layer):
             image_layer.visibility_changed.connect(self.image_visibility_changed)
             image_layer.opacity_changed.connect(self.image_opacity_changed)
-        layout.addWidget(self.original_layer)
         # Master result remains available for quick original/clean comparison;
         # the rows below expose the individual non-destructive contributors.
-        layout.addWidget(self.clean_layer)
         self.retouch_section = CollapsibleSection("Retoque · 0 parches", expanded=False)
         self.retouch_section.header.setToolTip(
             "Mostrar u ocultar las capas no destructivas de limpieza y restauración"
         )
         self.retouch_section.header.setMinimumWidth(0)
         self.retouch_section.header.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        layout.addWidget(self.retouch_section)
         self._active_retouch = "automatic"
 
         self.retouch_rows: dict[str, ImageLayerItem] = {
@@ -472,7 +472,6 @@ class LayersPanel(QFrame):
         self.retouch_section.body_layout.addWidget(self.retouch_inspector)
 
         self.psd_title = SectionTitle("Capas PSD")
-        layout.addWidget(self.psd_title)
         self.psd_sync_bar = QFrame()
         self.psd_sync_bar.setObjectName("PsdSyncBar")
         psd_sync_layout = QHBoxLayout(self.psd_sync_bar)
@@ -493,7 +492,6 @@ class LayersPanel(QFrame):
         self.psd_sync_button.setToolTip("Sincronizar PSD ahora")
         self.psd_sync_button.clicked.connect(self.psd_sync_requested)
         psd_sync_layout.addWidget(self.psd_sync_button)
-        layout.addWidget(self.psd_sync_bar)
         self.psd_layers = QScrollArea()
         self.psd_layers.setObjectName("PsdLayers")
         self.psd_layers.setWidgetResizable(True)
@@ -504,13 +502,6 @@ class LayersPanel(QFrame):
         self.psd_layers_layout.setContentsMargins(0, 0, 0, 0)
         self.psd_layers_layout.setSpacing(4)
         self.psd_layers.setWidget(self.psd_layers_content)
-        layout.addWidget(self.psd_layers)
-
-        line = QFrame()
-        line.setObjectName("Divider")
-        line.setFixedHeight(1)
-        layout.addWidget(line)
-
         self.search = QLineEdit()
         self.search.setObjectName("LayerSearch")
         self.search.setPlaceholderText("Buscar por nombre o texto…")
@@ -556,7 +547,7 @@ class LayersPanel(QFrame):
 
         self.layers = QListWidget()
         self.layers.setObjectName("LayersList")
-        self.layers.setMinimumHeight(170)
+        self.layers.setMinimumHeight(110)
         self.layers.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.layers.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.layers.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -614,6 +605,11 @@ class LayersPanel(QFrame):
         opacity_row.addWidget(self.opacity_value)
         # Next to what it changes, not at the far end of the panel.
         layout.insertWidget(layout.indexOf(self.layers), self.opacity_row)
+        # From front to back, as they are painted: the text, what was cleaned
+        # and the image under everything.
+        for widget in (self.retouch_section, self.clean_layer, self.original_layer,
+                       self.psd_title, self.psd_sync_bar, self.psd_layers):
+            layout.addWidget(widget)
         if count:
             self.set_regions([{"confidence": 1.0} for _ in range(count)])
         else:

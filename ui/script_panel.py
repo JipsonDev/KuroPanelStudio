@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.workflow_status import page_workflow_status
-from ui.widgets.controls import CollapsibleSection, ModernButton, Switch
+from ui.widgets.controls import CollapsibleSection, ElidedText, ModernButton, PanelHeading, Switch
 from ui.widgets.icons import icon
 
 
@@ -65,6 +65,8 @@ class DialogueScriptCard(QFrame):
         self._updating = False
         self.setObjectName("DialogueScriptCard")
 
+        # As tall as its text: the room left in the panel stays below the list.
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(13, 8, 12, 10)
         layout.setSpacing(3)
@@ -196,18 +198,20 @@ class ScriptPanel(QScrollArea):
         self.setWidget(content)
 
         root = QVBoxLayout(content)
-        root.setContentsMargins(0, 12, 0, 16)
+        root.setContentsMargins(0, 10, 0, 16)
         root.setSpacing(8)
 
         # Stats and Page Actions
         stats_layout = QHBoxLayout()
         stats_layout.setContentsMargins(16, 0, 16, 0)
-        self.stats_label = QLabel("0 diálogos")
+        stats_layout.addWidget(PanelHeading("Guión"))
+        self.stats_label = ElidedText("0 diálogos")
         self.stats_label.setObjectName("Muted")
-        stats_layout.addWidget(self.stats_label)
-        stats_layout.addStretch()
+        self.stats_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        stats_layout.addWidget(self.stats_label, 1)
 
-        self.btn_translate = ModernButton("Traducir", "Accent", icon_name="languages")
+        self.btn_translate = ModernButton("", "Accent", icon_name="languages")
+        self.btn_translate.setAccessibleName("Traducir")
         self.btn_translate.setToolTip("Traducir los globos de la página activa")
         self.btn_translate.clicked.connect(self.translate_page_requested.emit)
         stats_layout.addWidget(self.btn_translate)
@@ -404,7 +408,7 @@ class ScriptPanel(QScrollArea):
 
         total = len(regions)
         self.filter_input.setVisible(total > 8 or bool(self.filter_input.text()))
-        self.stats_label.setText(f"{total} diálogos" + (f" · {missing} sin traducir" if missing else " · todo traducido" if total else ""))
+        self.stats_label.setText(f"{total} diálogos" + (f" · {missing} sin traducir" if missing else ""))
 
     def select_region(self, region_id: str) -> None:
         """Highlight and scroll to the active region's card."""
@@ -452,7 +456,7 @@ class ScriptPanel(QScrollArea):
             lines.append(f"[{idx:02d}] {orig}\n-> {trans}\n")
         if lines:
             QApplication.clipboard().setText("\n".join(lines))
-            self.stats_label.setText("¡Guión copiado al portapapeles!")
+            self.stats_label.setText("Copiado")
 
     def _on_search_next(self) -> None:
         query = self.find_input.text().strip()

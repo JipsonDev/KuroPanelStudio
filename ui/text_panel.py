@@ -11,7 +11,7 @@ from ui.font_utils import (
     FontFamilyModel, commit_font_combo_text, configure_searchable_font_combo,
     select_font_family,
 )
-from ui.widgets.controls import CollapsibleSection, ModernButton, Switch, field_row
+from ui.widgets.controls import CollapsibleSection, ModernButton, PanelHeading, SegmentedChoice, Switch, field_row
 from ui.widgets.icons import swatch_icon
 
 
@@ -52,13 +52,14 @@ class TextOptionsPanel(QScrollArea):
         content.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.setWidget(content)
         root = QVBoxLayout(content)
-        root.setContentsMargins(16, 14, 16, 16)
+        root.setContentsMargins(16, 10, 16, 16)
         root.setSpacing(8)
 
         self.layer_label = QLabel("Selecciona una capa de texto")
         self.layer_label.setObjectName("TextSelectionStatus")
         self.layer_label.setWordWrap(True)
         root.addWidget(self.layer_label)
+        root.insertWidget(0, PanelHeading("Texto"))
 
         self.learned_row = QFrame()
         self.learned_row.setObjectName("LearnedRow")
@@ -91,21 +92,16 @@ class TextOptionsPanel(QScrollArea):
         quick_grid = QVBoxLayout(quick_card)
         quick_grid.setContentsMargins(0, 0, 0, 0)
         quick_grid.setSpacing(8)
-        role_label = QLabel("Fuente del proyecto")
-        role_label.setObjectName("Caption")
-        quick_grid.addWidget(role_label)
         self.font_role = QComboBox()
         self.font_role.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.font_role.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon); self.font_role.setMinimumContentsLength(8)
-        self.font_role.setToolTip("Diálogo, grito, narración… Cada rol trae su fuente, tamaño y color.")
+        self.font_role.setToolTip("Fuente del proyecto: diálogo, grito, narración… Cada rol trae su fuente, tamaño y color.")
+        self.font_role.setAccessibleName("Fuente del proyecto")
         self.font_role.currentIndexChanged.connect(self._font_role_changed)
         quick_grid.addWidget(self.font_role)
         self.choose_project_button = ModernButton("Elegir proyecto de fuentes…", "Secondary", icon_name="folder")
         self.choose_project_button.clicked.connect(self._show_project_section)
         quick_grid.addWidget(self.choose_project_button)
-        kind_label = QLabel("Tipo de globo")
-        kind_label.setObjectName("Caption")
-        quick_grid.addWidget(kind_label)
         self.balloon_kind = QComboBox()
         self.balloon_kind.addItem("Automático", "auto")
         self.balloon_kind.addItem("Diálogo · ovalado", "dialogue")
@@ -116,7 +112,6 @@ class TextOptionsPanel(QScrollArea):
         self.balloon_kind.setProperty("kuro_i18n_choices", True)
         self.balloon_kind.setToolTip("Elige el tipo de esta caja. Automático analiza el contorno; una elección manual tiene prioridad.")
         self.balloon_kind.currentIndexChanged.connect(self._emit_balloon_kind)
-        quick_grid.addWidget(self.balloon_kind)
         self.balloon_kind_hint = QLabel("Usa la fuente asignada a ese tipo en el proyecto.")
         self.balloon_kind_hint.setObjectName("Muted")
         self.balloon_kind_hint.setWordWrap(True)
@@ -180,13 +175,14 @@ class TextOptionsPanel(QScrollArea):
         self.profile.currentIndexChanged.connect(self._profile_changed)
         profile_layout.addWidget(self.profile)
 
-        self.font_section = CollapsibleSection("Fuente y color", False)
-        font_layout = self.font_section.body_layout
+        # What is touched for every box is always in sight, without a section.
+        font_layout = quick_grid
         self.font_source_label = QLabel("Fuente manual · Segoe UI")
         self.font_source_label.setObjectName("FontSourceBadge")
         self.font_source_label.setWordWrap(True)
         self.font_source_label.setToolTip("Puedes reemplazar la fuente aunque la capa tenga un perfil asignado.")
-        font_layout.addWidget(self.font_source_label)
+        self.font_source_label.setParent(quick_card)
+        self.font_source_label.hide()
         self.family = QComboBox()
         self.family.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.family.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon); self.family.setMinimumContentsLength(8)
@@ -194,9 +190,10 @@ class TextOptionsPanel(QScrollArea):
         self.family.setInsertPolicy(QComboBox.NoInsert)
         self.family.setToolTip("Despliega el menú o escribe parte del nombre para filtrar las fuentes")
         self.family.addItem("Segoe UI")
-        font_layout.addWidget(QLabel("Fuente"))
-        font_layout.addWidget(self.family)
-        font_layout.addWidget(QLabel("Estilo de la fuente"))
+        self.family.setAccessibleName("Fuente")
+        face_row = QHBoxLayout(); face_row.setSpacing(8)
+        face_row.addWidget(self.family, 3)
+        font_layout.addLayout(face_row)
         self.weight = QComboBox()
         self.weight.addItem("Normal", 400)
         self.weight.addItem("Medium", 500)
@@ -205,14 +202,23 @@ class TextOptionsPanel(QScrollArea):
         self.weight.addItem("Extra negrita", 800)
         self.weight.addItem("Black", 900)
         self.weight.setProperty("kuro_i18n_choices", True)
-        font_layout.addWidget(self.weight)
+        self.weight.setAccessibleName("Estilo de la fuente")
+        self.weight.setToolTip("Estilo de la fuente")
+        self.weight.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        face_row.addWidget(self.weight, 2)
         self.size_label = QLabel("Tamaño máximo")
+        self.size_label.setParent(quick_card)
+        self.size_label.hide()
         self.size = self._spin(6, 300, " px")
+        self.size.setAccessibleName("Tamaño")
+        size_row = QHBoxLayout(); size_row.setSpacing(8)
+        size_row.addWidget(self.size, 1)
+        font_layout.addLayout(size_row)
         self.auto_fit = Switch("Ajustar el tamaño al globo")
         self.fit_now = ModernButton("Ajustar texto ahora", icon_name="scan")
         self.fit_now.setToolTip("Calcula una vez el mayor tamaño que cabe y vuelve inmediatamente al modo manual.")
         self.fit_now.clicked.connect(self.fit_requested.emit)
-        self.text_color = self._color_control("Color del texto", "#111111", font_layout)
+        self.text_color = self._color_control("Color del texto", "#111111", size_row)
 
         self.advanced_section = CollapsibleSection("Opciones avanzadas", False)
         advanced_layout = self.advanced_section.body_layout
@@ -242,10 +248,10 @@ class TextOptionsPanel(QScrollArea):
         self.text_case.setProperty("kuro_i18n_choices", True)
         advanced_layout.addWidget(self.text_case)
 
-        self.composition_section = CollapsibleSection("Ajuste al globo", True)
+        self.composition_section = CollapsibleSection("Ajuste al globo", False)
         composition_layout = self.composition_section.body_layout
+        field_row(composition_layout, "Tipo de globo", self.balloon_kind, 176)
         composition_layout.addWidget(self.auto_fit)
-        field_row(composition_layout, self.size_label, self.size)
         self.spacing = self._spin(-10, 100, " px")
         self.balloon_fit = Switch("Seguir contorno del globo")
         self.balloon_fit.setToolTip("Centra el texto dentro del área detectada y adapta cada línea al ancho seguro del globo.")
@@ -305,8 +311,9 @@ class TextOptionsPanel(QScrollArea):
         self.vertical_alignment.setProperty("kuro_i18n_choices", True)
         self.alignment.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.vertical_alignment.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        advanced_layout.addWidget(QLabel("Alineación horizontal"))
-        advanced_layout.addWidget(self.alignment)
+        self.alignment_choice = SegmentedChoice(self.alignment)
+        self.alignment_choice.setToolTip("Alineación horizontal")
+        font_layout.addWidget(self.alignment_choice)
         advanced_layout.addWidget(QLabel("Posición vertical"))
         advanced_layout.addWidget(self.vertical_alignment)
         self.rotation = self._spin(-180, 180, "°")
@@ -347,13 +354,13 @@ class TextOptionsPanel(QScrollArea):
         preset_row.addWidget(save_preset)
         preset_layout.addLayout(preset_row)
         for section in (
-            self.composition_section, self.quick_section, self.font_section, self.advanced_section,
+            self.composition_section, self.quick_section, self.advanced_section,
             self.profile_section,
         ):
             root.addWidget(section)
 
         for section in (
-            self.profile_section, self.font_section, self.composition_section,
+            self.profile_section, self.composition_section,
             self.advanced_section, self.quick_section,
         ):
             section.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -385,7 +392,7 @@ class TextOptionsPanel(QScrollArea):
             self.balloon_padding, self.optical_center, self.language, self.hyphenation,
             self.orphan_control, self.hanging_punctuation, self.auto_scale,
             self.max_horizontal_compression, self.scale_x, self.scale_y,
-            self.alignment, self.vertical_alignment, self.text_color,
+            self.alignment, self.alignment_choice, self.vertical_alignment, self.text_color,
             self.stroke_color, self.stroke, self.margin, self.rotation, self.vertical,
             *self._color_buttons.values(),
         ]
@@ -420,6 +427,7 @@ class TextOptionsPanel(QScrollArea):
         self.auto_scale.setEnabled(balloon)
         self.max_horizontal_compression.setEnabled(balloon and self.auto_scale.isChecked())
         self.size_label.setText("Tamaño máximo" if self.auto_fit.isChecked() else "Tamaño fijo")
+        self.size.setToolTip(self.size_label.text())
         if vertical:
             hint = "El texto vertical usa la caja; el ajuste al globo queda en pausa."
         elif balloon:
@@ -459,18 +467,18 @@ class TextOptionsPanel(QScrollArea):
         field.setMinimumWidth(0)
         return field
 
-    def _color_control(self, label: str, initial: str, layout: QVBoxLayout) -> QLineEdit:
+    def _color_control(self, label: str, initial: str, layout: QVBoxLayout | QHBoxLayout) -> QLineEdit:
         field = QLineEdit(initial)
         field.hide()
-        short_label = "Texto" if label == "Color del texto" else "Contorno"
-        button = ModernButton(f"{short_label}  {initial}")
+        button = ModernButton(initial, "Swatch")
         button.setToolTip(label)
         button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         button.setMinimumWidth(0)
-        button.setProperty("color_label", short_label)
+        button.setAccessibleName(label)
+        button.setIcon(swatch_icon(initial))
         button.clicked.connect(lambda: self._pick_color(field))
         self._color_buttons[field] = button
-        layout.addWidget(button)
+        layout.addWidget(button, 1)
         return field
 
     def _pick_color(self, field: QLineEdit) -> None:
@@ -484,10 +492,8 @@ class TextOptionsPanel(QScrollArea):
         button = self._color_buttons.get(field)
         if button is None:
             return
-        label = button.property("color_label")
-        button.setText(f"{label}  {value}")
+        button.setText(value)
         button.setIcon(swatch_icon(value))
-        button.setStyleSheet("text-align:left;")
 
     def set_presets(self, presets: dict[str, dict]) -> None:
         current = self.preset.currentText()
@@ -665,7 +671,11 @@ class TextOptionsPanel(QScrollArea):
         QTimer.singleShot(0, lambda: self._scroll_to(self.profile_section))
 
     def _scroll_to(self, widget: QWidget) -> None:
-        self.ensureWidgetVisible(widget, 0, 12)
+        area = self
+        while area is not None and not (isinstance(area, QScrollArea) and area.isAncestorOf(widget)):
+            area = area.parentWidget()
+        if area is not None:
+            area.ensureWidgetVisible(widget, 0, 12)
 
     def show_mixed_roles(self) -> None:
         """Several boxes with different fonts: any choice, also the first, applies."""

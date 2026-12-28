@@ -329,7 +329,8 @@ class TextRegionItem(QGraphicsRectItem):
 
     def boundingRect(self) -> QRectF:
         margin = 22.0  # half a handle at the smallest zoom, see paint()
-        return super().boundingRect().adjusted(-margin, -margin, margin, margin)
+        above = max(margin, self.rect().height() / 3)  # the number tab
+        return super().boundingRect().adjusted(-margin, -above, margin, margin)
 
     def _set_cursor(self, edges: tuple[bool, bool, bool, bool]) -> None:
         left, right, top, bottom = edges
@@ -617,16 +618,18 @@ class TextRegionItem(QGraphicsRectItem):
                 painter.drawRect(QRectF(point.x() - side / 2, point.y() - side / 2, side, side))
         number = str(self.region.get("number", ""))
         if number:
-            # A tab inside the top left corner, never bigger than a third of the box.
+            # A tab on top of the box, never higher than a third of it: inside, it
+            # covered the first letters. Only at the edge of the page it goes in.
             size = min(1.0 * scale, self.rect().height() / 48, self.rect().width() / 48)
             painter.save()
             painter.translate(self.rect().topLeft())
             painter.scale(size, size)
-            badge = QRectF(0, 0, 9 + 7 * len(number), 16)
+            above = self.mapToScene(self.rect().topLeft()).y() >= 16 * size
+            badge = QRectF(0, -16 if above else 0, 9 + 7 * len(number), 16)
             painter.setPen(Qt.NoPen)
-            painter.setBrush(accent)
+            painter.setBrush(accent if selected else QColor(theme_color("bg3")))
             painter.drawRect(badge)
-            painter.setPen(QColor("#FFFFFF"))
+            painter.setPen(QColor(theme_color("on_accent" if selected else "text")))
             font = QFont("Segoe UI")
             font.setPixelSize(11)
             font.setWeight(QFont.DemiBold)
@@ -1969,6 +1972,9 @@ class CanvasView(QGraphicsView):
 
     def _image_scene_rect(self) -> QRectF:
         return self._pixmap_item.mapRectToScene(self._pixmap_item.boundingRect())
+
+    def page_scene_rect(self) -> QRectF:
+        return self._page_scene_rect()
 
     def _page_scene_rect(self) -> QRectF:
         """Original page bounds, also while a reduced loading preview is shown."""
@@ -4154,7 +4160,7 @@ class CanvasShell(QFrame):
         self.compare_button.toggled.connect(self.canvas.set_comparison_mode)
         toolbar.addWidget(self.compare_button)
         self.set_comparison_available(False)
-        self.strip_button = ModernButton("Tira continua", icon_name="strip")
+        self.strip_button = ModernButton("Tira", icon_name="strip")
         self.strip_button.setObjectName("CanvasTool")
         self.strip_button.setFixedHeight(28)
         self.strip_button.setCheckable(True)
@@ -4197,21 +4203,31 @@ class CanvasShell(QFrame):
         self.page_label.setAlignment(Qt.AlignCenter)
         navigation.addWidget(self.page_label)
         navigation.addWidget(self.next_button)
-        # One row for tools and pager leaves the rest of the height to the page.
+        # A pill of its own under the page: it never covers the picture.
         self.header = QFrame()
         self.header.setObjectName("CanvasHeader")
-        self.header.setFixedHeight(39)
+        self.header.setFixedHeight(56)
         header = QHBoxLayout(self.header)
-        header.setContentsMargins(8, 0, 8, 0)
-        header.setSpacing(4)
-        header.addWidget(tools)
+        header.setContentsMargins(8, 4, 8, 12)
+        pill = QFrame()
+        pill.setObjectName("CanvasPill")
+        controls = QHBoxLayout(pill)
+        controls.setContentsMargins(6, 0, 6, 0)
+        controls.setSpacing(6)
+        line = QFrame()
+        line.setObjectName("PillLine")
+        line.setFixedSize(1, 18)
+        self._pager, self._pill_line = pager, line
+        controls.addWidget(pager)
+        controls.addWidget(line)
+        controls.addWidget(tools)
+        controls.addWidget(self.panel_button)
         header.addStretch()
-        header.addWidget(pager)
-        header.addWidget(self.panel_button)
+        header.addWidget(pill)
+        header.addStretch()
         # Without a page there is nothing to zoom or turn.
         self.header.hide()
         self.setProperty("start", True)
-        layout.addWidget(self.header)
         self.welcome = WelcomePanel()
         self.welcome.path_dropped.connect(self.canvas.folder_dropped)
         stage = QWidget()
@@ -4221,6 +4237,7 @@ class CanvasShell(QFrame):
         self.stage_layout.addWidget(self.canvas)
         self.canvas.page_available.connect(self._page_available)
         layout.addWidget(stage, 1)
+        layout.addWidget(self.header)
         self.canvas.zoom_changed.connect(lambda value: self.zoom_label.setText(f"{value}%"))
 
     def _page_available(self, ready: bool) -> None:
@@ -4253,9 +4270,12 @@ class CanvasShell(QFrame):
         narrow = self.width() < 540
         if narrow != self._narrow:
             self._narrow = narrow
-            for button, text in ((self.fit_button, "Ajustar"), (self.strip_button, "Tira continua")):
+            for button, text in ((self.fit_button, "Ajustar"), (self.strip_button, "Tira")):
                 button.setText("" if narrow else text)
                 button.setAccessibleName(text)
+        # The column of pages is always there to turn them.
+        self._pager.setVisible(self.width() >= 380)
+        self._pill_line.setVisible(self.width() >= 380)
 
     def set_compact_controls(self, compact: bool) -> None:
         self.compare_button.setText("" if compact else "Comparar")

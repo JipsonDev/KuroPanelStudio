@@ -24,10 +24,12 @@ class TopBar(QFrame):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._document_text = ""
+        self._start = False
         self.setObjectName("TopBar")
-        self.setFixedHeight(52)
+        self.setFixedHeight(48)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(14, 0, 10, 0)
+        layout.setContentsMargins(16, 0, 10, 0)
         layout.setSpacing(4)
         logo = QLabel()
         logo.setObjectName("BrandLogo")
@@ -64,7 +66,40 @@ class TopBar(QFrame):
         self.save_button.setToolTip("Guardar proyecto (Ctrl+S)")
         self.save_button.clicked.connect(lambda: self.action_requested.emit("save_project"))
         layout.addWidget(self.save_button)
-        self.export_button = ModernButton("Exportar", "HeaderNav", icon_name="download")
+        self.history_buttons = {}
+        for icon_name, action, tip in (("undo", "undo", "Deshacer (Ctrl+Z)"), ("redo", "redo", "Rehacer (Ctrl+Y)")):
+            button = ModernButton("", "HeaderNav", icon_name=icon_name)
+            button.setFixedSize(34, 32)
+            button.setToolTip(tip)
+            button.setAccessibleName(tip)
+            button.clicked.connect(lambda _, value=action: self.action_requested.emit(value))
+            self.history_buttons[action] = button
+            layout.addWidget(button)
+        layout.addStretch(1)
+        # Placed by hand in the middle of the window, whatever is at each side.
+        self.document = QLabel("", self)
+        self.document.setObjectName("DocumentLabel")
+        self.document.setProperty("kuro_i18n_ignore", True)
+        self.document.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.focus_button = ModernButton("", "HeaderNav", icon_name="expand")
+        self.focus_button.setFixedSize(34, 32)
+        self.focus_button.setCheckable(True)
+        self.focus_button.setToolTip("Ocultar o recuperar paneles (Ctrl+Shift+F)")
+        self.focus_button.setAccessibleName("Ocultar o recuperar paneles")
+        self.focus_button.clicked.connect(lambda: self.action_requested.emit("toggle_focus"))
+        layout.addWidget(self.focus_button)
+        self.menu_button = ModernButton("", "HeaderNav", icon_name="settings")
+        self.menu_button.setFixedSize(34, 32)
+        self.menu_button.setToolTip("Proyecto, configuración y marca de agua")
+        self.menu_button.setAccessibleName("Menú de aplicación")
+        self.app_menu = QMenu(self.menu_button)
+        for label, action in (("Cambiar proyecto…", "switch_project"), ("Configuración…", "settings"),
+                              ("Marca de agua…", "watermark"), ("Buscar actualizaciones…", "check_updates")):
+            self.app_menu.addAction(label).triggered.connect(lambda _, value=action: self.action_requested.emit(value))
+        self.menu_button.setMenu(self.app_menu)
+        layout.addWidget(self.menu_button)
+        layout.addSpacing(6)
+        self.export_button = ModernButton("Exportar", "Primary", icon_name="download")
         self.export_button.setToolTip("Exportar página, capítulo o tira continua")
         self.export_menu = QMenu(self.export_button)
         self.export_actions = {}
@@ -88,36 +123,6 @@ class TopBar(QFrame):
             self.export_formats[name] = action
         self.export_button.setMenu(self.export_menu)
         layout.addWidget(self.export_button)
-        layout.addStretch(1)
-        self._navigation_index = layout.count()
-        self.navigation = None
-        layout.addStretch(1)
-        self.history_buttons = {}
-        for icon_name, action, tip in (("undo", "undo", "Deshacer (Ctrl+Z)"), ("redo", "redo", "Rehacer (Ctrl+Y)")):
-            button = ModernButton("", "HeaderNav", icon_name=icon_name)
-            button.setFixedSize(34, 32)
-            button.setToolTip(tip)
-            button.setAccessibleName(tip)
-            button.clicked.connect(lambda _, value=action: self.action_requested.emit(value))
-            self.history_buttons[action] = button
-            layout.addWidget(button)
-        self.focus_button = ModernButton("", "HeaderNav", icon_name="expand")
-        self.focus_button.setFixedSize(34, 32)
-        self.focus_button.setCheckable(True)
-        self.focus_button.setToolTip("Ocultar o recuperar paneles (Ctrl+Shift+F)")
-        self.focus_button.setAccessibleName("Ocultar o recuperar paneles")
-        self.focus_button.clicked.connect(lambda: self.action_requested.emit("toggle_focus"))
-        layout.addWidget(self.focus_button)
-        self.menu_button = ModernButton("", "HeaderNav", icon_name="settings")
-        self.menu_button.setFixedSize(34, 32)
-        self.menu_button.setToolTip("Proyecto, configuración y marca de agua")
-        self.menu_button.setAccessibleName("Menú de aplicación")
-        self.app_menu = QMenu(self.menu_button)
-        for label, action in (("Cambiar proyecto…", "switch_project"), ("Configuración…", "settings"),
-                              ("Marca de agua…", "watermark"), ("Buscar actualizaciones…", "check_updates")):
-            self.app_menu.addAction(label).triggered.connect(lambda _, value=action: self.action_requested.emit(value))
-        self.menu_button.setMenu(self.app_menu)
-        layout.addWidget(self.menu_button)
 
     def set_details_menu(self, menu: QMenu) -> None:
         menu.setTitle("Detalles del sistema")
@@ -132,19 +137,35 @@ class TopBar(QFrame):
 
     def set_start(self, start: bool) -> None:
         """Before a chapter is open there is nothing to edit, save or export."""
-        for widget in (self.navigation, self.save_button, self.export_button, self.focus_button,
-                       *self.history_buttons.values()):
-            if widget is not None:
-                widget.setVisible(not start)
+        for widget in (self.save_button, self.export_button, self.focus_button, *self.history_buttons.values()):
+            widget.setVisible(not start)
+        self._start = bool(start)
         self.adapt_to_width(self.width())
 
     def set_focus_mode(self, enabled: bool) -> None:
         self.focus_button.setChecked(enabled)
 
-    def set_navigation(self, navigation: QWidget) -> None:
-        """Put the tools in the middle, between the document and the app actions."""
-        self.navigation = navigation
-        self.layout().insertWidget(self._navigation_index, navigation)
+    def set_document(self, name: str) -> None:
+        """What is open, in the middle: the chapter and the page."""
+        self._document_text = name
+        self._place_document()
+
+    def _place_document(self) -> None:
+        self.layout().activate()
+        left = max((widget.geometry().right() for widget in (self.open_button, self.save_button, *self.history_buttons.values())
+                    if not widget.isHidden()), default=0)
+        right = min((widget.x() for widget in (self.focus_button, self.menu_button) if not widget.isHidden()),
+                    default=self.width())
+        room = 2 * min(self.width() // 2 - left, right - self.width() // 2) - 32
+        self.document.setVisible(bool(self._document_text) and not self._start and room >= 120)
+        text = self.document.fontMetrics().elidedText(self._document_text, Qt.ElideMiddle, max(0, room))
+        self.document.setText(text)
+        self.document.adjustSize()
+        self.document.move((self.width() - self.document.width()) // 2, (self.height() - self.document.height()) // 2)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._place_document()
 
     def adapt_to_width(self, width: int) -> None:
         """Give up names, the least needed first, until everything fits whole.
@@ -152,16 +173,11 @@ class TopBar(QFrame):
         Measured instead of fixed widths: it depends on the font and language.
         """
         self.subtitle.hide()
-        for step in range(6):
-            # The tools keep their names the longest: the document actions are
-            # three well-known icons with a tooltip.
+        for step in range(2):
             for button, text in ((self.open_button, "Abrir"), (self.save_button, "Guardar"), (self.export_button, "Exportar")):
-                button.setText(text if step < 2 else "")
+                button.setText("" if step else text)
                 button.setAccessibleName(text)
-            if self.navigation is not None:
-                self.navigation.set_icon_only(step >= 4)
-                self.navigation.layout().activate()
-                self.navigation.updateGeometry()
             self.layout().invalidate()
             if self.layout().sizeHint().width() + 16 <= width:
                 break
+        self._place_document()

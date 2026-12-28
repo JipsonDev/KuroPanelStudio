@@ -1,7 +1,7 @@
 # Diseño y estructura del editor
 
 El editor organiza el trabajo alrededor del lienzo. Usa superficies
-blancas separadas por líneas finas, selección azul y confirmaciones verdes; los colores, medidas y animaciones
+oscuras separadas por líneas finas, selección coral y confirmaciones verdes; los colores, medidas y animaciones
 están en [DESIGN.md](../DESIGN.md).
 Las capturas provienen de la ventana Qt real con una página de muestra original.
 
@@ -9,12 +9,13 @@ Las capturas provienen de la ventana Qt real con una página de muestra original
 
 ## Distribución
 
-- La barra de herramientas del centro de la cabecera tiene siete destinos: Capas,
+- La columna de herramientas de la izquierda tiene siete destinos: Capas,
   Editar, Procesar, Guión, Texto, Efectos y SFX. Cada uno abre su panel a la
-  derecha. **Editar** abre el Inspector; **Procesar** abre OCR, Traducir y Limpiar.
-- Las páginas forman una tira bajo el lienzo, siempre visible. Las miniaturas se
-  decodifican en segundo plano. El menú de tres puntos las muestra en varias
-  filas o invierte el orden; con más de ocho páginas aparecen buscar y filtrar. La rueda del ratón recorre la tira. La selección
+  derecha, con Capas siempre debajo salvo en Guión. Texto y Efectos comparten
+  panel: elegir uno u otro lleva a su mitad. **Editar** abre el Inspector; **Procesar** abre OCR, Traducir y Limpiar.
+- Las páginas forman una columna junto a las herramientas, siempre visible. Las miniaturas se
+  decodifican en segundo plano. El menú de tres puntos las muestra en dos
+  columnas o invierte el orden; con más de ocho páginas aparecen buscar y filtrar. La selección
   conserva el índice real del capítulo al invertir el orden.
 - OCR, Traducir y Limpiar mantienen la misma jerarquía: estado, proveedor,
   alcance, acción principal y tarjetas de ajustes. Cada tarjeta alinea icono,
@@ -28,8 +29,8 @@ Las capturas provienen de la ventana Qt real con una página de muestra original
 - Por debajo de 1180 píxeles de ancho, el botón de panel del lienzo oculta o
   recupera el panel derecho. Al elegir una herramienta, el panel vuelve a abrirse.
 - Al estrechar la ventana, las acciones de la cabecera pasan a icono con nombre
-  accesible y descripción emergente; si aún no caben, también las
-  herramientas. En ventanas bajas la tira de páginas muestra tarjetas más pequeñas.
+  accesible y descripción emergente. Por debajo de 900 píxeles de ancho las
+  miniaturas son más pequeñas, y en ventanas bajas las herramientas muestran solo el icono.
 - Capas usa desplazamiento vertical en ventanas bajas. Cada capa ocupa una línea.
   El menú de tres puntos agrupa renombrar, duplicar, mostrar, bloquear, ordenar
   y eliminar; un doble clic también renombra. La imagen limpia, los retoques y el
@@ -72,7 +73,8 @@ Las capturas provienen de la ventana Qt real con una página de muestra original
 | --- | --- |
 | `ui/workspace.py` | Distribución adaptable, paneles y modo de enfoque. |
 | `ui/welcome_panel.py` | Bienvenida, acciones de apertura y recepción de rutas. |
-| `ui/tool_nav.py` | Barra de herramientas de la cabecera. |
+| `ui/tool_nav.py` | Columna de herramientas. |
+| `ui/style_panel.py` | Texto y Efectos en un solo panel. |
 | `ui/topbar.py` | Acciones principales y adaptación de la cabecera. |
 | `ui/main_window.py` | Conexión de las acciones con las operaciones del editor. |
 | `ui/canvas_view.py` | Lienzo y cambio entre bienvenida y página cargada. |

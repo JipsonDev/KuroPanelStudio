@@ -27,29 +27,29 @@ def workspace(app):
     layout.close()
 
 
-def test_pages_stay_below_and_every_width_keeps_the_edited_text(workspace, app):
+def test_pages_stay_at_the_left_and_every_width_keeps_the_edited_text(workspace, app):
     assert workspace.dock.tabBar().isHidden()
     for width in (1000, 1400, 800, 1300):
         workspace.adapt_to_width(width)
         app.processEvents()
         assert workspace.tools.text() == "Conservar este texto"
         assert workspace.splitter.count() == 2
-        assert workspace.dock.count() == 3
+        assert workspace.dock.count() == 2
         assert workspace.pages.isVisible()
-        assert workspace.pages.geometry().top() >= workspace.splitter.geometry().bottom()
+        assert workspace.pages.geometry().right() < workspace.splitter.geometry().left()
 
 
 def test_focus_can_cross_breakpoint_and_recover_tools(workspace, app):
     states = []
     workspace.focus_changed.connect(states.append)
     workspace.set_focus_mode(True)
-    assert workspace.dock.isHidden()
+    assert workspace.side.isHidden()
     assert workspace.pages.isHidden()
     workspace.adapt_to_width(800)
     workspace.adapt_to_width(1400)
     workspace.show_tools()
     app.processEvents()
-    assert not workspace.dock.isHidden()
+    assert not workspace.side.isHidden()
     assert not workspace.pages.isHidden()
     assert workspace.dock.currentWidget() is workspace.tools
     assert states == [True, False]
@@ -73,16 +73,16 @@ def test_compact_tool_panel_can_collapse_and_reopen(workspace, app):
     before = canvas.width()
     workspace.set_dock_collapsed(True)
     app.processEvents()
-    assert workspace.dock.isHidden()
+    assert workspace.side.isHidden()
     assert canvas.width() > before
     workspace.show_tools()
     app.processEvents()
-    assert not workspace.dock.isHidden()
+    assert not workspace.side.isHidden()
     assert workspace.dock.currentWidget() is workspace.tools
     workspace.set_dock_collapsed(True)
     workspace.adapt_to_width(1400)
     app.processEvents()
-    assert not workspace.dock.isHidden()
+    assert not workspace.side.isHidden()
     assert not workspace.dock_collapsed
 
 

@@ -39,6 +39,8 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("KuroPanel Studio")
     app.setOrganizationName("KuroPanel")
+    from ui.theme import apply_dark
+    apply_dark(app)
     from core.settings_manager import SettingsManager
     ui_language = SettingsManager(
         Path(os.environ.get("LOCALAPPDATA", str(Path.cwd())))

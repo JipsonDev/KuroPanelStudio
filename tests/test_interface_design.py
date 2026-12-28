@@ -54,6 +54,7 @@ def test_text_is_readable_on_every_surface():
         for text in ("text", "text2", "text3"):
             assert _contrast(COLORS[text], COLORS[surface]) >= 4.5, (text, surface)
     assert _contrast(COLORS["on_accent"], COLORS["accent"]) >= 4.5
+    assert _contrast(COLORS["accent_text"], COLORS["selected"]) >= 4.5
     assert _contrast(COLORS["control"], COLORS["bg2"]) >= 3
 
 
@@ -202,18 +203,20 @@ def test_status_line_reserves_room_for_the_indented_text(app):
     assert line.text().startswith("●  ")
 
 
-def test_header_gives_up_names_before_cutting_the_tools(app):
+def test_header_fits_and_its_title_never_touches_the_buttons(app):
     from ui.topbar import TopBar
 
-    bar, nav = TopBar(), ToolNav()
-    bar.set_navigation(nav)
+    bar = TopBar()
+    bar.set_document("Capítulo con un nombre bastante largo  ·  0123.png")
     bar.setStyleSheet(stylesheet())
     bar.show()
     for width in range(720, 1601, 40):
         bar.adapt_to_width(width)
         bar.resize(width, bar.height())
         app.processEvents()
-        assert all(button.width() >= button.sizeHint().width() for button in nav.buttons), width
+        if bar.document.isVisible():
+            assert bar.document.x() > bar.history_buttons["redo"].geometry().right(), width
+            assert bar.document.geometry().right() < bar.focus_button.x(), width
         assert bar.layout().sizeHint().width() <= width
     bar.close()
 
@@ -223,10 +226,10 @@ def test_active_tool_slides_even_if_its_icon_changes_the_layout(app, moving):
     nav.show()
     app.processEvents()
     app.processEvents()
-    start = nav._thumb.x()
+    start = nav._thumb.y()
     nav.buttons[-1].click()
     app.processEvents()
-    assert nav._thumb.x() < nav.buttons[-1].x()
+    assert nav._thumb.y() < nav.buttons[-1].y()
     QTest.qWait(260)
-    assert nav._thumb.x() == nav.buttons[-1].x() > start
+    assert nav._thumb.y() == nav.buttons[-1].y() > start
     nav.close()

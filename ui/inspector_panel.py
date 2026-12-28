@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ui.widgets.controls import CollapsibleSection, ModernButton
+from ui.widgets.controls import CollapsibleSection, ModernButton, PanelHeading
 
 
 class LayerTextEdit(QTextEdit):
@@ -36,7 +36,7 @@ class InspectorPanel(QFrame):
         self.setMinimumWidth(270)
         self.setMaximumWidth(330)
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 16)
+        root.setContentsMargins(16, 10, 16, 16)
         root.setSpacing(4)
 
         # Document navigation lives on the canvas; output belongs to the header.
@@ -66,8 +66,7 @@ class InspectorPanel(QFrame):
         layout.setContentsMargins(0, 0, 0, 6)
         layout.setSpacing(8)
         self.box_editor.hide()
-        self.text_section = QLabel("Texto de la capa")
-        self.text_section.setObjectName("WorkflowHeading")
+        self.text_section = PanelHeading("Texto de la capa")
         self.text_section.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         layout.addWidget(self.text_section)
         self.ocr_source = QLabel("Selecciona una caja para ver su OCR original.")

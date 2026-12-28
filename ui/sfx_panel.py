@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.typography_manager import TypographyManager
-from ui.widgets.controls import ModernButton, Switch, field_row
+from ui.widgets.controls import ModernButton, PanelHeading, Switch, field_row
 
 
 BUILTIN_SFX_PRESETS: dict[str, dict] = {
@@ -34,7 +34,8 @@ class SFXPanel(QScrollArea):
         self._layer_index = -1
 
         content = QFrame(); content.setObjectName("AIPanel"); self.setWidget(content)
-        root = QVBoxLayout(content); root.setContentsMargins(16, 14, 16, 16); root.setSpacing(8)
+        root = QVBoxLayout(content); root.setContentsMargins(16, 10, 16, 16); root.setSpacing(8)
+        root.addWidget(PanelHeading("SFX"))
         self.layer_label = QLabel("Selecciona una capa de texto")
         self.layer_label.setObjectName("Muted"); self.layer_label.setWordWrap(True)
         root.addWidget(self.layer_label)
