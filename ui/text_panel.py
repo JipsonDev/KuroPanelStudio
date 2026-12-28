@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (QColorDialog, QComboBox, QFrame,
                                QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSpinBox,
                                QSizePolicy, QVBoxLayout, QWidget)
 
+from core.font_profile_manager import role_of_alias
 from core.typography_manager import TypographyManager, QUICK_TYPOGRAPHY_PRESETS
 from ui.font_utils import (
     FontFamilyModel, commit_font_combo_text, configure_searchable_font_combo,
@@ -552,6 +553,10 @@ class TextOptionsPanel(QScrollArea):
             self.font_role.setItemData(index, entry.get("file", ""), Qt.UserRole + 2)
             self.font_role.setItemData(index, dict(entry.get("style", {})), Qt.UserRole + 3)
         self.font_role.setVisible(bool(entries))
+        # What the list of project fonts already offers is not repeated below.
+        offered = {role_of_alias(alias) for alias in entries}
+        for key, button in self._quick_buttons.items():
+            button.setVisible({"narrator": "caption"}.get(key, key) not in offered)
         self.choose_project_button.setVisible(not entries)
         self.choose_project_button.setText(
             "Elegir proyecto de fuentes…" if project_types else "Crear proyecto de fuentes…")

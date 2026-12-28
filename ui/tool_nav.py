@@ -45,6 +45,9 @@ class ToolNav(SegmentedTrack):
         if emit:
             self.tool_changed.emit(name)
 
+    def set_layers_in_sight(self, in_sight: bool) -> None:
+        self.buttons[0].setVisible(not in_sight)
+
     def set_icon_only(self, icon_only: bool) -> None:
         self.setFixedWidth(48 if icon_only else 68)
         for button in self.buttons:

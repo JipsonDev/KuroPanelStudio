@@ -8,7 +8,8 @@ contenido del lienzo tiene prioridad sobre los controles.
 Arriba, la cabecera con el documento. Debajo, de izquierda a derecha:
 herramientas, páginas, lienzo y la columna de paneles.
 
-- Las cinco herramientas (Capas, Procesar, Guión, Texto, SFX) están en una columna a la izquierda, con icono y nombre.
+- Las herramientas (Procesar, Guión, Texto, SFX) están en una columna a la izquierda, con icono y nombre. Capas solo tiene botón si la ventana es baja y no cabe debajo de la herramienta.
+- Cada acción está en un solo sitio.
 - Las páginas del capítulo quedan siempre a la vista en la columna de al lado.
   No son una herramienta: no ocupan el panel ni hay que ir a buscarlas.
 - A la derecha, *Texto* reúne letras y efectos (`ui/style_panel.py`) y
@@ -44,7 +45,7 @@ No se escriben colores sueltos en los paneles.
   La segunda acción en importancia usa el papel `Accent`: botón neutro con el
   icono coral.
 - **Estados**: `success`, `warning`, `error`, siempre con texto o icono.
-- Segoe UI 12 px, 11 px para lo secundario, 13 px para títulos de panel y
+- Outfit (`assets/fonts`, registrada como «KuroPanel UI») 13 px, 12 px para lo secundario, 15 px para títulos de panel y
   22 px para el inicio y los diálogos. Etiquetas en minúscula, sin mayúsculas.
 - Radio de 4 px en insignias, 6 px en controles y 8 px en menús, avisos y
   diálogos. Espaciado de 4/8/12/16 px. Márgenes de 16 px en los paneles.
@@ -71,6 +72,9 @@ No se escriben colores sueltos en los paneles.
 | Fila de la caja bajo el ratón | 90 ms | cuál es en Capas y Guión |
 | Tirador de un deslizador | 90 ms | se puede arrastrar |
 | Miniatura bajo el ratón | 90 ms | se puede abrir |
+| Onda al pulsar un botón | 320 ms | el clic llegó |
+| Icono de la herramienta elegida | 260 ms | cuál elegiste |
+| Panel de la herramienta | 180 ms | el contenido cambió |
 | Herramienta activa | 140 ms | adónde fuiste |
 | OCR, Traducir, Limpiar | 140 ms | qué paso está activo |
 | Interruptor | 120 ms | confirma el cambio |

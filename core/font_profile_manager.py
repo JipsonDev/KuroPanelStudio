@@ -9,6 +9,25 @@ from pathlib import Path
 from core.translation_manager import DEFAULT_TRANSLATION_PROMPT, normalize_glossary, upgrade_translation_prompt
 
 
+ROLE_NAMES = {
+    "dialogue": {"dialogo", "dialogue"},
+    "shout": {"grito", "gritos", "shout", "shouts"},
+    "thought": {"pensamiento", "pensamientos", "thought", "thoughts"},
+    "whisper": {"susurro", "susurros", "whisper", "whispers"},
+    "sfx": {"sfx", "onomatopeya", "onomatopeyas", "efecto", "efectos", "efectos de sonido"},
+    "caption": {"cuadro", "cuadros", "narracion", "narrador", "caption", "narration", "narrator"},
+}
+
+
+def role_of_alias(alias: str) -> str:
+    """What a font of the project is for, whatever its accents and capitals."""
+    name = "".join(
+        character for character in unicodedata.normalize("NFKD", alias)
+        if not unicodedata.combining(character)
+    ).strip().casefold()
+    return next((role for role, names in ROLE_NAMES.items() if name in names), "")
+
+
 class FontProfileManager:
     """Internal hierarchy of project types, projects and named font roles."""
 
@@ -164,19 +183,8 @@ class FontProfileManager:
         self, project_type: str, project: str, kind: str,
     ) -> tuple[str, dict] | None:
         """Find the configured font role for a detected balloon category."""
-        names = {
-            "dialogue": {"dialogo", "dialogue"},
-            "shout": {"grito", "gritos", "shout", "shouts"},
-            "thought": {"pensamiento", "pensamientos", "thought", "thoughts"},
-            "sfx": {"sfx", "onomatopeya", "onomatopeyas", "efecto", "efectos", "efectos de sonido"},
-            "caption": {"cuadro", "cuadros", "narracion", "narrador", "caption", "narration", "narrator"},
-        }.get(kind, set())
         for alias, entry in self.font_entries(project_type, project).items():
-            normalized = "".join(
-                character for character in unicodedata.normalize("NFKD", alias)
-                if not unicodedata.combining(character)
-            ).strip().casefold()
-            if normalized in names:
+            if role_of_alias(alias) == kind:
                 return alias, entry
         return None
 

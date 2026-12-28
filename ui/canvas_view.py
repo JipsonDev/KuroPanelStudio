@@ -38,7 +38,7 @@ from core.text_layout import (
 from core.watermark_manager import prepare_watermark, watermark_positions, watermark_vertical_bounds, normalized_watermark
 from ui.widgets.controls import ModernButton, restyle
 from ui.widgets.icons import icon
-from ui.theme import color as theme_color
+from ui.theme import UI_FONT, color as theme_color
 from ui.welcome_panel import WelcomePanel
 from ui.i18n import translate_text
 
@@ -667,7 +667,7 @@ class TextRegionItem(QGraphicsRectItem):
             painter.setBrush(accent if selected else QColor(theme_color("bg3")))
             painter.drawRect(badge)
             painter.setPen(QColor(theme_color("on_accent" if selected else "text")))
-            font = QFont("Segoe UI")
+            font = QFont(UI_FONT)
             font.setPixelSize(11)
             font.setWeight(QFont.DemiBold)
             painter.setFont(font)
@@ -1371,7 +1371,7 @@ class CanvasView(QGraphicsView):
         self.scene.setSceneRect(0, 0, 900, 900)
         self._empty_hint = QGraphicsSimpleTextItem("Abre un capítulo para comenzar")
         self._empty_hint.setBrush(QColor(theme_color("text2")))
-        self._empty_hint.setFont(QFont("Segoe UI", 12))
+        self._empty_hint.setFont(QFont(UI_FONT, 12))
         self._empty_hint.setPos(320, 420)
         self.scene.addItem(self._empty_hint)
         self.centerOn(self._empty_hint)

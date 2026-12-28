@@ -9,9 +9,11 @@ import re
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QColor, QFontDatabase, QPalette
 
 _ASSETS = Path(__file__).resolve().parent.parent / "assets"
+# Outfit, shipped with the program under a name of its own (assets/fonts).
+UI_FONT = "KuroPanel UI"
 
 COLORS = {
     # Neutral charcoal around a darker table: the page is the brightest thing.
@@ -53,6 +55,13 @@ COLORS = {
 }
 
 
+def load_fonts() -> None:
+    """Every computer shows the same letters, whatever fonts it has installed."""
+    if UI_FONT not in QFontDatabase.families():
+        for path in sorted((_ASSETS / "fonts").glob("*.ttf")):
+            QFontDatabase.addApplicationFont(str(path))
+
+
 def color(name: str) -> str:
     return COLORS[name]
 
@@ -85,5 +94,6 @@ def stylesheet() -> str:
     source = (_ASSETS / "styles" / "theme.qss").read_text(encoding="utf-8")
     # The path goes in last: an «@» in the install folder is not a colour. It is
     # absolute so the icons load whatever folder the program starts from.
+    source = source.replace("@ui_font", UI_FONT)
     source = re.sub(r"@(?!icons\b)([a-z][a-z0-9_]*)", lambda match: COLORS[match[1]], source)
     return source.replace("@icons", (_ASSETS / "icons").as_posix())

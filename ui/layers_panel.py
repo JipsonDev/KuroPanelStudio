@@ -375,6 +375,7 @@ class LayersPanel(QFrame):
     detect_requested = Signal()
     region_selected = Signal(int)
     reveal_requested = Signal(int)
+    delete_all_requested = Signal()
     merge_requested = Signal(object)
     row_hovered = Signal(int, bool)
     visibility_changed = Signal(int, bool)
@@ -551,6 +552,7 @@ class LayersPanel(QFrame):
             ("up", "Subir capa", lambda: self._move_current(-1)),
             ("down", "Bajar capa", lambda: self._move_current(1)),
             ("delete", "Eliminar capa", self._delete_current),
+            ("delete_all", "Eliminar todas las cajas…", self.delete_all_requested.emit),
         ):
             if key == "delete":
                 self.more_menu.addSeparator()
@@ -1024,7 +1026,11 @@ class LayersPanel(QFrame):
             ("delete", self.delete_button),
         ):
             self.more_actions[key].setEnabled(button.isEnabled())
-        self.more_actions["merge"].setEnabled(len(selected) > 1)
+        self.more_actions["delete_all"].setEnabled(bool(self._regions))
+        # One box has its eye and its lock in its own row.
+        for key in ("merge", "visibility", "lock"):
+            self.more_actions[key].setEnabled(len(selected) > 1)
+            self.more_actions[key].setVisible(len(selected) > 1)
         self.more_button.setEnabled(any(action.isEnabled() for action in self.more_actions.values()))
 
     def _merge_selected(self) -> None:

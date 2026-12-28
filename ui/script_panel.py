@@ -6,11 +6,10 @@ from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QTextCursor
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFrame, QHBoxLayout, QLabel,
-    QLineEdit, QListWidget, QPlainTextEdit, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
+    QLineEdit, QListWidget, QMenu, QPlainTextEdit, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from core.workflow_status import page_workflow_status
-from ui.page_text_tools import PageTextTools
 from ui.widgets.controls import (
     CollapsibleSection, ElidedText, EmptyFilter, LinkedRow, ModernButton, PanelHeading, Switch, restyle,
 )
@@ -273,7 +272,8 @@ class ScriptPanel(QScrollArea):
     region_hovered = Signal(str, bool)
     translate_region_requested = Signal(str)
     page_step_requested = Signal(bool)  # past the last (True) or the first dialogue
-    translate_page_requested = Signal()
+    copy_requested = Signal(str, str)  # "page" or "chapter", "ocr" or "translation"
+    translations_distributed = Signal(str)
     replace_all_requested = Signal(str, str, bool, bool, str)  # find, replace, case, word, scope
     search_next_requested = Signal(str, bool, bool, str)
     translations_queued = Signal(str)
@@ -308,20 +308,24 @@ class ScriptPanel(QScrollArea):
         self.stats_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         stats_layout.addWidget(self.stats_label, 1)
 
-        self.btn_translate = ModernButton("", "Accent", icon_name="languages")
-        self.btn_translate.setAccessibleName("Traducir")
-        self.btn_translate.setToolTip("Traducir los globos de la página activa")
-        self.btn_translate.clicked.connect(self.translate_page_requested.emit)
-        stats_layout.addWidget(self.btn_translate)
-
-        self.btn_copy_all = ModernButton("", "Secondary", icon_name="clipboard")
-        self.btn_copy_all.setToolTip("Copiar todo el guión al portapapeles")
-        self.btn_copy_all.clicked.connect(self._copy_full_script)
+        self.btn_copy_all = ModernButton("", "Secondary", icon_name="copy")
+        self.btn_copy_all.setToolTip("Copiar textos")
+        self.btn_copy_all.setAccessibleName("Copiar textos")
+        self.copy_menu = QMenu(self.btn_copy_all)
+        self.copy_menu.addAction("Guión de la página").triggered.connect(self._copy_full_script)
+        self.copy_menu.addSeparator()
+        for label, scope, target in (
+            ("Original de la página", "page", "ocr"), ("Traducción de la página", "page", "translation"),
+            ("Original del capítulo", "chapter", "ocr"), ("Traducción del capítulo", "chapter", "translation"),
+        ):
+            self.copy_menu.addAction(label).triggered.connect(
+                lambda _checked=False, what=(scope, target): self.copy_requested.emit(*what))
+        self.btn_copy_all.setMenu(self.copy_menu)
         stats_layout.addWidget(self.btn_copy_all)
 
         root.addLayout(stats_layout)
 
-        self.queue_section = CollapsibleSection("Traducciones para cajas nuevas", False)
+        self.queue_section = CollapsibleSection("Pegar traducciones", False)
         queue_layout = self.queue_section.body_layout
         self.queue_input = QPlainTextEdit()
         self.queue_input.setPlaceholderText("1. Primera traducción\n2. Segunda traducción")
@@ -332,8 +336,14 @@ class ScriptPanel(QScrollArea):
         queue_layout.addWidget(self.queue_input)
         queue_buttons = QHBoxLayout()
         queue_buttons.setSpacing(8)
-        self.btn_queue = ModernButton("Preparar cola", "Primary")
-        self.btn_queue.clicked.connect(self._submit_queue)
+        self.btn_distribute = ModernButton("Repartir en las cajas", "Primary")
+        self.btn_distribute.setToolTip(
+            "Pone cada texto en su caja, en orden de lectura. Lo que sobre espera a las cajas nuevas. No toca el OCR.")
+        self.btn_distribute.clicked.connect(lambda: self._submit(self.translations_distributed))
+        queue_layout.addWidget(self.btn_distribute)
+        self.btn_queue = ModernButton("Para cajas nuevas", "Secondary")
+        self.btn_queue.setToolTip("Guarda los textos: cada caja que dibujes tomará el siguiente.")
+        self.btn_queue.clicked.connect(lambda: self._submit(self.translations_queued))
         queue_buttons.addWidget(self.btn_queue, 1)
         self.btn_clear_queue = ModernButton("Vaciar", "Secondary")
         self.btn_clear_queue.clicked.connect(self.queue_cleared.emit)
@@ -423,16 +433,16 @@ class ScriptPanel(QScrollArea):
         tools.setSpacing(8)
         tools.addWidget(self.find_section)
         tools.addWidget(self.queue_section)
-        self.page_tools = PageTextTools()
-        tools.addWidget(self.page_tools)
         root.addLayout(tools)
 
         root.addStretch()
 
-    def _submit_queue(self) -> None:
+    def _submit(self, signal) -> None:
         raw = self.queue_input.toPlainText().strip()
         if raw:
-            self.translations_queued.emit(raw)
+            signal.emit(raw)
+        else:
+            self.queue_input.setFocus()
 
     def set_pending_translations(self, pending: list[dict]) -> None:
         texts = tuple(str(entry.get("text", "")).strip() for entry in pending)
@@ -441,7 +451,7 @@ class ScriptPanel(QScrollArea):
         self._pending_translation_texts = texts
         count = len(pending)
         self.queue_status.setText(f"{count} traducciones pendientes")
-        self.btn_clear_queue.setEnabled(bool(count))
+        self.btn_clear_queue.setVisible(bool(count))
         self.queue_status.setVisible(bool(count))
         if count:
             self.queue_section.set_expanded(True)

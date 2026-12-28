@@ -13,6 +13,7 @@ class EditorWorkspace(QWidget):
     focus_changed = Signal(bool)
     start_changed = Signal(bool)
     dock_collapsed_changed = Signal(bool)
+    layers_in_sight_changed = Signal(bool)
 
     COMPACT_WIDTH = 1180
     NARROW_WIDTH = 900
@@ -74,6 +75,7 @@ class EditorWorkspace(QWidget):
         self._open_sizes = None
         self._initial_split_applied = False
         self.layers_only = False
+        self._layers_in_sight = False
         self.panel_only = False
         self._layers_height = self.LAYERS_SHARE
         self.side.splitterMoved.connect(self._remember_layers_height)
@@ -97,6 +99,10 @@ class EditorWorkspace(QWidget):
         both = self.height() >= self.LAYERS_HEIGHT and not self.panel_only
         self.dock.setVisible(not self.layers_only)
         self.layers_scroll.setVisible(self.layers_only or both)
+        in_sight = self.height() >= self.LAYERS_HEIGHT and not self.layers_only
+        if in_sight != self._layers_in_sight:
+            self._layers_in_sight = in_sight
+            self.layers_in_sight_changed.emit(in_sight)
         if both and not self.layers_only:
             layers = min(self._layers_height, int(self.height() * 0.4))
             self.side.setSizes([self.height() - layers, layers])

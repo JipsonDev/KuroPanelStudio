@@ -24,7 +24,8 @@ def test_script_contains_no_document_navigation_or_export_duplicates():
     script=ScriptPanel()
     names={b.text() for b in script.findChildren(QPushButton)}
     assert not names.intersection({'Anterior','Siguiente','+','−','Exportar página','Exportar capítulo','Guardar proyecto','Abrir proyecto'})
-    assert {'Pegar traducciones','Copiar página','Copiar capítulo','Eliminar última','Eliminar todas'} <= names
+    assert {'Pegar traducciones','Repartir en las cajas','Para cajas nuevas'} <= names
+    assert [a.text() for a in script.copy_menu.actions() if a.text()]==['Guión de la página','Original de la página','Traducción de la página','Original del capítulo','Traducción del capítulo']
     script.close()
 
 

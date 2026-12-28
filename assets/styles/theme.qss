@@ -5,10 +5,10 @@
    sections. Fields are darker than the panel, buttons lighter; what is chosen
    is a soft coral (selected with accent_text) and only the main action is
    filled. Radius 4 small, 6 controls, 8 what floats. Spacing 4/8/12/16.
-   Segoe UI 11/12/13/20px. Hover, press and focus of ModernButton are painted
+   Outfit 12/13/15/24px. Hover, press and focus of ModernButton are painted
    in ui/widgets/controls.py. */
 
-* { font-family: "Segoe UI"; font-size: 12px; color: @text; }
+* { font-family: "@ui_font", "Segoe UI"; font-size: 13px; color: @text; }
 QMainWindow { background: @bg2; }
 QDialog, QMessageBox { background: @bg2; }
 QScrollArea { background: transparent; border: 0; }
@@ -22,7 +22,7 @@ QWidget#SideColumn, QSplitter#SideColumn { background: @bg2; }
 QFrame#CanvasPill { background: @bg3; border: 1px solid @float_border; border-radius: 10px; }
 QLabel#DocumentLabel { color: @text2; }
 QFrame#PanelLine { background: @divider; border: 0; }
-QLabel#PanelHeading { font-size: 13px; font-weight: 600; }
+QLabel#PanelHeading { font-size: 15px; font-weight: 600; }
 QFrame#Panel, QFrame#AIPanel, QFrame#LayerEmptyState,
 QScrollArea#LayersScroll { background: transparent; border: 0; }
 QFrame#ProjectBrowserPane, QWidget#SettingsPanel, QScrollArea#SettingsScroll > QWidget > QWidget { background: @bg2; border: 0; }
@@ -37,13 +37,13 @@ QSplitter::handle:hover { background: @accent; }
 /* Text */
 QLabel { background: transparent; }
 QLabel:disabled, QCheckBox:disabled, QRadioButton:disabled { color: @disabled; }
-QLabel#BrandTitle { font-size: 13px; font-weight: 600; }
+QLabel#BrandTitle { font-size: 15px; font-weight: 600; }
 QLabel#BrandCaption, QLabel#Muted, QLabel#Caption, QLabel#FieldLabel, QLabel#PageMeta { color: @text2; }
-QLabel#SectionTitle { color: @text2; font-size: 11px; font-weight: 600; }
+QLabel#SectionTitle { color: @text2; font-size: 12px; font-weight: 600; }
 QLabel#PagesHeading { font-weight: 600; }
-QLabel#WorkflowHeading, QLabel#ProjectSummaryTitle { font-size: 14px; font-weight: 600; }
-QLabel#DialogTitle, QLabel#WelcomeTitle { font-size: 20px; font-weight: 600; }
-QLabel#ProjectFonts, QLabel#LayerOpacity { color: @text2; font-size: 11px; }
+QLabel#WorkflowHeading, QLabel#ProjectSummaryTitle { font-size: 15px; font-weight: 600; }
+QLabel#DialogTitle, QLabel#WelcomeTitle { font-size: 24px; font-weight: 600; }
+QLabel#ProjectFonts, QLabel#LayerOpacity { color: @text2; font-size: 12px; }
 QLabel#WarningText { color: @warning; }
 QLabel#StatusLabel { color: @text2; }
 QLabel#StatusLabel[state="success"], QLabel#Muted[state="success"] { color: @success; }
@@ -92,7 +92,7 @@ QToolButton#LayerMore:disabled { background: @bg2; color: @disabled; border-colo
 QToolButton#LayerMore::menu-indicator, QToolButton#StatusDetails::menu-indicator { image: none; width: 0; }
 
 /* Tools at the left: the moving pill is painted by ToolNav */
-QToolButton#NavButton { background: transparent; border: 0; border-radius: 8px; color: @text2; font-size: 11px; padding: 4px 0; }
+QToolButton#NavButton { background: transparent; border: 0; border-radius: 8px; color: @text2; font-size: 12px; padding: 4px 0; }
 QToolButton#NavButton:hover { color: @text; }
 QToolButton#NavButton:checked { color: @accent_text; font-weight: 600; }
 
@@ -175,7 +175,7 @@ QListWidget#PageCards::item, QListWidget#PageCards::item:hover { background: tra
 QListWidget#PageCards::item:selected { background: transparent; border-color: transparent; }
 QWidget#PageCard { background: transparent; }
 QLabel#PageThumbnail { background: @bg3; border: 0; border-radius: 4px; }
-QLabel#PageName { color: @text3; font-size: 11px; }
+QLabel#PageName { color: @text3; font-size: 12px; }
 QWidget#PageCard[current="true"] QLabel#PageName { color: @text; font-weight: 600; }
 QPushButton#PageMore { background: @bg4; border: 1px solid @float_border; border-radius: 4px; padding: 0; min-height: 0; }
 QLabel#PageStatusBadge { background: @bg5; border-radius: 1px; }
@@ -188,11 +188,11 @@ QFrame#LayerRow:hover, QFrame#ImageLayerRow:hover { background: @bg3; }
 QFrame#LayerRow[active="true"], QFrame#ImageLayerRow[active="true"] { background: @selected; }
 QFrame#LayerRow[hidden="true"] QLabel, QFrame#ImageLayerRow[hidden="true"] QLabel, QFrame#ImageLayerRow[unavailable="true"] QLabel { color: @disabled; }
 QLabel#ImageLayerGlyph { background: transparent; }
-QLabel#LayerBadge { background: transparent; color: @text3; font-size: 11px; font-weight: 600; }
+QLabel#LayerBadge { background: transparent; color: @text3; font-size: 12px; font-weight: 600; }
 QFrame#LayerRow[active="true"] QLabel#LayerBadge { color: @accent_text; }
 QFrame#LayerRow[active="true"] QLabel#LayerName { color: @text; }
 QLabel#LayerCount { color: @text3; font-size: 12px; }
-QLabel#InspectorPage { background: @bg3; border-radius: 4px; color: @text2; font-size: 11px; font-weight: 600; min-width: 18px; padding: 2px 6px; }
+QLabel#InspectorPage { background: @bg3; border-radius: 4px; color: @text2; font-size: 12px; font-weight: 600; min-width: 18px; padding: 2px 6px; }
 
 /* Quiet notes and cards */
 QLabel#ProfileSummary, QLabel#FontSourceBadge, QLabel#FontAssignmentStatus, QLabel#TextSelectionStatus,
@@ -213,9 +213,9 @@ QPlainTextEdit#ScriptEditorText { background: transparent; border-color: transpa
 QPlainTextEdit#ScriptEditorText:hover { border-color: @line_field; background: @bg0; }
 QPlainTextEdit#ScriptEditorText:focus { border-color: @accent; background: @bg0; }
 QPlainTextEdit#ScriptSourceEditor { padding: 3px 5px; }
-QLabel#ScriptBadge { color: @text2; font-size: 11px; font-weight: 600; }
+QLabel#ScriptBadge { color: @text2; font-size: 12px; font-weight: 600; }
 QFrame#DialogueScriptCard[active="true"] QLabel#ScriptBadge { color: @accent_text; }
-QLabel#ScriptRole { color: @text2; font-size: 11px; }
+QLabel#ScriptRole { color: @text2; font-size: 12px; }
 QLabel#QualityPreview { background: @bg0; border-radius: 8px; }
 QLabel#WatermarkDropZone { background: @bg0; border: 1px dashed @control; border-radius: 6px; color: @text2; }
 QFrame#AIActionFooterPage { background: @bg2; border: 0; border-top: 1px solid @rule; }
@@ -235,10 +235,10 @@ QLabel#ProgressAlertIcon { border-radius: 9px; font-weight: 700; color: @on_acce
 QFrame#TaskProgress[state="error"] QLabel#ProgressAlertIcon { background: @error; }
 
 /* Status bar */
-QLabel#StatusActivity, QLabel#StatusPage { color: @text2; font-size: 11px; }
+QLabel#StatusActivity, QLabel#StatusPage { color: @text2; font-size: 12px; }
 QLabel#StatusDot { background: @success; border-radius: 4px; }
 QLabel#StatusDot[busy="true"] { background: @accent; }
-QToolButton#StatusDetails { color: @text2; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 2px 8px; font-size: 11px; }
+QToolButton#StatusDetails { color: @text2; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 2px 8px; font-size: 12px; }
 QToolButton#StatusDetails:hover { background: @bg3; color: @text; }
 QToolButton#StatusDetails:focus { border-color: @accent; }
 

@@ -2,7 +2,16 @@
 
 ## Sin publicar
 
-- **Cinco herramientas en lugar de siete.** *Efectos* está dentro de *Texto*, y *Editar* pasa a *Guión*, que al final tiene *Texto de toda la página* y *Eliminar varias cajas*.
+- **Letra nueva**, Outfit, más redonda y un punto más grande. Viene con el programa y no aparece entre las fuentes de rotulación. La pantalla de carga también es oscura.
+- **Sin acciones repetidas:**
+  - *Copiar* es un solo botón en *Guión*, con el guión, el original o la traducción de la página o del capítulo.
+  - *Pegar traducciones* es una sola sección: *Repartir en las cajas* o *Para cajas nuevas*.
+  - Traducir la página está solo en *Procesar*. *Guión* conserva el botón de cada caja.
+  - *Eliminar todas las cajas* está en el menú de *Capas*. *Eliminar última* se quita: Supr o Ctrl+Z hacen lo mismo.
+  - *Texto* no ofrece un estilo que ya está entre las fuentes del proyecto.
+  - El botón *Capas* solo sale en ventanas bajas, donde no caben debajo de la herramienta.
+- **Más respuesta al ratón:** una onda sale de donde pulsas, el icono de la herramienta salta al elegirla, su panel entra con un fundido, la miniatura se acerca y la flecha de cada sección se mueve. Se apaga con las animaciones de Windows.
+- **Cuatro herramientas en lugar de siete:** *Procesar*, *Guión*, *Texto* y *SFX*. *Efectos* está dentro de *Texto*, y *Editar* se reparte entre *Guión* y *Capas*.
 - **De una caja a otra sin buscarla.** Un clic en una línea de *Guión* o en *Capas* lleva a la caja, y al pasar el ratón se iluminan a la vez la caja y su fila. *Buscar siguiente* recorre todo el capítulo y abre la página que toque.
 - **Tab pasa a la siguiente caja** al escribir sobre la página, también a la página siguiente. Mayús + Tab vuelve.
 - **Lo hecho a mano no se repite.** *Traducir* no vuelve a enviar los textos que escribiste tú, y *Limpiar capítulo* solo limpia las cajas que faltan y conserva lo pintado con el pincel. Para repetir una página, usa *Página actual*.
@@ -21,7 +30,7 @@
 - **El número de cada caja sale por fuera**, encima de la caja, y ya no tapa las primeras letras.
 - **Al revisar una máscara** solo quedan a la vista *Añadir*, *Quitar*, *Descartar* y *Aplicar limpieza*; los ajustes se pliegan y vuelven al terminar.
 - **Menos cosas a la vista.** Se quitan los títulos y explicaciones repetidos (quedan al pasar el cursor), la barra de estado y los controles que aún no hacen falta: *Comparar* aparece al haber limpieza, los buscadores con más de 8 páginas, capas o diálogos, y los ajustes de cada efecto al activarlo. OCR usa un solo alcance para detectar y leer.
-- **Dónde quedó cada cosa:** *Detalles del sistema* en el menú del engranaje; dos columnas e invertir orden en el menú de *Páginas*; renombrar capa en el menú de *Capas*; copiar, pegar, sentido de lectura e igualar tamaño de letra en *Más opciones*; copiar la página y eliminar todas las cajas en las secciones de *Editar*.
+- **Dónde quedó cada cosa:** *Detalles del sistema* en el menú del engranaje; dos columnas e invertir orden en el menú de *Páginas*; renombrar capa en el menú de *Capas*; copiar, pegar, sentido de lectura e igualar tamaño de letra en *Más opciones*.
 - **El inicio solo muestra lo que sirve**: abrir una carpeta, un proyecto o un PSD. Las herramientas aparecen con el capítulo.
 - **Zoom, ajuste y número de página en una barra bajo la página**, y cajas más finas con tiradores del mismo tamaño a cualquier zoom.
 - **Guión** muestra primero los diálogos; buscar y preparar traducciones quedan debajo, plegados.

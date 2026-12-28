@@ -9,8 +9,8 @@ Las capturas provienen de la ventana Qt real con una página de muestra original
 
 ## Distribución
 
-- La columna de herramientas de la izquierda tiene cinco destinos: Capas,
-  Procesar, Guión, Texto y SFX. Cada uno abre su panel a la derecha, con Capas
+- La columna de herramientas de la izquierda tiene cuatro destinos:
+  Procesar, Guión, Texto y SFX, y Capas en ventanas bajas. Cada uno abre su panel a la derecha, con Capas
   siempre debajo salvo en Guión. **Texto** incluye los efectos; **Guión** edita
   textos y OCR y tiene al final lo que actúa sobre toda la página; **Procesar**
   abre OCR, Traducir y Limpiar.

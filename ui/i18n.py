@@ -24,7 +24,16 @@ ES_TO_EN = {
     "Aplicar lo aprendido al traducir": "Apply what was learned when translating",
     "Olvidar lo aprendido de este proyecto": "Forget what this project taught",
     "Eliminar última": "Delete last",
-    "Eliminar todas": "Delete all",
+    "Eliminar todas": "Delete all", "Eliminar todas las cajas…": "Delete all boxes…",
+    "Copiar textos": "Copy texts", "Guión de la página": "Script of the page",
+    "Original de la página": "Original text of the page", "Traducción de la página": "Translation of the page",
+    "Original del capítulo": "Original text of the chapter",
+    "Traducción del capítulo": "Translation of the chapter",
+    "Repartir en las cajas": "Share out among the boxes", "Para cajas nuevas": "For new boxes",
+    "Pone cada texto en su caja, en orden de lectura. Lo que sobre espera a las cajas nuevas. No toca el OCR.":
+        "Puts each text in its box, in reading order. What is left waits for new boxes. The OCR is not touched.",
+    "Guarda los textos: cada caja que dibujes tomará el siguiente.":
+        "Keeps the texts: each box you draw takes the next one.",
     "Caja seleccionada": "Selected box",
     "Abrir proyecto editable": "Open editable project",
     "Abrir proyecto editable…": "Open editable project…",

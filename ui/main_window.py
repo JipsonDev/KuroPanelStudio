@@ -88,8 +88,8 @@ from ui.task_progress import TaskProgress
 from ui.typography_dialog import TypographyDialog
 from ui.watermark_dialog import WatermarkDialog
 from ui.motion import set_low_resources
-from ui.theme import stylesheet
-from ui.widgets.controls import ToastNotification, WheelGuard
+from ui.theme import load_fonts, stylesheet
+from ui.widgets.controls import PanelVeil, ToastNotification, WheelGuard
 
 
 class MainWindow(RegionNavigation, QMainWindow):
@@ -440,6 +440,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         self.ai_panel.set_status("clean", "El modelo se cargará al utilizarlo", self.ai_panel.STATUS_WARNING)
 
     def _load_styles(self) -> None:
+        load_fonts()
         self.setStyleSheet(stylesheet())
 
     def _build_ui(self) -> None:
@@ -490,6 +491,8 @@ class MainWindow(RegionNavigation, QMainWindow):
             self.tool_panel, self.tool_nav,
         )
         workspace.focus_changed.connect(self.topbar.set_focus_mode)
+        # Where the layers are always below the tool, a button for them repeats.
+        workspace.layers_in_sight_changed.connect(self.tool_nav.set_layers_in_sight)
         workspace.start_changed.connect(self.topbar.set_start)
         workspace.dock_collapsed_changed.connect(self.canvas_shell.set_panel_collapsed)
         self.canvas_shell.panel_toggle_requested.connect(
@@ -518,10 +521,13 @@ class MainWindow(RegionNavigation, QMainWindow):
         self.ai_panel.provider_changed.connect(self._save_provider_selection)
         self.ai_panel.ai_text_mask_changed.connect(self._save_ai_text_mask)
         self.ai_panel.style_options_changed.connect(self._style_changed)
+        self.layers.delete_all_requested.connect(lambda: self._handle_action("delete_all"))
+        self._panel_veil = PanelVeil(self.tool_panel)
         self._wheel_guards = [WheelGuard(panel) for panel in (self.script_panel, self.sfx_panel)]
         self.script_panel.region_selected.connect(self._script_region_selected)
         self.script_panel.text_edited.connect(self._script_text_edited)
-        self.script_panel.translate_page_requested.connect(lambda: self.run_translation("page"))
+        self.script_panel.copy_requested.connect(self._script_copy)
+        self.script_panel.translations_distributed.connect(self.distribute_text)
         self.script_panel.replace_all_requested.connect(self._script_replace_all)
         self.script_panel.search_next_requested.connect(self._script_search_next)
         self.script_panel.translations_queued.connect(self._queue_script_translations)
@@ -547,7 +553,6 @@ class MainWindow(RegionNavigation, QMainWindow):
         self.text_panel.profile_selected.connect(self._font_profile_selected)
         self.text_panel.font_role_selected.connect(self._font_role_selected)
         self.text_panel.balloon_kind_selected.connect(self._balloon_kind_selected)
-        self.script_panel.page_tools.action_requested.connect(self._handle_action)
         self.topbar.action_requested.connect(self._handle_action)
         self.canvas_shell.welcome.action_requested.connect(self._handle_action)
         self.images_panel.page_selected.connect(self._set_page)
@@ -776,6 +781,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             self.tool_panel.setCurrentWidget(self.sfx_panel)
             self._layer_selected(self.layers.current_index())
         self.tool_nav.set_tool(tool)
+        self._panel_veil.play()
 
     def _sync_tool_from_dock(self, _index: int) -> None:
         current = self.workspace.current_panel()
@@ -896,8 +902,6 @@ class MainWindow(RegionNavigation, QMainWindow):
             self.copy_selected_text()
         elif action in {"paste_ocr", "paste_translation"}:
             self.paste_distributed_text(action.removeprefix("paste_"))
-        elif action == "delete_last":
-            self.canvas_shell.canvas.delete_last_region()
         elif action == "delete_all":
             count = len(self.regions)
             if count and self.ASK_BEFORE_DISCARD:
@@ -1485,28 +1489,30 @@ class MainWindow(RegionNavigation, QMainWindow):
             self.page_texts[key] = "\n\n".join(numbered_texts) or format_numbered_entries(
                 (index, item.get("text", "")) for index, item in enumerate(pending, 1)
             )
-            if key == self._active_key():
-                self.script_panel.page_tools.set_page_ocr(
-                    self._numbered_page_content(key, "ocr"), len(pending),
-                )
 
-    def copy_page_text(self) -> None:
+    def _script_copy(self, scope: str, target: str) -> None:
+        if scope == "chapter":
+            self.copy_chapter_text(target)
+        else:
+            self.copy_page_text(target)
+
+    def copy_page_text(self, target: str | None = None) -> None:
         key = self._active_key()
         if not key:
             self._toast("Sin página", "Abre un capítulo antes de copiar texto.")
             return
-        content = self._numbered_page_content(key)
+        content = self._numbered_page_content(key, target)
         if not content:
             self._toast("Sin texto", "La página todavía no contiene OCR ni texto pendiente.")
             return
         QGuiApplication.clipboard().setText(content)
         self._toast("Página copiada", f"{len(parse_numbered_entries(content))} caja(s) copiadas con su número.")
 
-    def copy_chapter_text(self) -> None:
+    def copy_chapter_text(self, target: str | None = None) -> None:
         sections = []
         for page in self.project.pages:
             key = page_key(page)
-            content = self._numbered_page_content(key)
+            content = self._numbered_page_content(key, target)
             if content:
                 sections.append((page.name, content))
         content = format_chapter_sections(sections)
@@ -1583,6 +1589,13 @@ class MainWindow(RegionNavigation, QMainWindow):
         if not raw:
             self._toast("Portapapeles vacío", "Copia primero el OCR o las traducciones.")
             return
+        self.distribute_text(raw, target)
+
+    def distribute_text(self, raw: str, target: str = "translation") -> None:
+        """Put each text in its box, in reading order; the rest waits for new boxes."""
+        if not self.project.pages:
+            self._toast("Sin capítulo", "Abre un capítulo antes de pegar texto.")
+            return
         chapter = parse_chapter_sections(raw)
         assigned = pending = matched = 0
         if chapter:
@@ -1608,8 +1621,10 @@ class MainWindow(RegionNavigation, QMainWindow):
             assigned, pending = self._apply_pasted_entries(self._active_key(), entries, target)
         key = self._active_key()
         self.regions = self.page_regions.get(key, [])
+        self.page_styles.setdefault(key, {}).setdefault("text_transfer", {})["source"] = ""
         self._refresh_page_text(key)
         self._render_page_layers(key)
+        self._sync_script_panel()
         self._record_history()
         detail = f"{assigned} texto(s) colocados"
         if pending:
@@ -3874,7 +3889,6 @@ class MainWindow(RegionNavigation, QMainWindow):
         self.layers.set_image_layers(False, False, {})
         self.layers.set_source_layers([], {})
         self.ai_panel.set_quality_available(False)
-        self.script_panel.page_tools.clear_page_ocr()
 
     def _set_page(self, index: int) -> None:
         if not self.project.pages:

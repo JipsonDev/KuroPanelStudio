@@ -1,5 +1,6 @@
 """The interface says what is true, and a command does what its label says."""
 from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QApplication
 
 from core.project_io import page_key
 from test_direct_repairs import wait_for, window  # noqa: F401  (fixture)
@@ -99,18 +100,61 @@ def test_page_arrows_are_only_on_where_there_is_a_page(window):
     assert shell.page_label.text() == "2  /  2"
 
 
-def test_page_text_and_removing_boxes_are_in_the_script(window):
+def test_the_script_copies_and_pastes_in_one_place(window):
     window.tool_nav._select("Guión")
-    tools = window.script_panel.page_tools
-    tools.page_section.set_expanded(True)
-    assert tools.isVisible() and "Hi" in tools.page_ocr.toPlainText()
-    tools.action_requested.emit("copy_current")
-    assert QGuiApplication.clipboard().text() == tools.page_ocr.toPlainText()
-    tools.action_requested.emit("delete_last")
-    assert len(window.regions) == 2
+    script = window.script_panel
+    script.queue_section.set_expanded(True)
+    next(a for a in script.copy_menu.actions() if a.text() == "Original de la página").trigger()
+    assert "Hi" in QGuiApplication.clipboard().text()
+    script.queue_input.setPlainText("1. Uno\n2. Dos\n3. Tres")
+    script.btn_distribute.click()
+    assert [region["translation"] for region in window.regions[:3]] == ["Uno", "Dos", "Tres"]
+    assert not script.btn_clear_queue.isVisible()
+    script.queue_input.setPlainText("Para después")
+    script.btn_queue.click()
+    assert script.btn_clear_queue.isVisible()
+
+
+def test_the_layers_button_only_exists_when_the_layers_do_not_fit(window):
+    layers = window.tool_nav.buttons[0]
+    window.resize(1440, 900)
+    QApplication.processEvents()
+    assert layers.isHidden() and window.layers.isVisible()
+    window.resize(1100, 620)
+    QApplication.processEvents()
+    assert not layers.isHidden()
+
+
+def test_styles_do_not_repeat_the_fonts_of_the_project(window):
+    panel = window.text_panel
+    entry = {"family": "Arial", "file": "", "style": {}}
+    panel.set_profiles(["Manga"], "Manga", ["P"], "P", False, {"dialogo": entry, "Narrador": entry})
+    assert panel.btn_dialogue.isHidden() and panel.btn_narrator.isHidden()
+    assert not panel.btn_shout.isHidden() and not panel.btn_whisper.isHidden()
+
+
+def test_the_font_of_the_program_is_not_offered_for_lettering(window):
+    from PySide6.QtGui import QFontDatabase
+    from ui.font_utils import font_families
+    from ui.theme import UI_FONT
+    assert UI_FONT in QFontDatabase.families()
+    assert UI_FONT not in font_families()
 
 
 def test_the_format_of_the_menu_is_the_one_exported(window):
     assert window._export_format == "PNG"
     window.topbar.export_formats["WEBP"].trigger()
     assert window._export_format == "WEBP"
+
+
+def test_a_new_tool_panel_clears_and_a_press_leaves_a_wave(window, monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    monkeypatch.setenv("KUROPANEL_MOTION", "1")
+    window.tool_nav._select("Guión")
+    window.tool_nav._select("Texto")
+    assert window.tool_panel.currentWidget() is not None and window._panel_veil.isVisible()
+    QTest.mousePress(window.script_panel.btn_distribute, Qt.LeftButton)
+    assert window.script_panel.btn_distribute._ripple == 1.0
+    QTest.mouseRelease(window.script_panel.btn_distribute, Qt.LeftButton)
+    wait_for(lambda: not window._panel_veil.isVisible() and not window.script_panel.btn_distribute._ripple)

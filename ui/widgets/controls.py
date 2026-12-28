@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QEasingCurve, QEvent, QObject, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QTransform
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import (
     QAbstractSpinBox, QCheckBox, QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton,
     QSizePolicy, QSlider, QStyle, QStyleOptionSlider, QToolButton, QVBoxLayout, QWidget,
@@ -33,6 +33,9 @@ class ButtonFeedback:
     _hover = 0.0
     _ring = False
     _radius = 6
+    _ripple = 0.0
+    _touch = QPointF()
+    _ripples = True
 
     def _set_hover(self, value: float) -> None:
         self._hover = value
@@ -56,6 +59,17 @@ class ButtonFeedback:
         if event.type() == QEvent.EnabledChange and not self.isEnabled():
             animate(self, "hover", 0.0, 0.0, 0, self._set_hover)
 
+    def mousePressEvent(self, event) -> None:
+        if self._ripples and event.button() == Qt.LeftButton and self.isEnabled():
+            self._touch = event.position()
+            animate(self, "ripple", 1.0, 0.0, 320, self._set_ripple)
+        super().mousePressEvent(event)
+
+    def _set_ripple(self, value: float) -> None:
+        """A wave from the point that was pressed; 1 is its start and 0 its end."""
+        self._ripple = value
+        self.update()
+
     def focusInEvent(self, event) -> None:
         if event.reason() not in _RETURNING_FOCUS:
             self._ring = event.reason() in _KEYBOARD_FOCUS
@@ -65,7 +79,7 @@ class ButtonFeedback:
         super().paintEvent(event)
         pressed = self.isDown() and self.isEnabled()
         ring = self._ring and self.hasFocus()
-        if not (self._hover or pressed or ring):
+        if not (self._hover or pressed or ring or self._ripple):
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
@@ -77,6 +91,16 @@ class ButtonFeedback:
             painter.setPen(Qt.NoPen)
             painter.setBrush(wash)
             painter.drawRoundedRect(area, self._radius, self._radius)
+        if self._ripple:
+            shape = QPainterPath()
+            shape.addRoundedRect(area, self._radius, self._radius)
+            painter.save()
+            painter.setClipPath(shape)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(255, 255, 255, int(90 * self._ripple)))
+            reach = 6 + area.width() * (1.0 - self._ripple)
+            painter.drawEllipse(self._touch, reach, reach)
+            painter.restore()
         if ring:
             painter.setBrush(Qt.NoBrush)
             if self.objectName() == "Primary":
@@ -192,6 +216,33 @@ class WheelGuard(QObject):
             event.ignore()  # so it goes on to the scroll area
             return True
         return False
+
+
+class PanelVeil(QWidget):
+    """Covers a panel that has just changed and clears, so the change is seen."""
+
+    def __init__(self, panel: QWidget) -> None:
+        super().__init__(panel)
+        self._cover = 0.0
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.hide()
+
+    def play(self) -> None:
+        if not motion_enabled() or not self.parentWidget().isVisible():
+            return
+        self.setGeometry(self.parentWidget().rect())
+        self.raise_()
+        self.show()
+        animate(self, "cover", 1.0, 0.0, 180, self._draw, self.hide)
+
+    def _draw(self, value: float) -> None:
+        self._cover = value
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        tint = QColor(color("bg2"))
+        tint.setAlphaF(self._cover)
+        QPainter(self).fillRect(self.rect(), tint)
 
 
 class LinkedRow:
@@ -480,8 +531,13 @@ class DisclosureHeader(ButtonFeedback, QPushButton):
 
     _chevron: QPixmap | None = None
 
+    _ripples = False
+    _nudge = 0.0
+
     def _set_hover(self, value: float) -> None:
-        """No wash: the row has no edges of its own, and the hand is enough."""
+        """No wash: the row has no edges of its own, so its chevron answers."""
+        self._nudge = value
+        self.update()
 
     def set_chevron(self, pixmap: QPixmap | None) -> None:
         self._chevron = pixmap
@@ -492,7 +548,7 @@ class DisclosureHeader(ButtonFeedback, QPushButton):
         if self._chevron is None:
             return
         painter = QPainter(self)
-        painter.drawPixmap(self.width() - 16, (self.height() - 16) // 2, self._chevron)
+        painter.drawPixmap(QPointF(self.width() - 19 + 3 * self._nudge, (self.height() - 16) / 2), self._chevron)
         painter.end()
 
 
@@ -519,8 +575,21 @@ class NavButton(SpacedIcon, ButtonFeedback, QToolButton):
         self.clicked.connect(lambda: self.selected.emit(self.tool_name))
 
     def set_active(self, active: bool) -> None:
+        chosen = active and not self.isChecked()
         self.setChecked(active)
         self.setIcon(icon(self.icon_name, color("accent_text" if active else "text2"), 20))
+        if chosen and self.isVisible():
+            # The icon jumps into place, a little past its size.
+            animate(self, "pop", 13.0, 20.0, 260, self._size_icon, curve=QEasingCurve.OutBack)
+
+    def _size_icon(self, value: float) -> None:
+        self._glyph_size = round(value)
+        self._place_icon()
+
+    def _set_hover(self, value: float) -> None:
+        super()._set_hover(value)
+        if "pop" not in self.__dict__.get("_motions", {}):
+            self._size_icon(20 + 2 * value)
 
     def set_icon_only(self, icon_only: bool) -> None:
         self.setToolButtonStyle(Qt.ToolButtonIconOnly if icon_only else Qt.ToolButtonTextUnderIcon)

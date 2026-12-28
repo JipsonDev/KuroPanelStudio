@@ -1,0 +1,3 @@
+KuroPanel UI es Outfit (https://github.com/Outfitio/Outfit-Fonts) en tres
+grosores fijos y con otro nombre, para que no se mezcle con las fuentes de
+rotulación instaladas en el equipo. Licencia SIL Open Font License 1.1: OFL.txt.

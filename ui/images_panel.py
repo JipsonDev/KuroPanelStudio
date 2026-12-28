@@ -125,6 +125,18 @@ class PageThumbnail(QLabel):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         area = QRectF(self.rect())
+        if self._light and not self.current:
+            # The page comes a little closer, inside its own frame.
+            shape = QPainterPath()
+            shape.addRoundedRect(area, 4, 4)
+            painter.save()
+            painter.setClipPath(shape)
+            painter.setRenderHint(QPainter.SmoothPixmapTransform)
+            grow = 0.03 * self._light
+            wider, taller = area.width() * grow, area.height() * grow
+            picture = self.pixmap()
+            painter.drawPixmap(area.adjusted(-wider, -taller, wider, taller), picture, QRectF(picture.rect()))
+            painter.restore()
         if self.current:
             painter.setPen(QPen(QColor(color("accent")), 2))
             painter.drawRoundedRect(area.adjusted(1, 1, -1, -1), 4, 4)
