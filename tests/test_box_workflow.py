@@ -225,6 +225,7 @@ def test_right_click_keeps_what_was_chosen(window):
     canvas = window.canvas_shell.canvas
     centre = canvas.mapFromScene(canvas._regions[1].sceneBoundingRect().center())
     QTest.mousePress(canvas.viewport(), Qt.RightButton, Qt.NoModifier, centre)
+    QTest.mouseRelease(canvas.viewport(), Qt.RightButton, Qt.NoModifier, centre)
     assert selected(window) == [0, 1]
 
 
@@ -250,7 +251,7 @@ def test_exported_folder_opens_from_the_notice(window, tmp_path):
     toast = window._active_toasts[-1]
     with patch("ui.region_navigation.QDesktopServices.openUrl", return_value=True) as opened:
         toast.action_triggered.emit()
-    assert opened.call_args.args[0].toLocalFile() == str(tmp_path) and toast not in window._active_toasts
+    assert opened.call_args.args[0].toLocalFile() == tmp_path.as_posix() and toast not in window._active_toasts
 
 
 # ---- small answers
