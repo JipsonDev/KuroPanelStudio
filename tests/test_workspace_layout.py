@@ -19,7 +19,7 @@ def app():
 @pytest.fixture
 def workspace(app):
     tools = QLineEdit("Conservar este texto")
-    layout = EditorWorkspace(QLabel("Páginas"), QLabel("Capas"), QWidget(), tools, QWidget())
+    layout = EditorWorkspace(QLabel("Páginas"), QLabel("Capas"), QWidget(), tools)
     layout.resize(1400, 800)
     layout.show()
     app.processEvents()
@@ -34,7 +34,6 @@ def test_pages_stay_at_the_left_and_every_width_keeps_the_edited_text(workspace,
         app.processEvents()
         assert workspace.tools.text() == "Conservar este texto"
         assert workspace.splitter.count() == 2
-        assert workspace.dock.count() == 2
         assert workspace.pages.isVisible()
         assert workspace.pages.geometry().right() < workspace.splitter.geometry().left()
 

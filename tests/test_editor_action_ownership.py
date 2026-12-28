@@ -1,9 +1,9 @@
-"""Document actions live in the header; the inspector edits the selection."""
+"""Document actions live in the header; the script edits the text."""
 import os
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 from PySide6.QtWidgets import QApplication,QPushButton
 from ui.topbar import TopBar
-from ui.inspector_panel import InspectorPanel
+from ui.script_panel import ScriptPanel
 
 
 def test_header_offers_all_export_scopes_and_editable_project_opening():
@@ -19,13 +19,13 @@ def test_header_offers_all_export_scopes_and_editable_project_opening():
     bar.close()
 
 
-def test_inspector_contains_no_document_navigation_or_export_duplicates():
+def test_script_contains_no_document_navigation_or_export_duplicates():
     app=QApplication.instance() or QApplication([])
-    inspector=InspectorPanel()
-    names={b.text() for b in inspector.findChildren(QPushButton)}
+    script=ScriptPanel()
+    names={b.text() for b in script.findChildren(QPushButton)}
     assert not names.intersection({'Anterior','Siguiente','+','−','Exportar página','Exportar capítulo','Guardar proyecto','Abrir proyecto'})
-    assert 'Pegar traducciones' in names
-    inspector.close()
+    assert {'Pegar traducciones','Copiar página','Copiar capítulo','Eliminar última','Eliminar todas'} <= names
+    script.close()
 
 
 def test_header_strip_export_routes_to_the_streaming_exporter(tmp_path,monkeypatch):

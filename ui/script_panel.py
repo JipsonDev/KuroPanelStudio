@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.workflow_status import page_workflow_status
+from ui.page_text_tools import PageTextTools
 from ui.widgets.controls import (
     CollapsibleSection, ElidedText, EmptyFilter, LinkedRow, ModernButton, PanelHeading, Switch, restyle,
 )
@@ -422,6 +423,8 @@ class ScriptPanel(QScrollArea):
         tools.setSpacing(8)
         tools.addWidget(self.find_section)
         tools.addWidget(self.queue_section)
+        self.page_tools = PageTextTools()
+        tools.addWidget(self.page_tools)
         root.addLayout(tools)
 
         root.addStretch()

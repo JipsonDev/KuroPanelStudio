@@ -23,8 +23,8 @@ QFrame#CanvasPill { background: @bg3; border: 1px solid @float_border; border-ra
 QLabel#DocumentLabel { color: @text2; }
 QFrame#PanelLine { background: @divider; border: 0; }
 QLabel#PanelHeading { font-size: 13px; font-weight: 600; }
-QFrame#Panel, QFrame#AIPanel, QFrame#InspectorPanel, QWidget#InspectorTabPage, QFrame#LayerEmptyState,
-QScrollArea#InspectorScroll, QScrollArea#LayersScroll { background: transparent; border: 0; }
+QFrame#Panel, QFrame#AIPanel, QFrame#LayerEmptyState,
+QScrollArea#LayersScroll { background: transparent; border: 0; }
 QFrame#ProjectBrowserPane, QWidget#SettingsPanel, QScrollArea#SettingsScroll > QWidget > QWidget { background: @bg2; border: 0; }
 QFrame#CanvasShell { background: @canvas; border: 0; }
 QFrame#CanvasShell[start="true"] { background: @canvas; }
@@ -198,7 +198,6 @@ QLabel#InspectorPage { background: @bg3; border-radius: 4px; color: @text2; font
 QLabel#ProfileSummary, QLabel#FontSourceBadge, QLabel#FontAssignmentStatus, QLabel#TextSelectionStatus,
 QLabel#TextFontPreview { background: @bg3; border-radius: 6px; color: @text2; padding: 8px 10px; }
 QLabel#ProfileSummary[active="true"], QLabel#FontSourceBadge[profile="true"], QLabel#FontAssignmentStatus[saved="true"], QLabel#TextFontPreview { color: @text; }
-QLabel#OCRSource { background: @bg1; border-radius: 4px; color: @text2; padding: 6px 8px; }
 QLabel#ScriptOriginal { color: @text2; }
 QFrame#TextQuickCard { background: transparent; border: 0; }
 QFrame#TextQuickCard QPushButton { text-align: left; padding-left: 10px; }

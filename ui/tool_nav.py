@@ -14,8 +14,8 @@ class ToolNav(SegmentedTrack):
     # Pages are always in view beside this column and settings live in the
     # header, so only what changes the right panel is a destination.
     TOOLS = (
-        ("layers", "Capas"), ("edit", "Editar"), ("scan", "Procesar"), ("script", "Guión"),
-        ("text", "Texto"), ("effects", "Efectos"), ("burst", "SFX"),
+        ("layers", "Capas"), ("scan", "Procesar"), ("script", "Guión"),
+        ("text", "Texto"), ("burst", "SFX"),
     )
 
     def __init__(self, parent: QWidget | None = None) -> None:

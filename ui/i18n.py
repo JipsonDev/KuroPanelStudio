@@ -146,7 +146,7 @@ ES_TO_EN = {
     "Buscar página…": "Search pages…", "Buscar página": "Search pages",
     "Filtrar páginas": "Filter pages",
     "Ver las páginas en varias filas": "Show pages in several rows",
-    "Haz clic en una caja del lienzo y abre Editar.": "Click a box on the canvas and open Edit.",
+    "Haz clic en una caja de la página.": "Click a box on the page.",
     "Ver las páginas en una fila": "Show pages in one row",
     "Invertir orden de visualización": "Reverse display order",
     "Ir a la siguiente página pendiente": "Go to next pending page",
@@ -250,12 +250,9 @@ ES_TO_EN = {
 
     # Inspector, script and canvas.
     "Página anterior": "Previous page", "Página siguiente": "Next page",
-    "Texto de la capa": "Layer text",
-    "Selecciona una caja para ver su OCR original.": "Select a box to view its original OCR.",
     "El OCR completo aparecerá numerado aquí.": "Full OCR will appear here with numbers.",
     "Copiar página": "Copy page", "Copiar capítulo": "Copy chapter",
     "Pegar y distribuir texto": "Paste and distribute text",
-    "Traducción o texto final de esta capa…": "Translation or final text for this layer…",
     "Aplicar texto": "Apply text", "Eliminar seleccionadas": "Delete selected",
     "Exporta sin cajas visibles y conserva la resolución original.":
         "Export without visible boxes and preserve the original resolution.",
@@ -263,8 +260,6 @@ ES_TO_EN = {
     "Aplicar al terminar de escribir": "Apply when finished typing",
     "Gestión de cajas": "Box management", "Última": "Last",
     "Exportación final": "Final export",
-    "Sin OCR. Puedes escribir directamente el texto final.":
-        "No OCR. You can enter the final text directly.",
     "Escribe la traducción...": "Enter the translation...",
     "Centrar en el lienzo": "Center on canvas",
     "Copiar traducción": "Copy translation",
@@ -784,7 +779,6 @@ ES_TO_EN = {
     "Ajustar la página a la ventana": "Fit the page to the window",
     "Estilo completo": "Full style",
     "Nombre del estilo": "Style name",
-    "Selecciona una caja en la página para editar su texto.": "Select a box on the page to edit its text.",
     "Pegar traducciones": "Paste translations",
     "Reparte el texto copiado entre las cajas, en su orden. No toca el OCR.": "Shares the copied text among the boxes, in their order. The OCR is not touched.",
     "No se eliminó nada": "Nothing was deleted",

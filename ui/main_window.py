@@ -72,7 +72,6 @@ from ui.effects_panel import BUILTIN_EFFECT_PRESETS, TextEffectsPanel
 from ui.images_panel import ImagesPanel
 from ui.i18n import UiTranslator
 from ui.font_utils import configure_searchable_font_combo, register_profile_fonts
-from ui.inspector_panel import InspectorPanel
 from ui.layers_panel import LayersPanel
 from ui.project_selection_dialog import ProjectSelectionDialog
 from ui.tool_nav import ToolNav
@@ -486,19 +485,9 @@ class MainWindow(RegionNavigation, QMainWindow):
         self._strip_preview_queue: list[str] = []
         self._strip_preview_generation = 0
         self.canvas_shell.canvas.set_resource_policy(self.resource_policy)
-        self.inspector = InspectorPanel()
-        self.inspector.setMinimumWidth(0)
-        self.inspector.setMaximumWidth(16777215)
-        self.inspector_scroll = QScrollArea()
-        self.inspector_scroll.setWidgetResizable(True)
-        self.inspector_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.inspector_scroll.setObjectName("InspectorScroll")
-        self.inspector_scroll.setMinimumWidth(270)
-        self.inspector_scroll.setMaximumWidth(370)
-        self.inspector_scroll.setWidget(self.inspector)
         workspace = EditorWorkspace(
             self.images_panel, self.layers, self.canvas_shell,
-            self.tool_panel, self.inspector_scroll, self.tool_nav,
+            self.tool_panel, self.tool_nav,
         )
         workspace.focus_changed.connect(self.topbar.set_focus_mode)
         workspace.start_changed.connect(self.topbar.set_start)
@@ -558,16 +547,14 @@ class MainWindow(RegionNavigation, QMainWindow):
         self.text_panel.profile_selected.connect(self._font_profile_selected)
         self.text_panel.font_role_selected.connect(self._font_role_selected)
         self.text_panel.balloon_kind_selected.connect(self._balloon_kind_selected)
-        self.inspector.action_requested.connect(self._handle_action)
-        self.inspector.text_editor.textChanged.connect(self._editor_text_changed)
-        self.inspector.text_editor.editing_finished.connect(self._finish_text_editing)
+        self.script_panel.page_tools.action_requested.connect(self._handle_action)
         self.topbar.action_requested.connect(self._handle_action)
         self.canvas_shell.welcome.action_requested.connect(self._handle_action)
         self.images_panel.page_selected.connect(self._set_page)
         self.images_panel.page_remove_requested.connect(self.remove_page)
         self.canvas_shell.previous_button.clicked.connect(self.previous_page)
         self.canvas_shell.next_button.clicked.connect(self.next_page)
-        self.topbar.export_format_changed.connect(self.inspector.format_choice.setCurrentText)
+        self.topbar.export_format_changed.connect(self._set_export_format)
         self.canvas_shell.canvas.performance_measured.connect(self._record_performance_metric)
         self.canvas_shell.canvas.regions_changed.connect(self._sync_regions)
         self.canvas_shell.canvas.region_edit_requested.connect(self._edit_region_text)
@@ -771,12 +758,6 @@ class MainWindow(RegionNavigation, QMainWindow):
             self.workspace.show_panel(self.workspace.layers_scroll)
             self.tool_nav.set_tool(tool)
             return
-        if tool == "Editar":
-            self.workspace.show_panel(self.inspector_scroll)
-            self.workspace.set_panel_only(False)
-            self.canvas_shell.canvas.clear_sfx_nodes()
-            self.tool_nav.set_tool(tool)
-            return
         self.workspace.show_tools()
         self.workspace.set_panel_only(tool == "Guión")
         if hasattr(self, "canvas_shell") and tool != "SFX":
@@ -786,18 +767,11 @@ class MainWindow(RegionNavigation, QMainWindow):
             self._sync_script_panel()
         elif tool == "Texto":
             self.tool_panel.setCurrentWidget(self.style_panel)
-            self.style_panel.show_part(tool)
             self._ensure_typography_resources()
             self._refresh_font_profiles()
             self._layer_selected(self.layers.current_index())
         elif tool == "Procesar":
             self.tool_panel.setCurrentWidget(self.ai_panel)
-        elif tool == "Efectos":
-            self.tool_panel.setCurrentWidget(self.style_panel)
-            self.style_panel.show_part(tool)
-            self._ensure_typography_resources()
-            self._refresh_font_profiles()
-            self._layer_selected(self.layers.current_index())
         elif tool == "SFX":
             self.tool_panel.setCurrentWidget(self.sfx_panel)
             self._layer_selected(self.layers.current_index())
@@ -807,9 +781,6 @@ class MainWindow(RegionNavigation, QMainWindow):
         current = self.workspace.current_panel()
         if current is self.workspace.layers_scroll:
             self.tool_nav.set_tool("Capas")
-        elif current is self.inspector_scroll:
-            self.canvas_shell.canvas.clear_sfx_nodes()
-            self.tool_nav.set_tool("Editar")
         else:
             destination = {
                 self.script_panel: "Guión", self.style_panel: "Texto", self.sfx_panel: "SFX",
@@ -917,8 +888,6 @@ class MainWindow(RegionNavigation, QMainWindow):
             self.open_chapter()
         elif action == "open_psd":
             self.open_psd_files()
-        elif action == "clear_text":
-            self.inspector.text_editor.clear()
         elif action == "copy_current":
             self.copy_page_text()
         elif action == "copy_all":
@@ -1190,10 +1159,6 @@ class MainWindow(RegionNavigation, QMainWindow):
         if self.current_task:
             self._toast("Proceso en curso", "Espera a que termine la tarea actual.")
             return
-        if stage:
-            self.inspector.set_stage(stage)
-        else:
-            self.inspector.set_progress(0)
         task = ModelTask(operation)
         self.current_task = task
         self._active_operation_key = f"foreground:{id(task)}"
@@ -1206,12 +1171,6 @@ class MainWindow(RegionNavigation, QMainWindow):
         self.task_progress.start(f"{position} · {title}" if position else title, stage)
         task.signals.progress.connect(self.task_progress.update_progress)
         task.signals.stage.connect(self._task_stage)
-        if stage:
-            task.signals.progress.connect(
-                lambda value, label=stage: self.inspector.set_stage(f"{label} {value}%", value)
-            )
-        else:
-            task.signals.progress.connect(lambda value: self.inspector.set_progress(value))
         task.signals.completed.connect(lambda result: self._task_completed(result, title, message, finished))
         task.signals.failed.connect(self._task_failed)
         self.thread_pool.start(task)
@@ -1265,9 +1224,7 @@ class MainWindow(RegionNavigation, QMainWindow):
     def _advance_pipeline(self) -> None:
         while getattr(self, "_pipeline", None) and self.current_task is None:
             step = self._pipeline.pop(0)
-            label = next(text for text, name in self.PIPELINE_STEPS if name == step)
             remaining = len(self._pipeline)
-            self.inspector.set_stage(f"Procesar capítulo · {label}" + (f" · faltan {remaining} paso(s)" if remaining else ""))
             total = len(self.PIPELINE_STEPS)
             self._pipeline_position = f"Paso {total - remaining} de {total}"
             try:
@@ -1529,7 +1486,7 @@ class MainWindow(RegionNavigation, QMainWindow):
                 (index, item.get("text", "")) for index, item in enumerate(pending, 1)
             )
             if key == self._active_key():
-                self.inspector.set_page_ocr(
+                self.script_panel.page_tools.set_page_ocr(
                     self._numbered_page_content(key, "ocr"), len(pending),
                 )
 
@@ -1664,7 +1621,6 @@ class MainWindow(RegionNavigation, QMainWindow):
             return
         if not 0 <= index < len(self.regions):
             self.canvas_shell.canvas.clear_sfx_nodes()
-            self.inspector.clear_layer_text()
             self.text_panel.clear_layer()
             self.effects_panel.clear_layer()
             self.sfx_panel.clear_layer()
@@ -1672,11 +1628,6 @@ class MainWindow(RegionNavigation, QMainWindow):
         region = self.regions[index]
         selected = self.layers.selected_indices() or [index]
         self.canvas_shell.canvas.select_regions(selected, index)
-        final_text = str(region.get("translation") or region.get("applied_text") or region.get("text") or "")
-        self.inspector.set_layer_text(
-            index, str(region.get("text", "")), final_text,
-            int(region.get("number", index + 1)),
-        )
         page_default = self.page_styles.get(self._active_key() or "", {}).get("typography", DEFAULT_STYLE)
         self.text_panel.set_presets(self.style_presets)
         selected_style = {**page_default, **region.get("style", {}), "text_overflow": bool(region.get("text_overflow", False))}
@@ -1735,11 +1686,6 @@ class MainWindow(RegionNavigation, QMainWindow):
                 self.script_panel.refresh_count()
                 self._store_active_regions(self.regions)
                 self._refresh_page_text(self._active_key())
-                if self.layers.current_index() == idx:
-                    self.inspector.set_layer_text(
-                        idx, str(reg.get("text", "")), str(new_text),
-                        int(reg.get("number", idx + 1)),
-                    )
                 if not reg.get("style", {}).get("sfx_enabled", False):
                     self.canvas_shell.canvas.preview_text_value(idx, str(new_text), reg)
                 self._schedule_text_render(indices=[idx], delay_ms=180)
@@ -1804,11 +1750,6 @@ class MainWindow(RegionNavigation, QMainWindow):
         set_final_text(region, value)
         self._store_active_regions(self.regions)
         self._refresh_page_text(self._active_key())
-        if self.layers.current_index() == index:
-            self.inspector.set_layer_text(
-                index, str(region.get("text", "")), str(value),
-                int(region.get("number", index + 1)),
-            )
         self.script_panel.update_region_text(str(region.get("id", "")), str(value))
         self._schedule_text_render(immediate=True, indices=[index])
         self._history_timer.start()
@@ -1926,7 +1867,6 @@ class MainWindow(RegionNavigation, QMainWindow):
     def _clear_text_region_selection(self) -> None:
         self.canvas_shell.canvas.select_regions([], None)
         self.layers.set_selected_indices([], None)
-        self.inspector.clear_layer_text()
         self.text_panel.clear_layer()
         self.effects_panel.clear_layer()
         self.sfx_panel.clear_layer()
@@ -3671,6 +3611,10 @@ class MainWindow(RegionNavigation, QMainWindow):
             topbar.set_dirty(bool(value))
 
     _exported_to: Path | None = None
+    _export_format = "PNG"
+
+    def _set_export_format(self, name: str) -> None:
+        self._export_format = name
 
     def _record_history(self) -> None:
         if not self._restoring_state:
@@ -3687,27 +3631,6 @@ class MainWindow(RegionNavigation, QMainWindow):
             self.redo_action.setEnabled(self.history.can_redo)
             self.topbar.history_buttons["undo"].setEnabled(self.history.can_undo)
             self.topbar.history_buttons["redo"].setEnabled(self.history.can_redo)
-
-    def _editor_text_changed(self) -> None:
-        if not self._restoring_state and self.project.pages:
-            index = self.layers.current_index()
-            if 0 <= index < len(self.regions):
-                value = self.inspector.text_editor.toPlainText()
-                set_final_text(self.regions[index], value)
-                self.script_panel.update_region_text(str(self.regions[index].get("id", "")), value)
-                self._store_active_regions(self.regions)
-                self._refresh_page_text(self._active_key())
-                self.canvas_shell.canvas.preview_text_value(index, value, self.regions[index])
-            self._history_timer.start()
-            self._refresh_page_statuses()
-
-    def _finish_text_editing(self) -> None:
-        """Restore exact effects once, rather than rebuilding on every key."""
-        if self._restoring_state or not self.project.pages :
-            return
-        index = self.layers.current_index()
-        if 0 <= index < len(self.regions):
-            self._schedule_text_render(immediate=True, indices=[index])
 
     def _style_changed(self, mode: str, options: dict) -> None:
         if self._restoring_state or not self.project.pages:
@@ -3823,7 +3746,6 @@ class MainWindow(RegionNavigation, QMainWindow):
         self._active_operation_name = ""
         self._active_task_page_key = None
         self.current_task = None
-        self.inspector.set_progress(100, active=False)
         if metric:
             self.status.set_operation_time(metric.name, metric.seconds)
             self._refresh_performance_monitor()
@@ -3898,7 +3820,6 @@ class MainWindow(RegionNavigation, QMainWindow):
         self._active_operation_name = ""
         self._active_task_page_key = None
         self.current_task = None
-        self.inspector.set_progress(0, active=False)
         cancelled = message == "Operación cancelada"
         self.task_progress.finish(error="" if cancelled else message, cancelled=cancelled)
         self._refresh_training_state()
@@ -3953,7 +3874,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         self.layers.set_image_layers(False, False, {})
         self.layers.set_source_layers([], {})
         self.ai_panel.set_quality_available(False)
-        self.inspector.clear_page_ocr()
+        self.script_panel.page_tools.clear_page_ocr()
 
     def _set_page(self, index: int) -> None:
         if not self.project.pages:
@@ -4004,8 +3925,6 @@ class MainWindow(RegionNavigation, QMainWindow):
                 self._page_request_timer.start()
         if self.regions:
             self._layer_selected(0)
-        else:
-            self.inspector.clear_layer_text()
         for mode, options in self.page_styles.get(key, {}).items():
             self.ai_panel.set_style_options(mode, options)
         for mode in ("ocr", "translation"):
@@ -5434,7 +5353,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             return
         selected = [item.region for item in self.canvas_shell.canvas._regions if item.isSelected()]
         if not selected:
-            self._toast("Selecciona una caja", "Haz clic en una caja del lienzo y abre Editar.")
+            self._toast("Selecciona una caja", "Haz clic en una caja de la página.")
             return
         self._prepare_clean_mask(selected)
 
@@ -6187,7 +6106,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             self._toast("Sin imagen", "Abre un capítulo antes de guardar.")
             return
         page = self.project.active_page
-        format_name = self.inspector.export_format()
+        format_name = self._export_format
         extension = ".jpg" if format_name == "JPG" else f".{format_name.lower()}"
         default_path = self._export_folder() / f"{Path(page.name).stem}{extension}"
         if page.path and default_path.resolve() == Path(page.path).resolve():
@@ -6235,7 +6154,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             return
         self._remember_export_folder(Path(folder))
         self._learn_typesetting(exported=True)
-        format_name = self.inspector.export_format()
+        format_name = self._export_format
         extension = ".jpg" if format_name == "JPG" else f".{format_name.lower()}"
         pages = list(self.project.pages)
         folder = str(safe_export_folder(Path(folder), pages, extension))

@@ -21,7 +21,7 @@ class EditorWorkspace(QWidget):
     LAYERS_SHARE = 280
     DOCK_WIDTH = 330
 
-    def __init__(self, pages, layers, canvas, tools, inspector, navigation=None, parent=None):
+    def __init__(self, pages, layers, canvas, tools, navigation=None, parent=None):
         super().__init__(parent)
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -42,7 +42,6 @@ class EditorWorkspace(QWidget):
         self.dock.setMinimumWidth(276)
         self.dock.setMaximumWidth(370)
         self.dock.addTab(tools, "Herramientas")
-        self.dock.addTab(inspector, "Caja seleccionada")
         # The tools at the left already name and switch these views.
         self.dock.tabBar().hide()
         self.dock.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)

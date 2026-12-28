@@ -9,10 +9,11 @@ Las capturas provienen de la ventana Qt real con una página de muestra original
 
 ## Distribución
 
-- La columna de herramientas de la izquierda tiene siete destinos: Capas,
-  Editar, Procesar, Guión, Texto, Efectos y SFX. Cada uno abre su panel a la
-  derecha, con Capas siempre debajo salvo en Guión. Texto y Efectos comparten
-  panel: elegir uno u otro lleva a su mitad. **Editar** abre el Inspector; **Procesar** abre OCR, Traducir y Limpiar.
+- La columna de herramientas de la izquierda tiene cinco destinos: Capas,
+  Procesar, Guión, Texto y SFX. Cada uno abre su panel a la derecha, con Capas
+  siempre debajo salvo en Guión. **Texto** incluye los efectos; **Guión** edita
+  textos y OCR y tiene al final lo que actúa sobre toda la página; **Procesar**
+  abre OCR, Traducir y Limpiar.
 - Las páginas forman una columna junto a las herramientas, siempre visible. Las miniaturas se
   decodifican en segundo plano. El menú de tres puntos las muestra en dos
   columnas o invierte el orden; con más de ocho páginas aparecen buscar y filtrar. La selección
@@ -84,7 +85,8 @@ ajustar antes de exportar; ninguno depende de Qt.
 | `ui/workspace.py` | Distribución adaptable, paneles y modo de enfoque. |
 | `ui/welcome_panel.py` | Bienvenida, acciones de apertura y recepción de rutas. |
 | `ui/tool_nav.py` | Columna de herramientas. |
-| `ui/style_panel.py` | Texto y Efectos en un solo panel. |
+| `ui/style_panel.py` | Letras y efectos en un solo panel. |
+| `ui/page_text_tools.py` | Texto de toda la página y eliminar varias cajas, dentro de Guión. |
 | `ui/topbar.py` | Acciones principales y adaptación de la cabecera. |
 | `ui/main_window.py` | Conexión de las acciones con las operaciones del editor. |
 | `ui/canvas_view.py` | Lienzo y cambio entre bienvenida y página cargada. |

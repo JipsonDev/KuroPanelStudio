@@ -122,10 +122,10 @@ def test_pending_page_filters_and_next_navigation(app, tmp_path):
     panel.close()
 
 
-def test_tool_bar_has_seven_real_destinations_and_shrinks_to_icons(app):
+def test_tool_bar_has_five_real_destinations_and_shrinks_to_icons(app):
     nav = ToolNav()
     assert [button.tool_name for button in nav.buttons] == [
-        "Capas", "Editar", "Procesar", "Guión", "Texto", "Efectos", "SFX"]
+        "Capas", "Procesar", "Guión", "Texto", "SFX"]
     selected = []
     nav.tool_changed.connect(selected.append)
     nav.buttons[0].click()
@@ -182,7 +182,7 @@ def test_layers_scroll_in_compact_workspace_without_row_overlap(app):
     layers = LayersPanel()
     # The real page strip: its height is what leaves the layers short of room.
     workspace = EditorWorkspace(
-        ImagesPanel([Page("p.png", None, 800, 1200)], ImageManager()), layers, QWidget(), QLabel("Herramientas"), QWidget())
+        ImagesPanel([Page("p.png", None, 800, 1200)], ImageManager()), layers, QWidget(), QLabel("Herramientas"))
     workspace.resize(720, 440)
     workspace.adapt_to_width(720)
     workspace.show()
@@ -237,7 +237,7 @@ def test_empty_layers_offer_detection_and_menu_actions_keep_working(app):
     layers.close()
 
 
-def test_tool_bar_tracks_the_open_document_tools_and_inspector(app, tmp_path, monkeypatch):
+def test_tool_bar_tracks_the_open_document_tools(app, tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     with (patch.object(MainWindow, "_offer_recovery"),
           patch.object(MainWindow, "_import_legacy_profiles_async"),
@@ -251,18 +251,16 @@ def test_tool_bar_tracks_the_open_document_tools_and_inspector(app, tmp_path, mo
         assert window.canvas_shell.panel_button.accessibleName()
         window.canvas_shell.panel_button.click()
         assert window.workspace.side.isHidden()
-        window.tool_nav._select("Editar")
+        window.tool_nav._select("Texto")
         assert not window.workspace.side.isHidden()
-        assert window.workspace.dock.currentWidget() is window.inspector_scroll
-        assert active() == "Editar"
+        assert window.tool_panel.currentWidget() is window.style_panel
+        assert active() == "Texto"
         window.tool_nav._select("Capas")
         assert window.workspace.current_panel() is window.workspace.layers_scroll
         assert active() == "Capas"
         window.workspace.show_tools()
         window._sync_tool_from_dock(0)
-        assert active() == "Procesar"
-        window.workspace.dock.setCurrentWidget(window.inspector_scroll)
-        assert active() == "Editar"
+        assert active() == "Texto"
         window.close()
 
 

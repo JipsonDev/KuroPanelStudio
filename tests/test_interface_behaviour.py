@@ -97,3 +97,20 @@ def test_page_arrows_are_only_on_where_there_is_a_page(window):
     wait_for(lambda: window._displayed_page_path == window.project.pages[1].path)
     assert shell.previous_button.isEnabled() and not shell.next_button.isEnabled()
     assert shell.page_label.text() == "2  /  2"
+
+
+def test_page_text_and_removing_boxes_are_in_the_script(window):
+    window.tool_nav._select("Guión")
+    tools = window.script_panel.page_tools
+    tools.page_section.set_expanded(True)
+    assert tools.isVisible() and "Hi" in tools.page_ocr.toPlainText()
+    tools.action_requested.emit("copy_current")
+    assert QGuiApplication.clipboard().text() == tools.page_ocr.toPlainText()
+    tools.action_requested.emit("delete_last")
+    assert len(window.regions) == 2
+
+
+def test_the_format_of_the_menu_is_the_one_exported(window):
+    assert window._export_format == "PNG"
+    window.topbar.export_formats["WEBP"].trigger()
+    assert window._export_format == "WEBP"

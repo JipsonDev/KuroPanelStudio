@@ -111,7 +111,7 @@ def test_chapter_export_keeps_exact_dragged_canvas_positions(tmp_path, monkeypat
         _history_timer=SimpleNamespace(start=lambda: None),
         page_regions={}, clean_results={}, page_styles={},
         _ready_to_export=lambda: True,
-        inspector=SimpleNamespace(export_format=lambda: "PNG"),
+        _export_format="PNG",
     )
     canvas.watermark_positions_changed.connect(
         lambda positions: MainWindow._watermark_positions_changed(window, positions))

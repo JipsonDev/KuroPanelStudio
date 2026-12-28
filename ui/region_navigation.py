@@ -190,8 +190,6 @@ class RegionNavigation:
         self._store_active_regions(self.regions)
         self._refresh_page_text(self._active_key())
         self.script_panel.update_region_text(region_id, final)
-        if self.layers.current_index() == index:
-            self.inspector.set_layer_text(index, text, final, int(region.get("number", index + 1)))
         self._schedule_text_render(immediate=True, indices=[index])
         self._record_history()
 

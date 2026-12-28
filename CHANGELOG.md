@@ -2,6 +2,7 @@
 
 ## Sin publicar
 
+- **Cinco herramientas en lugar de siete.** *Efectos* está dentro de *Texto*, y *Editar* pasa a *Guión*, que al final tiene *Texto de toda la página* y *Eliminar varias cajas*.
 - **De una caja a otra sin buscarla.** Un clic en una línea de *Guión* o en *Capas* lleva a la caja, y al pasar el ratón se iluminan a la vez la caja y su fila. *Buscar siguiente* recorre todo el capítulo y abre la página que toque.
 - **Tab pasa a la siguiente caja** al escribir sobre la página, también a la página siguiente. Mayús + Tab vuelve.
 - **Lo hecho a mano no se repite.** *Traducir* no vuelve a enviar los textos que escribiste tú, y *Limpiar capítulo* solo limpia las cajas que faltan y conserva lo pintado con el pincel. Para repetir una página, usa *Página actual*.
@@ -30,7 +31,7 @@
 - Corregido: *Reemplazar todo* en *Todo el capítulo* solo cambiaba la página abierta.
 - Corregido: el contador de Guión decía «todo traducido» con diálogos sin traducir.
 - Corregido: el pincel seguía activo al cambiar de herramienta y pintaba al elegir una caja.
-- *Pegar traducciones* en Editar nunca cambia el texto OCR, y *Procesar capítulo completo* avisa antes de empezar si falta configurar la traducción.
+- *Pegar traducciones* nunca cambia el texto OCR, y *Procesar capítulo completo* avisa antes de empezar si falta configurar la traducción.
 - **Capas** queda siempre debajo de la herramienta elegida, salvo en *Guión*; elegida como herramienta, ocupa toda la columna.
 - **El avance de cada página se ve en su tarjeta** como una línea de cinco pasos (detectar, OCR, limpiar, traducir, rotular), y la miniatura llena la tarjeta también en páginas muy largas.
 - Los valores numéricos de Texto, Efectos, SFX y Marca de agua van en una sola línea.

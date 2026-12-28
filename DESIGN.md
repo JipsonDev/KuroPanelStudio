@@ -8,11 +8,10 @@ contenido del lienzo tiene prioridad sobre los controles.
 Arriba, la cabecera con el documento. Debajo, de izquierda a derecha:
 herramientas, páginas, lienzo y la columna de paneles.
 
-- Las siete herramientas (Capas, Editar, Procesar, Guión, Texto, Efectos, SFX)
-  están en una columna a la izquierda, con icono y nombre.
+- Las cinco herramientas (Capas, Procesar, Guión, Texto, SFX) están en una columna a la izquierda, con icono y nombre.
 - Las páginas del capítulo quedan siempre a la vista en la columna de al lado.
   No son una herramienta: no ocupan el panel ni hay que ir a buscarlas.
-- A la derecha, *Texto* y *Efectos* forman un solo panel (`ui/style_panel.py`) y
+- A la derecha, *Texto* reúne letras y efectos (`ui/style_panel.py`) y
   *Capas* queda debajo de cualquier herramienta. *Guión* ocupa toda la columna
   porque ya es la lista de las cajas.
 - Las superficies encajan borde con borde y se separan con una línea de 1 px.
@@ -95,7 +94,7 @@ consumo y en las pruebas (`KUROPANEL_MOTION=1` o `0` lo fuerza).
 - Lienzo: zoom, ajuste, comparación, tira continua y navegación de páginas.
 - Procesar: detección YOLO local, reconocimiento OCR, traducción y limpieza.
   Proveedor y modelo permanecen en una sola sección desplegable por proceso.
-- Editar: edición de texto, OCR y gestión de cajas. No repite
+- Guión: texto final, OCR y gestión de cajas de la página. No repite
   navegación, zoom, progreso general ni acciones de archivo.
 - La barra superior de progreso conserva cancelación y errores del lote.
   El pie de Procesar conserva el alcance y la acción principal al desplazar.
