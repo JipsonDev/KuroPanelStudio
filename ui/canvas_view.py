@@ -1278,7 +1278,7 @@ class CanvasView(QGraphicsView):
         self.clear_sfx_nodes()
         self.scene.setSceneRect(0, 0, 900, 900)
         self._empty_hint = QGraphicsSimpleTextItem("Abre un capítulo para comenzar")
-        self._empty_hint.setBrush(QColor("#667788"))
+        self._empty_hint.setBrush(QColor(theme_color("text2")))
         self._empty_hint.setFont(QFont("Segoe UI", 12))
         self._empty_hint.setPos(320, 420)
         self.scene.addItem(self._empty_hint)

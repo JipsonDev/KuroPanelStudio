@@ -17,7 +17,7 @@ Las páginas de arriba y abajo se ven tal como quedarían al exportar, con
 textos, limpieza y marcas. Para editar una de ellas:
 
 - desplázate hasta que ocupe el centro de la vista, o
-- haz clic en ella, o elígela en la lista de páginas.
+- haz clic en ella, o elígela en la tira de páginas.
 
 Pasa a ser la página editable y la vista sigue exactamente en el mismo punto
 de la tira. Las líneas discontinuas marcan dónde termina cada página.

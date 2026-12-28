@@ -513,9 +513,8 @@ class MainWindow(QMainWindow):
         self.tool_nav.tool_changed.connect(self._tool_changed)
         self.workspace.dock.currentChanged.connect(self._sync_tool_from_dock)
         self.tool_panel.currentChanged.connect(self._sync_tool_from_dock)
-        # Another panel has its fixed action elsewhere: notices make room for it.
-        for signal in (self.workspace.dock.currentChanged, self.tool_panel.currentChanged):
-            signal.connect(lambda *_: QTimer.singleShot(0, self, self._layout_toasts))
+        # Without the page strip the notices need another place.
+        self.workspace.focus_changed.connect(lambda *_: QTimer.singleShot(0, self, self._layout_toasts))
         self.tool_nav.set_tool("Procesar")
         self.ai_panel.action_requested.connect(self._handle_action)
         self.ai_panel.mode_changed.connect(self._ai_mode_changed)

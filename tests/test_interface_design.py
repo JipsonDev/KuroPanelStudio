@@ -200,3 +200,33 @@ def test_status_line_reserves_room_for_the_indented_text(app):
     line = StatusLine("●  Agrega la API key del proveedor en Configuración")
     assert line.heightForWidth(1000) < line.heightForWidth(120)
     assert line.text().startswith("●  ")
+
+
+def test_header_gives_up_names_before_cutting_the_tools(app):
+    from ui.topbar import TopBar
+
+    bar, nav = TopBar(), ToolNav()
+    bar.set_navigation(nav)
+    bar.setStyleSheet(stylesheet())
+    bar.show()
+    for width in range(720, 1601, 40):
+        bar.adapt_to_width(width)
+        bar.resize(width, bar.height())
+        app.processEvents()
+        assert all(button.width() >= button.sizeHint().width() for button in nav.buttons), width
+        assert bar.layout().sizeHint().width() <= width
+    bar.close()
+
+
+def test_active_tool_slides_even_if_its_icon_changes_the_layout(app, moving):
+    nav = ToolNav()
+    nav.show()
+    app.processEvents()
+    app.processEvents()
+    start = nav._thumb.x()
+    nav.buttons[-1].click()
+    app.processEvents()
+    assert nav._thumb.x() < nav.buttons[-1].x()
+    QTest.qWait(260)
+    assert nav._thumb.x() == nav.buttons[-1].x() > start
+    nav.close()

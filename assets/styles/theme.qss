@@ -151,7 +151,8 @@ QListWidget#ProjectBrowserList::item { padding: 10px; margin: 0 0 4px 0; }
 QListWidget#QueueList { background: @bg0; border-radius: 8px; }
 QListWidget#PageCards::item { background: @bg2; border: 2px solid @bg2; border-radius: 10px; padding: 0; }
 QListWidget#PageCards::item:hover { border-color: @bg5; }
-QListWidget#PageCards::item:selected, QListWidget#PageCards::item:selected:focus { background: @bg2; border-color: @accent; }
+QListWidget#PageCards::item:selected { background: @bg2; border-color: @accent; }
+QListWidget#PageCards::item:selected:focus { background: @selected; border-color: @accent; }
 QWidget#PageCard { background: transparent; }
 QLabel#PageThumbnail { background: @bg3; border: 0; border-radius: 8px; }
 QLabel#PageName, QLabel#LayerName { font-weight: 600; }

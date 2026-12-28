@@ -28,7 +28,7 @@ Las capturas provienen de la ventana Qt real con una página de muestra original
 - Por debajo de 1180 píxeles de ancho, el botón de panel del lienzo oculta o
   recupera el panel derecho. Al elegir una herramienta, el panel vuelve a abrirse.
 - Al estrechar la ventana, las acciones de la cabecera pasan a icono con nombre
-  accesible y descripción emergente; por debajo de 980 píxeles, también las
+  accesible y descripción emergente; si aún no caben, también las
   herramientas. En ventanas bajas la tira de páginas muestra tarjetas más pequeñas.
 - Capas usa desplazamiento vertical en ventanas bajas. La opacidad individual
   ocupa una segunda línea dentro de cada capa y sigue siendo editable. La

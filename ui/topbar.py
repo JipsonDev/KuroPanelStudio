@@ -122,13 +122,23 @@ class TopBar(QFrame):
         self.layout().insertWidget(self._navigation_index, navigation)
 
     def adapt_to_width(self, width: int) -> None:
+        """Give up names, the least needed first, until everything fits whole.
+
+        Measured instead of fixed widths: it depends on the font and language.
+        """
         self.subtitle.hide()
-        self.brand.setText("KuroPanel Studio" if width >= 1500 else "KuroPanel")
-        # The tools keep their names the longest: the document actions are three
-        # well-known icons with a tooltip.
-        self.brand_box.setVisible(width >= 1060 or width < 980)
-        for button, text in ((self.open_button, "Abrir"), (self.save_button, "Guardar"), (self.export_button, "Exportar")):
-            button.setText(text if width >= 1260 else "")
-            button.setAccessibleName(text)
-        if self.navigation is not None:
-            self.navigation.set_icon_only(width < 980)
+        for step in range(6):
+            self.brand.setText("KuroPanel Studio" if step == 0 else "KuroPanel")
+            # The tools keep their names the longest: the document actions are
+            # three well-known icons with a tooltip.
+            for button, text in ((self.open_button, "Abrir"), (self.save_button, "Guardar"), (self.export_button, "Exportar")):
+                button.setText(text if step < 2 else "")
+                button.setAccessibleName(text)
+            self.brand_box.setVisible(step not in (3, 5))
+            if self.navigation is not None:
+                self.navigation.set_icon_only(step >= 4)
+                self.navigation.layout().activate()
+                self.navigation.updateGeometry()
+            self.layout().invalidate()
+            if self.layout().sizeHint().width() + 16 <= width:
+                break

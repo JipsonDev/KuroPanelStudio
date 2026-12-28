@@ -31,7 +31,7 @@ se conserva ese trabajo más reciente en la página afectada.
 - **Exportar**: página actual, capítulo en páginas o tira continua en un PNG.
   El mismo menú contiene el formato de página PNG/JPG/WEBP/PSD; la tira usa PNG.
 - **Lienzo**: zoom, comparación, tira continua y anterior/siguiente.
-- **Caja seleccionada**: texto y gestión de cajas. Se retiraron de aquí las
+- **Editar**: texto y gestión de cajas. Se retiraron de aquí las
   copias de los controles de navegación, zoom, archivo y progreso.
 - **Proveedor y modelo**: una fila desplegable por proceso, sin otro botón
   de configuración que abra el mismo formulario.

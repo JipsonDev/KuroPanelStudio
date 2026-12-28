@@ -33,7 +33,7 @@ No se escriben colores sueltos en los paneles.
 - Radio de 4 px en insignias, 8 px en controles, 10 px en tarjetas y 14 px en
   paneles. Espaciado de 4/8/12/16 px.
 - Cabecera de 60 px y estado de 28 px. Al estrechar la ventana, primero pasan a
-  icono Abrir, Guardar y Exportar; por debajo de 980 px, también las herramientas.
+  icono Abrir, Guardar y Exportar; si aún no caben, también las herramientas.
 - Un valor corto va en la misma línea que su nombre (`field_row`).
 
 ## Movimiento
@@ -65,7 +65,7 @@ consumo y en las pruebas (`KUROPANEL_MOTION=1` o `0` lo fuerza).
 - Lienzo: zoom, ajuste, comparación, tira continua y navegación de páginas.
 - Procesar: detección YOLO local, reconocimiento OCR, traducción y limpieza.
   Proveedor y modelo permanecen en una sola sección desplegable por proceso.
-- Caja seleccionada: edición de texto, OCR y gestión de cajas. No repite
+- Editar: edición de texto, OCR y gestión de cajas. No repite
   navegación, zoom, progreso general ni acciones de archivo.
 - La barra superior de progreso conserva cancelación y errores del lote.
   El pie de Procesar conserva el alcance y la acción principal al desplazar.

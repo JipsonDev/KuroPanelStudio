@@ -36,7 +36,7 @@ editores de manga/manhua ni con los proveedores de modelos o APIs compatibles.
 
 ### Interfaz principal
 
-![Interfaz simplificada de KuroPanel Studio con páginas sintéticas](docs/images/editor-0.2.20.png)
+![Interfaz simplificada de KuroPanel Studio con páginas sintéticas](docs/images/workspace-redesign.png)
 
 [Interfaz simplificada, ubicación de comandos y YOLO por capítulo](docs/interface-and-chapter-yolo.md).
 

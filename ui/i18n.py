@@ -146,6 +146,7 @@ ES_TO_EN = {
     "Buscar página…": "Search pages…", "Buscar página": "Search pages",
     "Filtrar páginas": "Filter pages",
     "Ver las páginas en varias filas": "Show pages in several rows",
+    "Haz clic en una caja del lienzo y abre Editar.": "Click a box on the canvas and open Edit.",
     "Ver las páginas en una fila": "Show pages in one row",
     "Invertir orden de visualización": "Reverse display order",
     "Ir a la siguiente página pendiente": "Go to next pending page",

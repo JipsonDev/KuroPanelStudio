@@ -303,6 +303,7 @@ class SegmentedTrack(QWidget):
         super().__init__(parent)
         self._current: QWidget | None = None
         self._thumb = QRectF()
+        self._goal = QRectF()
 
     def set_current(self, button: QWidget) -> None:
         self._current = button
@@ -312,6 +313,9 @@ class SegmentedTrack(QWidget):
         if self._current is None:
             return
         target = QRectF(self._current.geometry())
+        if not animated and target == self._goal:
+            return  # A layout pass that moved nothing must not cut the slide.
+        self._goal = target
         origin = QRectF(self._thumb) if animated and self._thumb.isValid() else target
 
         def draw(step: float) -> None:

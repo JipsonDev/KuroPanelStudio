@@ -282,7 +282,7 @@ class ImagesPanel(QFrame):
         self.filter.currentTextChanged.connect(self.filter.setToolTip)
         self.filter.setMinimumWidth(0)
         self.filter.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        self.filter.currentIndexChanged.connect(self._apply_filter)
+        self.filter.currentIndexChanged.connect(self._filter_edited)
         filters.addWidget(self.filter, 1)
         self.sort_button = ModernButton("", "IconButton", icon_name="arrow-down")
         self.sort_button.setToolTip("Invertir orden de visualización")
@@ -298,7 +298,7 @@ class ImagesPanel(QFrame):
         self.search = QLineEdit()
         self.search.setPlaceholderText("Buscar página…")
         self.search.setAccessibleName("Buscar página")
-        self.search.textChanged.connect(self._apply_filter)
+        self.search.textChanged.connect(self._filter_edited)
         search_row.addWidget(self.search, 1)
         self.next_pending = ModernButton("", "IconButton", icon_name="chevron-right")
         self.next_pending.setFixedSize(30, 30)
@@ -443,7 +443,13 @@ class ImagesPanel(QFrame):
             self.folder.setText(f"Carpeta: {self.pages[0].path.parent.name if self.pages[0].path else '—'} · {completed} rotuladas")
         self._apply_filter()
 
-    def _apply_filter(self, *_args) -> None:
+    def _filter_edited(self, *_args) -> None:
+        self._apply_filter()
+        item = self.list.currentItem()
+        if item is not None and not item.isHidden():
+            self.list.scrollToItem(item)
+
+    def _apply_filter(self) -> None:
         query = self.search.text().strip().casefold()
         choice = self.filter.currentData()
         visible_indices = []
@@ -473,6 +479,7 @@ class ImagesPanel(QFrame):
                 visible_indices.append(index)
         self._pending_indices = visible_indices
         self.next_pending.setEnabled(bool(visible_indices))
+        self._show_filters()
         self._queue_thumbnails()
 
     def select_next_pending(self) -> None:
@@ -500,6 +507,11 @@ class ImagesPanel(QFrame):
             self._short = short
             self._arrange()
 
+    def _show_filters(self) -> None:
+        # A filter that hides pages is never hidden itself.
+        self._filter_row.setVisible(
+            not self._short or self.grid_button.isChecked() or self.filter.currentIndex() > 0)
+
     def _arrange(self) -> None:
         """One row that scrolls sideways, or two rows and a half that scroll down."""
         grid = self.grid_button.isChecked()
@@ -511,7 +523,7 @@ class ImagesPanel(QFrame):
         rows = int(cell.height() * 1.5) if grid else 0
         self.setFixedHeight(cell.height() + rows + 26)
         self.folder.setVisible(not self._short)
-        self._filter_row.setVisible(not self._short or grid)
+        self._show_filters()
         for row in range(self.list.count()):
             item = self.list.item(row)
             widget = self.list.itemWidget(item)
