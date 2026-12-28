@@ -2,7 +2,7 @@
 from PySide6.QtGui import QGuiApplication
 
 from core.project_io import page_key
-from test_direct_repairs import window  # noqa: F401  (fixture)
+from test_direct_repairs import wait_for, window  # noqa: F401  (fixture)
 
 
 def test_start_screen_only_offers_what_works_without_a_chapter(window):
@@ -88,3 +88,12 @@ def test_alignment_buttons_and_their_saved_value_agree(window):
     assert choice.buttons[0].isChecked()
     choice.buttons[2].click()
     assert panel.values()["alignment"] == "right" and not choice.buttons[0].isChecked()
+
+
+def test_page_arrows_are_only_on_where_there_is_a_page(window):
+    shell = window.canvas_shell
+    assert not shell.previous_button.isEnabled() and shell.next_button.isEnabled()
+    window.next_page()
+    wait_for(lambda: window._displayed_page_path == window.project.pages[1].path)
+    assert shell.previous_button.isEnabled() and not shell.next_button.isEnabled()
+    assert shell.page_label.text() == "2  /  2"

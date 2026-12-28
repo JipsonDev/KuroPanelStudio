@@ -4257,8 +4257,7 @@ class CanvasShell(QFrame):
         self.next_button.setObjectName("CanvasPager")
         for button in (self.previous_button, self.next_button):
             button.setFixedSize(28, 28)
-        self.previous_button.setIcon(icon("chevron-left"))
-        self.next_button.setIcon(icon("chevron-right"))
+        self.set_pager_enabled(True, True)
         self.previous_button.setToolTip("Página anterior")
         self.next_button.setToolTip("Página siguiente")
         self.previous_button.setAccessibleName("Página anterior")
@@ -4305,6 +4304,12 @@ class CanvasShell(QFrame):
         layout.addWidget(stage, 1)
         layout.addWidget(self.header)
         self.canvas.zoom_changed.connect(lambda value: self.zoom_label.setText(f"{value}%"))
+
+    def set_pager_enabled(self, previous: bool, following: bool) -> None:
+        for button, glyph, enabled in ((self.previous_button, "chevron-left", previous),
+                                       (self.next_button, "chevron-right", following)):
+            button.setEnabled(enabled)
+            button.setIcon(icon(glyph, theme_color("text" if enabled else "disabled")))
 
     def _page_available(self, ready: bool) -> None:
         self.stage_layout.setCurrentWidget(self.canvas if ready else self.welcome)

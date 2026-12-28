@@ -187,7 +187,7 @@ class SettingsDialog(QDialog):
         detected = resource_policy("auto", int(performance_values.get("image_cache_mb", 384)))
         detected_note = QLabel(
             f"Detectado: {detected.ram_mb / 1024:.1f} GB RAM · {detected.physical_cores} núcleos físicos · "
-            f"perfil recomendado {detected.name}."
+            f"perfil recomendado: {self.resource_profile.itemText(self.resource_profile.findData(detected.name))}."
         )
         detected_note.setWordWrap(True); detected_note.setObjectName("Muted")
         performance_form.addRow(detected_note)

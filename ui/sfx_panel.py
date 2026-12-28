@@ -41,12 +41,16 @@ class SFXPanel(QScrollArea):
         root.addWidget(self.layer_label)
         self.enabled = Switch("Convertir en SFX vectorial")
         root.addWidget(self.enabled)
+        self.hint = QLabel("Para onomatopeyas: el texto se vuelve una forma que puedes curvar, inclinar y deformar.")
+        self.hint.setObjectName("Muted"); self.hint.setWordWrap(True)
+        root.addWidget(self.hint)
         # Nothing below has an effect until the layer is a vector SFX.
         self.vector_options = QFrame(); self.vector_options.setObjectName("DisclosureBody")
         outer = root
         root = QVBoxLayout(self.vector_options); root.setContentsMargins(0, 8, 0, 0); root.setSpacing(8)
         self.vector_options.hide()
         self.enabled.toggled.connect(self.vector_options.setVisible)
+        self.enabled.toggled.connect(self.hint.setHidden)
         outer.addWidget(self.vector_options)
         self.preset = QComboBox(); self.preset.addItem("Personalizado")
         self.preset.addItems(BUILTIN_SFX_PRESETS)

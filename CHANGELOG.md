@@ -8,6 +8,7 @@
 - **Unir cajas:** selecciona varias y elígelo en su menú o en el de *Capas*. Junta textos y traducciones en orden de lectura; Ctrl+Z las separa.
 - **Corregir el OCR en Guión** con el lápiz o doble clic sobre el original, y **traducir solo esa caja** con el botón de al lado.
 - **Antes de exportar el capítulo** avisa si quedan cajas sin traducir, páginas sin limpiar o textos que no caben, y te lleva a la primera. No avisa de pasos que no usaste en el capítulo.
+- Las flechas de página se leen bien sobre el fondo oscuro y se apagan en la primera y la última página. *SFX* explica para qué sirve.
 - El aviso de exportación terminada tiene **Abrir carpeta**.
 - **Guardar muestra un punto** cuando hay cambios sin guardar. Copiar responde con una marca en el propio botón.
 - **La rueda del ratón ya no cambia valores** al desplazarte por un panel. Los deslizadores van adonde haces clic y vuelven al valor inicial con doble clic.

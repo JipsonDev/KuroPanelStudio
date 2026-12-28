@@ -4010,10 +4010,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             self.ai_panel.set_style_options(mode, options)
         for mode in ("ocr", "translation"):
             self.ai_panel.set_style_options(mode, {"manga_mode": self._manga_mode_for_key(key)})
-        self.canvas_shell.page_label.setText(
-            f"{index + 1}  /  {len(self.project.pages)}"
-            + (" · Tira" if self.canvas_shell.canvas.strip_enabled else "")
-        )
+        self._show_page_number()
         folder = page.path.parent.name if page.path else ""
         self.topbar.set_document("  ·  ".join(part for part in (folder, page.name) if part))
         if same_page:
@@ -5901,7 +5898,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             self._strip_preview_queue.clear()
             shell.set_strip_mode(True)
             canvas.set_strip_mode(True, self._strip_page_sizes(), self.project.active_index)
-            self._strip_page_label()
+            self._show_page_number()
             self._toast("Tira continua",
                         "Desplázate o haz clic en otra página para editarla aquí mismo: OCR, cajas, texto y limpieza funcionan igual que en una página.")
         else:
@@ -5911,12 +5908,14 @@ class MainWindow(RegionNavigation, QMainWindow):
             canvas.set_strip_mode(False)
             if self.project.pages:
                 canvas.fit_image()
-                self._strip_page_label()
+                self._show_page_number()
 
-    def _strip_page_label(self) -> None:
+    def _show_page_number(self) -> None:
         if self.project.pages:
+            index, total = self.project.active_index, len(self.project.pages)
+            self.canvas_shell.set_pager_enabled(index > 0, index < total - 1)
             self.canvas_shell.page_label.setText(
-                f"{self.project.active_index + 1}  /  {len(self.project.pages)}"
+                f"{index + 1}  /  {total}"
                 + (" · Tira" if self.canvas_shell.canvas.strip_enabled else "")
             )
 

@@ -83,7 +83,7 @@ SCALES = (1.0, 1.25, 1.5, 1.75, 2.0, 3.0)
 
 
 @lru_cache(maxsize=256)
-def icon(name: str, color: str = "#4B4E57", size: int = 16) -> QIcon:
+def icon(name: str, color: str = color_token("text2"), size: int = 16) -> QIcon:
     """Return an implicitly-shared icon without rasterizing the SVG again.
 
     Layer lists can request hundreds of identical eye/lock icons while a page

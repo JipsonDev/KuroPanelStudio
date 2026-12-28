@@ -336,6 +336,8 @@ ES_TO_EN = {
     "Abre un capítulo para comenzar": "Open a chapter to begin",
     "Editando en el lienzo · Tab pasa a la siguiente caja · Ctrl+Enter guarda · Esc cancela":
         "Editing on canvas · Tab goes to the next box · Ctrl+Enter saves · Esc cancels",
+    "Para onomatopeyas: el texto se vuelve una forma que puedes curvar, inclinar y deformar.":
+        "For sound effects: the text becomes a shape you can curve, slant and distort.",
     "Unir cajas": "Join boxes", "Ver todo": "Show all", "Abrir carpeta": "Open folder",
     "Ninguna capa con esa búsqueda": "No layer matches that search",
     "Ningún diálogo con ese texto": "No dialogue with that text",
@@ -1113,7 +1115,7 @@ PATTERNS = (
     (r"^●  Configura (.+) y su modelo$", r"●  Configure \1 and its model"),
     (r"^Configura (.+) y su modelo$", r"Configure \1 and its model"),
     (r"^Última: (.+) · (.+)$", r"Last: \1 · \2"),
-    (r"^Detectado: ([\d.]+) GB RAM · (\d+) núcleos físicos · perfil recomendado (.+)\.$",
+    (r"^Detectado: ([\d.]+) GB RAM · (\d+) núcleos físicos · perfil recomendado: (.+)\.$",
      r"Detected: \1 GB RAM · \2 physical cores · recommended profile \3."),
     (r"^(\d+) máscara\(s\) corregidas de (\d+) necesarias\.$", r"\1 corrected masks of \2 needed."),
     (r"^(\d+) máscara\(s\) corregidas\.$", r"\1 corrected masks."),
