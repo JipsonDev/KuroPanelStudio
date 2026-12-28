@@ -4,7 +4,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
-                               QGroupBox, QHBoxLayout, QLabel, QLineEdit, QTabWidget,
+                               QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QTabWidget,
                                QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget)
 from ui.profile_settings import ProfileSettingsWidget
 from core.performance_manager import resource_policy
@@ -20,13 +20,22 @@ class SettingsDialog(QDialog):
                  learning=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Configuración")
-        self.setMinimumSize(800, 560)
-        layout = QVBoxLayout(self)
+        self.setMinimumSize(944, 580)
+        columns = QHBoxLayout(self)
+        columns.setContentsMargins(0, 0, 0, 0)
+        columns.setSpacing(0)
+        # Six sections do not fit in a row of tabs, and a column reads better.
+        self.sections = QListWidget()
+        self.sections.setObjectName("SettingsNav")
+        self.sections.setFixedWidth(168)
+        self.sections.setAccessibleName("Secciones de la configuración")
+        columns.addWidget(self.sections)
+        layout = QVBoxLayout()
+        columns.addLayout(layout, 1)
         tabs = QTabWidget()
         self._tabs = tabs
-        tabs.setElideMode(Qt.ElideNone)
-        tabs.tabBar().setUsesScrollButtons(True)
-        layout.setContentsMargins(20, 12, 20, 16)
+        tabs.tabBar().hide()
+        layout.setContentsMargins(24, 12, 20, 16)
         layout.setSpacing(12)
         layout.addWidget(tabs)
 
@@ -134,7 +143,10 @@ class SettingsDialog(QDialog):
             "Conserva el zoom, las cajas y los ajustes de capa al detectar Ctrl+S en Photoshop"
         )
         recovery_form.addRow("Sincronización PSD", self.psd_auto_sync)
-        recovery_form.addRow(QLabel("Las limpiezas permanecen como parches no destructivos; nunca se sobrescriben los originales."))
+        self.psd_auto_sync.setMinimumHeight(30)
+        recovery_hint = QLabel("Las limpiezas permanecen como parches no destructivos; nunca se sobrescriben los originales.")
+        recovery_hint.setObjectName("Muted"); recovery_hint.setWordWrap(True)
+        recovery_form.addRow(recovery_hint)
         tabs.addTab(recovery, "Recuperación")
 
         performance = QWidget(); performance_form = QFormLayout(performance)
@@ -204,6 +216,20 @@ class SettingsDialog(QDialog):
                 form_layout.setContentsMargins(4, 16, 4, 8)
                 form_layout.setHorizontalSpacing(16)
                 form_layout.setVerticalSpacing(12)
+                form_layout.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+                # A short value in a field across the window looks like a missing one.
+                for kind in (QComboBox, QSpinBox):
+                    for field in tabs.widget(index).findChildren(kind):
+                        field.setMaximumWidth(260)
+                for row in range(form_layout.rowCount()):
+                    label = form_layout.itemAt(row, QFormLayout.LabelRole)
+                    if label is not None and label.widget() is not None:
+                        label.widget().setMinimumHeight(30)
+                        label.widget().setMinimumWidth(144)
+            self.sections.addItem(tabs.tabText(index))
+        self.sections.currentRowChanged.connect(tabs.setCurrentIndex)
+        tabs.currentChanged.connect(self.sections.setCurrentRow)
+        self.sections.setCurrentRow(0)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         # Qt's own labels stay in English without a Qt translation file.

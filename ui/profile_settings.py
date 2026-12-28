@@ -66,6 +66,7 @@ class ProfileSettingsWidget(QWidget):
         hierarchy = QGroupBox("Biblioteca de perfiles")
         hierarchy.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         hierarchy_layout = QVBoxLayout(hierarchy)
+        hierarchy_layout.setContentsMargins(0, 0, 0, 8)
         form = QFormLayout()
         self.project_type = QComboBox()
         self.project_type.setPlaceholderText("Selecciona un tipo")
@@ -75,8 +76,7 @@ class ProfileSettingsWidget(QWidget):
         self.project.currentTextChanged.connect(self._project_selected)
         form.addRow("1 · Biblioteca", self.project_type)
         type_actions = QHBoxLayout()
-        self.create_type_button = QPushButton("+ Crear")
-        self.create_type_button.setObjectName("Primary")
+        self.create_type_button = QPushButton("Crear…")
         self.create_type_button.setToolTip("Crear una nueva biblioteca, por ejemplo Manhwas")
         self.create_type_button.clicked.connect(self._create_type)
         self.rename_type_button = QPushButton("Renombrar")
@@ -90,8 +90,7 @@ class ProfileSettingsWidget(QWidget):
         form.addRow("", type_actions)
         form.addRow("2 · Proyecto de traducción", self.project)
         project_actions = QHBoxLayout()
-        self.create_project_button = QPushButton("+ Crear")
-        self.create_project_button.setObjectName("Primary")
+        self.create_project_button = QPushButton("Crear…")
         self.create_project_button.setToolTip("Crear un proyecto dentro de la biblioteca seleccionada")
         self.create_project_button.clicked.connect(self._create_project)
         self.rename_project_button = QPushButton("Renombrar")
@@ -109,6 +108,7 @@ class ProfileSettingsWidget(QWidget):
         fonts = QGroupBox("Fuentes y estilos del proyecto")
         fonts.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         fonts_layout = QVBoxLayout(fonts)
+        fonts_layout.setContentsMargins(0, 0, 0, 8)
         fonts_layout.setSpacing(10)
 
         # Quick preset buttons for instant role creation
@@ -118,11 +118,11 @@ class ProfileSettingsWidget(QWidget):
         preset_label.setObjectName("Muted")
         preset_row.addWidget(preset_label)
         for label, key in [
-            ("💬 Diálogo", "dialogue"),
-            ("⚡ Grito", "shout"),
-            ("💭 Pensamiento", "thought"),
-            ("📜 Narrador", "narration"),
-            ("💥 SFX", "sfx"),
+            ("Diálogo", "dialogue"),
+            ("Grito", "shout"),
+            ("Pensamiento", "thought"),
+            ("Narrador", "narration"),
+            ("SFX", "sfx"),
         ]:
             p_btn = QPushButton(label)
             p_btn.setToolTip(f"Rellenar campos con estilo para {label}")
@@ -253,6 +253,7 @@ class ProfileSettingsWidget(QWidget):
         translation = QGroupBox("Glosario y contexto de traducción del proyecto")
         translation.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         translation_layout = QVBoxLayout(translation)
+        translation_layout.setContentsMargins(0, 0, 0, 8)
         translation_hint = QLabel(
             "Se usa automáticamente al traducir. Puedes pegar JSON, CSV, tablas Markdown, "
             "original=traducción, original: traducción, flechas, Tab o texto libre. "
@@ -306,6 +307,7 @@ class ProfileSettingsWidget(QWidget):
         self.learned_group = QGroupBox("Aprendido de tus correcciones")
         self.learned_group.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         learned_layout = QVBoxLayout(self.learned_group)
+        learned_layout.setContentsMargins(0, 0, 0, 8)
         self.learned_summary = QLabel("")
         self.learned_summary.setWordWrap(True); self.learned_summary.setObjectName("Muted")
         learned_layout.addWidget(self.learned_summary)
@@ -522,11 +524,14 @@ class ProfileSettingsWidget(QWidget):
     def _forget_learned(self) -> None:
         if self.learning is None:
             return
-        answer = QMessageBox.question(
-            self, "Olvidar lo aprendido",
-            "Se borrarán los ejemplos de este proyecto. Las cajas ya rotuladas no cambian. ¿Continuar?",
-        )
-        if answer == QMessageBox.Yes:
+        box = QMessageBox(self)
+        box.setWindowTitle("Olvidar lo aprendido")
+        box.setText("¿Olvidar lo aprendido en este proyecto?")
+        box.setInformativeText("Se borrarán sus ejemplos. Las cajas ya rotuladas no cambian.")
+        forget = box.addButton("Olvidar", QMessageBox.DestructiveRole)
+        box.addButton("Cancelar", QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() is forget:
             self.learning.forget(self.learning.project_key(self._current_type(), self._current_project()))
             self.learning.save()
             self._refresh_learned()

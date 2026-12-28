@@ -3,12 +3,12 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QCheckBox, QColorDialog, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QColorDialog, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QScrollArea, QSlider, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from core.typography_manager import TypographyManager
-from ui.widgets.controls import CollapsibleSection, ModernButton, field_row, reveal
+from ui.widgets.controls import CollapsibleSection, ModernButton, Switch, field_row, reveal
 from ui.widgets.icons import swatch_icon
 
 
@@ -71,13 +71,13 @@ class TextEffectsPanel(QScrollArea):
         self._presets: dict[str, dict] = {}
 
         content = QFrame(); content.setObjectName("AIPanel"); self.setWidget(content)
-        root = QVBoxLayout(content); root.setContentsMargins(12, 12, 12, 12); root.setSpacing(8)
+        root = QVBoxLayout(content); root.setContentsMargins(16, 14, 16, 16); root.setSpacing(8)
         self.layer_label = QLabel("Selecciona una capa de texto")
         self.layer_label.setObjectName("Muted"); self.layer_label.setWordWrap(True); root.addWidget(self.layer_label)
 
         self.preset = QComboBox(); self.preset.addItem("Personalizado")
         self.preset.currentTextChanged.connect(self._preset_selected)
-        field_row(root, "Preset", self.preset, 200)
+        field_row(root, "Estilo completo", self.preset, 176)
         root.addSpacing(4)
 
         # The switch is the title of its effect, and its values only appear
@@ -135,7 +135,7 @@ class TextEffectsPanel(QScrollArea):
         transfer_row.addWidget(copy_button); transfer_row.addWidget(paste_button)
         more.addLayout(transfer_row)
         preset_row = QHBoxLayout()
-        self.preset_name = QLineEdit(); self.preset_name.setPlaceholderText("Nombre del preset")
+        self.preset_name = QLineEdit(); self.preset_name.setPlaceholderText("Nombre del estilo")
         save_preset = ModernButton("Guardar", "Accent")
         save_preset.clicked.connect(self._save_preset)
         preset_row.addWidget(self.preset_name, 1); preset_row.addWidget(save_preset)
@@ -166,12 +166,12 @@ class TextEffectsPanel(QScrollArea):
             signal.connect(self._emit)
         self.clear_layer()
 
-    def _effect(self, root: QVBoxLayout, title: str) -> tuple[QCheckBox, QVBoxLayout]:
-        toggle = QCheckBox(title)
+    def _effect(self, root: QVBoxLayout, title: str) -> tuple[Switch, QVBoxLayout]:
+        toggle = Switch(title)
         root.addWidget(toggle)
         body = QFrame()
         body.setObjectName("DisclosureBody")
-        layout = QVBoxLayout(body); layout.setContentsMargins(24, 0, 0, 8); layout.setSpacing(8)
+        layout = QVBoxLayout(body); layout.setContentsMargins(12, 0, 0, 10); layout.setSpacing(8)
         body.hide()
         root.addWidget(body)
         toggle.toggled.connect(
@@ -180,7 +180,7 @@ class TextEffectsPanel(QScrollArea):
 
     @staticmethod
     def _spin(low: int, high: int, suffix: str) -> QSpinBox:
-        field = QSpinBox(); field.setRange(low, high); field.setSuffix(suffix); field.setMinimumHeight(32)
+        field = QSpinBox(); field.setRange(low, high); field.setSuffix(suffix); field.setMinimumHeight(30)
         return field
 
     def _color_button(self, key: str, label: str) -> ModernButton:

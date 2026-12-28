@@ -24,7 +24,7 @@ def test_inspector_contains_no_document_navigation_or_export_duplicates():
     inspector=InspectorPanel()
     names={b.text() for b in inspector.findChildren(QPushButton)}
     assert not names.intersection({'Anterior','Siguiente','+','−','Exportar página','Exportar capítulo','Guardar proyecto','Abrir proyecto'})
-    assert 'Aplicar texto' in names
+    assert 'Pegar traducciones' in names
     inspector.close()
 
 

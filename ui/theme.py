@@ -11,36 +11,40 @@ from pathlib import Path
 _ASSETS = Path(__file__).resolve().parent.parent / "assets"
 
 COLORS = {
-    # Grey room, white panels: the page sits on the darker grey of the canvas.
-    "canvas": "#DADFE8",
-    "bg0": "#F5F7FA",
-    "bg1": "#E9ECF1",
+    # White chrome from edge to edge around a grey table: only the page has colour.
+    "canvas": "#D4D5DA",
+    "bg0": "#FFFFFF",
+    "bg1": "#F6F6F8",
     "bg2": "#FFFFFF",
-    "bg3": "#EDF0F5",
-    "bg4": "#E3E8F0",
-    "bg5": "#CDD4DF",
-    "selected": "#E4ECFF",
-    # Lines: the divider is decorative, the control border has 3:1 contrast.
-    "divider": "#E1E5EC",
-    "float_border": "#CBD2DD",
-    "control": "#8791A3",
+    "bg3": "#F1F1F4",
+    "bg4": "#E8E8EC",
+    "bg5": "#DCDCE2",
+    "selected": "#E9EFFE",
+    # Lines: dividers are decorative, a field has its own, and what is small and
+    # has to be found (a box to tick, a switch) uses the 3:1 control line.
+    "divider": "#E4E4E9",
+    "float_border": "#D3D4DA",
+    "line_field": "#C3C5CE",
+    "page_edge": "#B4B6BF",
+    "control": "#80838E",
     # Text.
-    "text": "#1B2230",
-    "text2": "#4F5A6E",
-    "text3": "#566175",
-    "disabled": "#8F98A8",
-    # Accent: one blue action per panel, and the selection.
-    "accent": "#1D56E8",
-    "accent_hover": "#3B6FF2",
-    "accent_press": "#1746C4",
+    "text": "#17181C",
+    "text2": "#4B4E57",
+    "text3": "#565963",
+    "disabled": "#9A9DA7",
+    # Accent: one filled blue action per panel; the selection is a pale blue.
+    "accent": "#2456D8",
+    "accent_hover": "#1D49BD",
+    "accent_press": "#173D9E",
     "on_accent": "#FFFFFF",
     # States.
-    "success": "#0B7343",
-    "success_bg": "#DDF3E7",
-    "warning": "#9A4C00",
-    "error": "#B92C17",
-    "error_bg": "#FCE4DF",
-    "info": "#1D56E8",
+    "success": "#0B6B40",
+    "success_bg": "#E3F4EA",
+    "success_line": "#2E9E6B",
+    "warning": "#8A4600",
+    "error": "#B3261E",
+    "error_bg": "#FCE9E7",
+    "info": "#2456D8",
 }
 
 

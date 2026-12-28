@@ -295,8 +295,15 @@ def test_settings_show_and_forget_what_was_learned(window):
                             learning=window.learning)
     profile = dialog.profile_settings
     assert "3 caja(s)" in profile.learned_summary.text()
-    with patch("ui.profile_settings.QMessageBox.question", return_value=__import__(
-            "PySide6.QtWidgets", fromlist=["QMessageBox"]).QMessageBox.Yes):
+    from PySide6.QtWidgets import QMessageBox
+
+    def answer(role):
+        return lambda box: next(b for b in box.buttons() if box.buttonRole(b) == role).click()
+
+    with patch.object(QMessageBox, "exec", answer(QMessageBox.RejectRole)):
+        profile.forget_learned_button.click()
+    assert window.learning.counts("general") != (0, 0)
+    with patch.object(QMessageBox, "exec", answer(QMessageBox.DestructiveRole)):
         profile.forget_learned_button.click()
     assert window.learning.counts("general") == (0, 0)
     dialog.close()

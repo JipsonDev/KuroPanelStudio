@@ -32,11 +32,11 @@ def test_ocr_keeps_main_action_visible_and_usage_in_provider_card(panel):
     assert panel.ocr_configuration()[1] == "custom-model"
 
 
-def test_process_modes_are_visible_and_card_text_is_separated_from_icon(panel):
+def test_process_modes_are_visible_and_closed_cards_tell_their_choice(panel):
     assert all(button.isVisible() for button in panel.mode_buttons.values())
     card = panel.ocr_settings
-    glyph = card.findChild(QLabel, "ActionCardIcon")
-    assert card.header.geometry().left() - glyph.geometry().right() >= 8
+    assert card.value.text() == panel.ocr_configuration()[1]
+    assert card.value.geometry().left() >= card.header.geometry().right()
     # The explanation is in the tooltip, not in a second line.
     assert card.summary.toolTip()
     assert not panel.findChildren(QLabel, "ActionCardSubtitle")

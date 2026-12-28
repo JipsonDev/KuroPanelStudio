@@ -2,9 +2,19 @@
 
 ## Sin publicar
 
-- **Interfaz nueva, clara y con otra estructura.** Las herramientas pasan a una barra arriba, las páginas del capítulo quedan siempre a la vista en una tira bajo el lienzo y el panel derecho muestra la herramienta elegida. Paneles blancos redondeados, azul para lo seleccionado y la acción principal. Los comandos y atajos hacen lo mismo que antes.
+- **Interfaz nueva, clara y con otra estructura.** Las herramientas pasan a una barra arriba, las páginas del capítulo quedan siempre a la vista en una tira bajo el lienzo y el panel derecho muestra la herramienta elegida. Todo encaja borde con borde, en blanco y gris neutro, con azul para lo seleccionado y la acción principal. Los comandos y atajos hacen lo mismo que antes.
 - **Menos cosas a la vista.** Se quitan los títulos y explicaciones repetidos (quedan al pasar el cursor), la barra de estado y los controles que aún no hacen falta: *Comparar* aparece al haber limpieza, los buscadores con más de 8 páginas, capas o diálogos, y los ajustes de cada efecto al activarlo. OCR usa un solo alcance para detectar y leer.
 - **Dónde quedó cada cosa:** *Detalles del sistema* en el menú del engranaje; varias filas e invertir orden en el menú de *Páginas*; renombrar capa en el menú de *Capas*; copiar, pegar, sentido de lectura e igualar tamaño de letra en *Más opciones*; copiar la página y eliminar todas las cajas en las secciones de *Editar*.
+- **El inicio solo muestra lo que sirve**: abrir una carpeta, un proyecto o un PSD. Las herramientas aparecen con el capítulo.
+- **Herramientas del lienzo en su propia barra**, y cajas más finas con tiradores del mismo tamaño a cualquier zoom.
+- **Guión** muestra primero los diálogos; buscar y preparar traducciones quedan debajo, plegados.
+- **Texto** reúne los estilos del proyecto y los guardados en una sola sección.
+- **Configuración** tiene las secciones a la izquierda, y las casillas de los paneles son interruptores.
+- **Los iconos se ven nítidos** con la pantalla de Windows al 125, 150 o 200 %.
+- Corregido: *Reemplazar todo* en *Todo el capítulo* solo cambiaba la página abierta.
+- Corregido: el contador de Guión decía «todo traducido» con diálogos sin traducir.
+- Corregido: el pincel seguía activo al cambiar de herramienta y pintaba al elegir una caja.
+- *Pegar traducciones* en Editar nunca cambia el texto OCR, y *Procesar capítulo completo* avisa antes de empezar si falta configurar la traducción.
 - **Capas** está ahora en la barra de herramientas y se abre a la derecha.
 - **El avance de cada página se ve en su tarjeta** como una línea de cinco pasos (detectar, OCR, limpiar, traducir, rotular), y la miniatura llena la tarjeta también en páginas muy largas. La tira se puede ampliar a varias filas.
 - Los valores numéricos de Texto, Efectos, SFX y Marca de agua van en una sola línea.

@@ -47,10 +47,13 @@ class WatermarkDialog(QDialog):
         scroll = QScrollArea(); scroll.setWidgetResizable(True); scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         content = QFrame(); content.setObjectName("AIPanel"); scroll.setWidget(content); outer.addWidget(scroll, 1)
         root = QVBoxLayout(content); root.setContentsMargins(16, 16, 16, 16); root.setSpacing(12)
+        # The bar takes its width from the margin, as in the panels.
+        scroll.verticalScrollBar().rangeChanged.connect(
+            lambda _low, high, page=root: page.setContentsMargins(16, 16, 6 if high else 16, 16))
         root.addWidget(SectionTitle("Archivo PNG"))
-        self.drop_zone = QLabel("Arrastra un PNG aquí\no pulsa para seleccionarlo")
+        self.drop_zone = QLabel("Arrastra un PNG aquí")
         self.drop_zone.setObjectName("WatermarkDropZone")
-        self.drop_zone.setAlignment(Qt.AlignCenter); self.drop_zone.setMinimumHeight(126)
+        self.drop_zone.setAlignment(Qt.AlignCenter); self.drop_zone.setMinimumHeight(96)
         root.addWidget(self.drop_zone)
         choose = ModernButton("Seleccionar PNG…", "Accent", icon_name="images")
         choose.clicked.connect(self._choose_png); root.addWidget(choose)
@@ -195,6 +198,7 @@ class WatermarkDialog(QDialog):
         apply_row = QHBoxLayout()
         current = ModernButton("Página actual", "Primary")
         chapter = ModernButton("Todo el capítulo")
+        self.apply_buttons = (current, chapter)
         current.clicked.connect(self.apply_current_requested.emit)
         chapter.clicked.connect(self.apply_chapter_requested.emit)
         apply_row.addWidget(current); apply_row.addWidget(chapter); root.addLayout(apply_row)
@@ -247,7 +251,7 @@ class WatermarkDialog(QDialog):
         self.trim_transparent.setChecked(config["trim_transparent"])
         self.preview_visible.setChecked(True)
         self.anchor_buttons[config["anchor"]].setChecked(True)
-        self._update_source_preview(); self._update_size_visibility(); self._loading = False
+        self._update_source_preview(); self._sync_source(); self._update_size_visibility(); self._loading = False
 
     def values(self) -> dict:
         anchor = next((name for name, button in self.anchor_buttons.items() if button.isChecked()), "bottom-right")
@@ -309,7 +313,7 @@ class WatermarkDialog(QDialog):
     def _emit(self, *_args) -> None:
         if not self._loading:
             self._settings = self.values(); self.settings_changed.emit(dict(self._settings))
-            self._update_source_preview()
+            self._update_source_preview(); self._sync_source()
 
     def _choose_png(self) -> None:
         filename, _ = QFileDialog.getOpenFileName(self, "Seleccionar marca de agua", "", "PNG con transparencia (*.png)")
@@ -330,7 +334,7 @@ class WatermarkDialog(QDialog):
         except (OSError, ValueError) as error:
             self.status.setText(str(error)); return
         self._settings.update({"source_name": path.name, "source_path": str(path), "png_bytes": payload})
-        self._update_source_preview(); self._emit()
+        self._update_source_preview(); self._sync_source(); self._emit()
 
     def _update_source_preview(self) -> None:
         payload = self._settings.get("png_bytes", b"")
@@ -352,8 +356,15 @@ class WatermarkDialog(QDialog):
             self.drop_zone.setPixmap(pixmap)
             self.source_label.setText(f"{self._settings.get('source_name') or 'Marca PNG'} · {image.width()} × {image.height()} px")
         else:
-            self.drop_zone.setPixmap(QPixmap()); self.drop_zone.setText("Arrastra un PNG aquí\no pulsa para seleccionarlo")
+            self.drop_zone.setPixmap(QPixmap()); self.drop_zone.setText("Arrastra un PNG aquí")
             self.source_label.setText("Sin archivo seleccionado")
+
+    def _sync_source(self) -> None:
+        """Without a PNG there is nothing to apply, nor a file to name."""
+        loaded = bool(self._settings.get("png_bytes"))
+        self.source_label.setVisible(loaded)
+        for button in self.apply_buttons:
+            button.setEnabled(loaded)
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         if any(Path(url.toLocalFile()).suffix.lower() == ".png" for url in event.mimeData().urls()):

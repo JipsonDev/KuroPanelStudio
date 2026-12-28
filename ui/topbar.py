@@ -1,12 +1,21 @@
 """Primary document actions and an always-accessible application menu."""
 from pathlib import Path
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QActionGroup, QPixmap
+from PySide6.QtGui import QActionGroup, QGuiApplication, QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget
 
 from ui.theme import color
 from ui.widgets.controls import ModernButton
 from ui.widgets.icons import icon
+
+
+def sharp_picture(path: Path, size: int) -> QPixmap:
+    """A picture at its size on this screen, whatever the scale of Windows."""
+    scale = QGuiApplication.primaryScreen().devicePixelRatio() if QGuiApplication.primaryScreen() else 1.0
+    pixels = round(size * scale)
+    pixmap = QPixmap(str(path)).scaled(pixels, pixels, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    pixmap.setDevicePixelRatio(scale)
+    return pixmap
 
 
 class TopBar(QFrame):
@@ -16,16 +25,16 @@ class TopBar(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("TopBar")
-        self.setFixedHeight(60)
+        self.setFixedHeight(52)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(20, 0, 12, 0)
+        layout.setContentsMargins(14, 0, 10, 0)
         layout.setSpacing(4)
         logo = QLabel()
         logo.setObjectName("BrandLogo")
         logo.setAlignment(Qt.AlignCenter)
-        logo.setFixedSize(32, 32)
+        logo.setFixedSize(28, 28)
         logo_path = Path(__file__).resolve().parents[1] / "assets/sample/kuro-logo.png"
-        logo.setPixmap(QPixmap(str(logo_path)).scaled(28, 28, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        logo.setPixmap(sharp_picture(logo_path, 26)
                        if logo_path.exists() else icon("logo", color("accent"), 28).pixmap(QSize(28, 28)))
         layout.addWidget(logo)
         brand_box = QFrame()
@@ -43,7 +52,7 @@ class TopBar(QFrame):
         # The window title and the logo already say it.
         brand_box.hide()
         layout.addWidget(brand_box)
-        layout.addSpacing(12)
+        layout.addSpacing(8)
         self.open_button = ModernButton("Abrir", "HeaderNav", icon_name="folder")
         self.open_button.setToolTip("Abrir capítulo (Ctrl+O) o archivo PSD/PSB")
         open_menu = QMenu(self.open_button)
@@ -92,7 +101,7 @@ class TopBar(QFrame):
             button.clicked.connect(lambda _, value=action: self.action_requested.emit(value))
             self.history_buttons[action] = button
             layout.addWidget(button)
-        self.focus_button = ModernButton("", "HeaderNav", icon_name="maximize")
+        self.focus_button = ModernButton("", "HeaderNav", icon_name="expand")
         self.focus_button.setFixedSize(34, 32)
         self.focus_button.setCheckable(True)
         self.focus_button.setToolTip("Ocultar o recuperar paneles (Ctrl+Shift+F)")
@@ -117,9 +126,17 @@ class TopBar(QFrame):
 
     def confirm_save(self) -> None:
         """Answer Ctrl+S on the button itself: a check for a moment."""
-        self.save_button.setIcon(icon("check", color("success"), 18))
+        self.save_button.setIcon(icon("check", color("success")))
         QTimer.singleShot(1200, self.save_button, lambda: self.save_button.setIcon(
-            icon("save", color("text2"), 18)))
+            icon("save", color("text2"))))
+
+    def set_start(self, start: bool) -> None:
+        """Before a chapter is open there is nothing to edit, save or export."""
+        for widget in (self.navigation, self.save_button, self.export_button, self.focus_button,
+                       *self.history_buttons.values()):
+            if widget is not None:
+                widget.setVisible(not start)
+        self.adapt_to_width(self.width())
 
     def set_focus_mode(self, enabled: bool) -> None:
         self.focus_button.setChecked(enabled)

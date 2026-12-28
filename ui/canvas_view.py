@@ -36,7 +36,7 @@ from core.text_layout import (
     translate_balloon_snapshot, valid_balloon_snapshot,
 )
 from core.watermark_manager import prepare_watermark, watermark_positions, watermark_vertical_bounds, normalized_watermark
-from ui.widgets.controls import ModernButton
+from ui.widgets.controls import ModernButton, restyle
 from ui.widgets.icons import icon
 from ui.theme import color as theme_color
 from ui.welcome_panel import WelcomePanel
@@ -201,7 +201,7 @@ class WatermarkPixmapItem(QGraphicsPixmapItem):
         painter.setCompositionMode(self.MODES.get(self.blend_mode, QPainter.CompositionMode_SourceOver))
         super().paint(painter, option, widget)
         if self.isSelected():
-            pen = QPen(QColor("#16D5E5"), 1.5, Qt.DashLine)
+            pen = QPen(QColor(theme_color("accent")), 1.5, Qt.DashLine)
             pen.setCosmetic(True)
             painter.setPen(pen)
             painter.setBrush(Qt.NoBrush)
@@ -260,12 +260,9 @@ class SFXNodeHandle(QGraphicsEllipseItem):
 class TextRegionItem(QGraphicsRectItem):
     """Transparent, draggable region with resize handles and Ctrl-click deletion."""
 
-    BORDER_COLOR = "#9B6DDB"
-    SELECTED_COLOR = "#B989FF"
-    HANDLE_COLOR = "#E9D8FF"
+    BORDER_COLOR = theme_color("accent")
     HANDLE_SIZE = 14.0
     MINIMUM_SIZE = 12.0
-    HANDLE_RADIUS = 5.5
 
     def __init__(self, region: dict, on_changed, on_deleted, on_preview=None,
                  on_moved=None, on_kind_change=None, on_hyphenation_change=None) -> None:
@@ -288,7 +285,7 @@ class TextRegionItem(QGraphicsRectItem):
         self._initial_text_scale = 1.0
         self._selection_gesture = False
         self._hovered = False
-        self.setPen(QPen(QColor(self.BORDER_COLOR), 2.2))
+        self.setPen(QPen(QColor(self.BORDER_COLOR), 1.25))
         self.setBrush(Qt.NoBrush)
         self.setFlag(QGraphicsRectItem.ItemIsSelectable, True)
         self.setFlag(QGraphicsRectItem.ItemIsMovable, not self.locked)
@@ -299,14 +296,27 @@ class TextRegionItem(QGraphicsRectItem):
         self.setZValue(3)
         self.setToolTip("Arrastra para mover · Esquinas para redimensionar · Ctrl + arrastrar esquina para escalar texto · Ctrl + clic para seleccionar varias · Supr para borrar")
 
+    def _zoom(self) -> float:
+        views = self.scene().views() if self.scene() is not None else []
+        return max(0.05, views[0].transform().m11()) if views else 1.0
+
+    def shape(self) -> QPainterPath:
+        """The box and the outer half of its handles, which are there to be taken."""
+        reach = min(22.0, 5.0 / self._zoom())
+        path = QPainterPath()
+        path.addRect(self.rect().adjusted(-reach, -reach, reach, reach))
+        return path
+
     def _edges_at(self, point) -> tuple[bool, bool, bool, bool]:
         if self.locked:
             return False, False, False, False
         rect = self.rect()
-        left = abs(point.x() - rect.left()) <= self.HANDLE_SIZE
-        right = abs(point.x() - rect.right()) <= self.HANDLE_SIZE
-        top = abs(point.y() - rect.top()) <= self.HANDLE_SIZE
-        bottom = abs(point.y() - rect.bottom()) <= self.HANDLE_SIZE
+        # As easy to take with the page far away: the handles keep their size too.
+        reach = max(self.HANDLE_SIZE, min(8.0 / self._zoom(), rect.width() / 4, rect.height() / 4))
+        left = abs(point.x() - rect.left()) <= reach
+        right = abs(point.x() - rect.right()) <= reach
+        top = abs(point.y() - rect.top()) <= reach
+        bottom = abs(point.y() - rect.bottom()) <= reach
         if left and top:
             return True, False, True, False
         if right and top:
@@ -318,7 +328,7 @@ class TextRegionItem(QGraphicsRectItem):
         return False, False, False, False
 
     def boundingRect(self) -> QRectF:
-        margin = self.HANDLE_RADIUS + 4.0
+        margin = 22.0  # half a handle at the smallest zoom, see paint()
         return super().boundingRect().adjusted(-margin, -margin, margin, margin)
 
     def _set_cursor(self, edges: tuple[bool, bool, bool, bool]) -> None:
@@ -587,27 +597,42 @@ class TextRegionItem(QGraphicsRectItem):
 
     def paint(self, painter, option, widget=None) -> None:
         selected = self.isSelected()
-        pen = QPen(QColor(self.SELECTED_COLOR if selected else self.BORDER_COLOR), 2.8 if selected else 2.2)
-        pen.setCosmetic(True)
-        painter.setPen(pen)
-        painter.setBrush(Qt.NoBrush)
-        painter.drawRect(self.rect())
+        accent = QColor(self.BORDER_COLOR)
+        # A white line under the blue one: the box shows on any drawing.
+        for tint, width in ((QColor(255, 255, 255, 190), 4 if selected else 3), (accent, 2 if selected else 1.25)):
+            pen = QPen(tint, width)
+            pen.setCosmetic(True)
+            painter.setPen(pen)
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRect(self.rect())
+        # Handles and number keep their size on the screen at any zoom.
+        scale = 1.0 / max(0.05, QStyleOptionGraphicsItem.levelOfDetailFromTransform(painter.worldTransform()))
         if selected or self._hovered:
-            handle_pen = QPen(QColor("#5D2F9A"), 1.4)
+            handle_pen = QPen(accent, 1.25)
             handle_pen.setCosmetic(True)
             painter.setPen(handle_pen)
-            painter.setBrush(QColor(self.HANDLE_COLOR))
+            painter.setBrush(QColor("#FFFFFF"))
+            side = min(8.0 * scale, 40.0, self.rect().width() / 2, self.rect().height() / 2)
             for point in (self.rect().topLeft(), self.rect().topRight(), self.rect().bottomLeft(), self.rect().bottomRight()):
-                painter.drawEllipse(point, self.HANDLE_RADIUS, self.HANDLE_RADIUS)
+                painter.drawRect(QRectF(point.x() - side / 2, point.y() - side / 2, side, side))
         number = str(self.region.get("number", ""))
         if number:
-            badge = QRectF(self.rect().left() + 5, self.rect().top() + 5, 18, 18)
+            # A tab inside the top left corner, never bigger than a third of the box.
+            size = min(1.0 * scale, self.rect().height() / 48, self.rect().width() / 48)
+            painter.save()
+            painter.translate(self.rect().topLeft())
+            painter.scale(size, size)
+            badge = QRectF(0, 0, 9 + 7 * len(number), 16)
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor("#6F3FA8"))
-            painter.drawEllipse(badge)
-            painter.setPen(QColor("#F5F7FA"))
-            painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
+            painter.setBrush(accent)
+            painter.drawRect(badge)
+            painter.setPen(QColor("#FFFFFF"))
+            font = QFont("Segoe UI")
+            font.setPixelSize(11)
+            font.setWeight(QFont.DemiBold)
+            painter.setFont(font)
             painter.drawText(badge, Qt.AlignCenter, number)
+            painter.restore()
 
 
 class ComparisonDividerItem(QGraphicsLineItem):
@@ -1108,13 +1133,30 @@ class CanvasView(QGraphicsView):
         self.centerOn(page.width() / 2, center.y())
         self._schedule_visible_text_render()
 
+    def drawBackground(self, painter, rect) -> None:
+        super().drawBackground(painter, rect)
+        if self._pixmap_item.pixmap().isNull():
+            return
+        page = self._page_scene_rect()
+        pixel = 1.0 / max(0.01, self.transform().m11())
+        painter.save()
+        painter.setPen(Qt.NoPen)
+        for spread, alpha in ((6, 7), (4, 9), (2, 14)):
+            grow = spread * pixel
+            painter.setBrush(QColor(23, 24, 28, alpha))
+            painter.drawRoundedRect(page.adjusted(-grow, -grow / 2, grow, grow * 1.5), grow, grow)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(theme_color("page_edge")))
+        painter.drawRect(page.adjusted(-pixel, -pixel, pixel, pixel))
+        painter.restore()
+
     def drawForeground(self, painter, rect) -> None:
         super().drawForeground(painter, rect)
         if not self._strip_enabled or not self._strip_rects:
             return
         painter.save()
         page = self._page_scene_rect()
-        pen = QPen(QColor("#16c6d7"), 1, Qt.DashLine)
+        pen = QPen(QColor(theme_color("accent")), 1, Qt.DashLine)
         pen.setCosmetic(True)
         painter.setPen(pen)
         left = min([page.left(), *(r.left() for r in self._strip_rects.values())])
@@ -1122,7 +1164,7 @@ class CanvasView(QGraphicsView):
         for edge in {page.top(), page.bottom(), *(r.top() for r in self._strip_rects.values())}:
             if rect.top() - 1 <= edge <= rect.bottom() + 1:
                 painter.drawLine(QPointF(left, edge), QPointF(right, edge))
-        active = QPen(QColor(22, 198, 215, 150), 2)
+        active = QPen(QColor(theme_color("accent")), 2)
         active.setCosmetic(True)
         painter.setPen(active)
         painter.setBrush(Qt.NoBrush)
@@ -1213,12 +1255,12 @@ class CanvasView(QGraphicsView):
             # A single lightweight preview is used until a real page is loaded.
             # Production images remain lazy-loaded through ImageManager.
             placeholder = QPixmap(800, 1200)
-            placeholder.fill(QColor("#202328"))
+            placeholder.fill(QColor(theme_color("bg1")))
             painter = QPainter(placeholder)
-            painter.setPen(QColor("#3A4047"))
+            painter.setPen(QColor(theme_color("divider")))
             for position in range(0, placeholder.height(), 160):
                 painter.drawLine(0, position, placeholder.width(), position)
-            painter.setPen(QColor("#AAB8C5")); painter.drawText(245, 100, "Vista previa de página larga")
+            painter.setPen(QColor(theme_color("text2"))); painter.drawText(245, 100, "Vista previa de página larga")
             painter.end()
             self._pixmap_item.setPixmap(placeholder)
             # Preserve the geometry of a vertical webtoon without allocating a
@@ -3763,7 +3805,12 @@ class CanvasView(QGraphicsView):
         if not self._pixmap_item.pixmap().isNull():
             self._zoom_settle_timer.stop()
             self.setRenderHint(QPainter.SmoothPixmapTransform, True)
-            self.fitInView(self._pixmap_item, Qt.KeepAspectRatio)
+            page = self._image_scene_rect()
+            # A little table around the page: glued to the bars it had no edge.
+            room = self.viewport().size()
+            scale = min(max(1, room.width() - 32) / page.width(), max(1, room.height() - 32) / page.height())
+            border = 14 / max(scale, 0.01)
+            self.fitInView(page.adjusted(-border, -border, border, border), Qt.KeepAspectRatio)
             self._zoom = int(self.transform().m11() * 100)
             self.zoom_changed.emit(self._zoom)
             self._schedule_visible_text_render()
@@ -4075,15 +4122,15 @@ class CanvasShell(QFrame):
         self.setObjectName("CanvasShell")
         self._narrow = False
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 10, 12, 10)
-        layout.setSpacing(8)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         tools = QFrame()
         tools.setObjectName("CanvasToolbar")
         toolbar = QHBoxLayout(tools)
-        toolbar.setContentsMargins(4, 3, 4, 3)
+        toolbar.setContentsMargins(0, 0, 0, 0)
         toolbar.setSpacing(2)
         self.canvas = CanvasView()
-        for label, icon_name, tip, action in (("", "minus", "Alejar", lambda: self.active_view().zoom_out()), ("", "plus", "Acercar", lambda: self.active_view().zoom_in()), ("Ajustar", None, "Ajustar imagen", lambda: self.active_view().fit_image())):
+        for label, icon_name, tip, action in (("", "minus", "Alejar", lambda: self.active_view().zoom_out()), ("", "plus", "Acercar", lambda: self.active_view().zoom_in()), ("Ajustar", "maximize", "Ajustar la página a la ventana", lambda: self.active_view().fit_image())):
             button = ModernButton(label, icon_name=icon_name)
             button.setObjectName("CanvasTool")
             button.setToolTip(tip)
@@ -4107,7 +4154,7 @@ class CanvasShell(QFrame):
         self.compare_button.toggled.connect(self.canvas.set_comparison_mode)
         toolbar.addWidget(self.compare_button)
         self.set_comparison_available(False)
-        self.strip_button = ModernButton("Tira continua")
+        self.strip_button = ModernButton("Tira continua", icon_name="strip")
         self.strip_button.setObjectName("CanvasTool")
         self.strip_button.setFixedHeight(28)
         self.strip_button.setCheckable(True)
@@ -4120,7 +4167,7 @@ class CanvasShell(QFrame):
         self.export_strip_button.clicked.connect(self.export_strip_requested.emit)
         # Export scopes are grouped together in the document header.
         self.export_strip_button.hide()
-        self.panel_button = ModernButton("", icon_name="layers")
+        self.panel_button = ModernButton("", icon_name="panel")
         self.panel_button.setObjectName("CanvasTool")
         self.panel_button.setFixedSize(34, 28)
         self.panel_button.setAccessibleName("Ocultar o mostrar panel de herramientas")
@@ -4130,14 +4177,14 @@ class CanvasShell(QFrame):
         pager = QFrame()
         pager.setObjectName("PagerGroup")
         navigation = QHBoxLayout(pager)
-        navigation.setContentsMargins(2, 2, 2, 2)
+        navigation.setContentsMargins(0, 0, 0, 0)
         navigation.setSpacing(2)
         self.previous_button = ModernButton("")
         self.next_button = ModernButton("")
         self.previous_button.setObjectName("CanvasPager")
         self.next_button.setObjectName("CanvasPager")
         for button in (self.previous_button, self.next_button):
-            button.setFixedSize(30, 28)
+            button.setFixedSize(28, 28)
         self.previous_button.setIcon(icon("chevron-left"))
         self.next_button.setIcon(icon("chevron-right"))
         self.previous_button.setToolTip("Página anterior")
@@ -4151,12 +4198,20 @@ class CanvasShell(QFrame):
         navigation.addWidget(self.page_label)
         navigation.addWidget(self.next_button)
         # One row for tools and pager leaves the rest of the height to the page.
-        header = QHBoxLayout()
+        self.header = QFrame()
+        self.header.setObjectName("CanvasHeader")
+        self.header.setFixedHeight(39)
+        header = QHBoxLayout(self.header)
+        header.setContentsMargins(8, 0, 8, 0)
+        header.setSpacing(4)
         header.addWidget(tools)
         header.addStretch()
         header.addWidget(pager)
         header.addWidget(self.panel_button)
-        layout.addLayout(header)
+        # Without a page there is nothing to zoom or turn.
+        self.header.hide()
+        self.setProperty("start", True)
+        layout.addWidget(self.header)
         self.welcome = WelcomePanel()
         self.welcome.path_dropped.connect(self.canvas.folder_dropped)
         stage = QWidget()
@@ -4164,10 +4219,16 @@ class CanvasShell(QFrame):
         self.stage_layout.setContentsMargins(0, 0, 0, 0)
         self.stage_layout.addWidget(self.welcome)
         self.stage_layout.addWidget(self.canvas)
-        self.canvas.page_available.connect(lambda ready: self.stage_layout.setCurrentWidget(
-            self.canvas if ready else self.welcome))
+        self.canvas.page_available.connect(self._page_available)
         layout.addWidget(stage, 1)
         self.canvas.zoom_changed.connect(lambda value: self.zoom_label.setText(f"{value}%"))
+
+    def _page_available(self, ready: bool) -> None:
+        self.stage_layout.setCurrentWidget(self.canvas if ready else self.welcome)
+        self.header.setVisible(ready)
+        if bool(self.property("start")) == ready:
+            self.setProperty("start", not ready)
+            restyle(self)
 
     def set_comparison_available(self, available: bool) -> None:
         """Comparing needs a cleaned page; until then the button only distracts."""
@@ -4188,14 +4249,13 @@ class CanvasShell(QFrame):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        # A narrow canvas swaps the two long names for icons instead of cutting them.
+        # A narrow canvas keeps the icons and drops the two long names.
         narrow = self.width() < 540
         if narrow != self._narrow:
             self._narrow = narrow
-            for button, text, glyph in ((self.fit_button, "Ajustar", "maximize"), (self.strip_button, "Tira continua", "strip")):
+            for button, text in ((self.fit_button, "Ajustar"), (self.strip_button, "Tira continua")):
                 button.setText("" if narrow else text)
                 button.setAccessibleName(text)
-                button.setIcon(icon(glyph) if narrow else QIcon())
 
     def set_compact_controls(self, compact: bool) -> None:
         self.compare_button.setText("" if compact else "Comparar")

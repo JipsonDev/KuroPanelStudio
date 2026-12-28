@@ -175,7 +175,7 @@ class UIWorkflowTests(unittest.TestCase):
         ocr_toggle = panel._style_widgets["ocr"]["manga"]
         translation_toggle = panel._style_widgets["translation"]["manga"]
 
-        ocr_toggle.setChecked(True, emit=True)
+        ocr_toggle.setChecked(True)
 
         self.assertTrue(ocr_toggle.isChecked())
         self.assertTrue(translation_toggle.isChecked())

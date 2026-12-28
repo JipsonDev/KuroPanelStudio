@@ -5,11 +5,12 @@ import re
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QFont, QTextCursor
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel,
+    QApplication, QComboBox, QFrame, QHBoxLayout, QLabel,
     QLineEdit, QListWidget, QPlainTextEdit, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
-from ui.widgets.controls import CollapsibleSection, ModernButton
+from core.workflow_status import page_workflow_status
+from ui.widgets.controls import CollapsibleSection, ModernButton, Switch
 from ui.widgets.icons import icon
 
 
@@ -25,13 +26,13 @@ class AutoResizingTextEdit(QPlainTextEdit):
         self.setPlaceholderText("Escribe la traducción...")
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.setMinimumHeight(44)
-        self.setMaximumHeight(140)
+        self.document().setDocumentMargin(1)
         self.document().documentLayout().documentSizeChanged.connect(self._adjust_height)
 
     def _adjust_height(self) -> None:
-        doc_height = int(self.document().size().height()) + 14
-        self.setFixedHeight(max(44, min(140, doc_height)))
+        # A plain text document measures its height in lines, not in pixels.
+        lines = max(1, int(self.document().size().height()))
+        self.setFixedHeight(min(140, lines * self.fontMetrics().lineSpacing() + 10))
 
     def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key_Tab and not (event.modifiers() & Qt.ControlModifier):
@@ -63,17 +64,16 @@ class DialogueScriptCard(QFrame):
         self._source_key = (str(region.get("text", "")).strip(), str(region.get("font_role") or "Diálogo"))
         self._updating = False
         self.setObjectName("DialogueScriptCard")
-        self.setFrameShape(QFrame.StyledPanel)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 7, 8, 7)
-        layout.setSpacing(5)
+        layout.setContentsMargins(13, 8, 12, 10)
+        layout.setSpacing(3)
 
         # Header row: [#01] + Shape / Confidence + Quick Actions
         header_row = QHBoxLayout()
         header_row.setSpacing(6)
 
-        self.badge = QLabel(f"#{index + 1:02d}")
+        self.badge = QLabel(f"{index + 1:02d}")
         self.badge.setObjectName("ScriptBadge")
         header_row.addWidget(self.badge)
 
@@ -98,6 +98,12 @@ class DialogueScriptCard(QFrame):
         header_row.addWidget(self.btn_copy)
 
         layout.addLayout(header_row)
+        # They wait for the pointer without moving the line.
+        for button in (self.btn_focus, self.btn_copy):
+            keep = button.sizePolicy()
+            keep.setRetainSizeWhenHidden(True)
+            button.setSizePolicy(keep)
+            button.hide()
 
         # Original source text box (OCR reference)
         orig_text = str(region.get("text", "")).strip()
@@ -117,7 +123,22 @@ class DialogueScriptCard(QFrame):
         self.editor.setPlainText(trans_text)
         self.editor.textChanged.connect(self._on_text_changed)
         self.editor.tab_jump_requested.connect(lambda fwd: self.tab_next_requested.emit(self.region_id, fwd))
-        layout.addWidget(self.editor)
+        # Its text lines up with the original above; its frame shows only in use.
+        editor_row = QHBoxLayout()
+        editor_row.setContentsMargins(0, 0, 0, 0)
+        editor_row.addSpacing(-6)
+        editor_row.addWidget(self.editor)
+        layout.addLayout(editor_row)
+
+    def enterEvent(self, event) -> None:
+        self.btn_focus.show()
+        self.btn_copy.show()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self.btn_focus.hide()
+        self.btn_copy.hide()
+        super().leaveEvent(event)
 
     def _copy_translation(self) -> None:
         text = self.editor.toPlainText().strip()
@@ -175,11 +196,12 @@ class ScriptPanel(QScrollArea):
         self.setWidget(content)
 
         root = QVBoxLayout(content)
-        root.setContentsMargins(12, 12, 12, 12)
+        root.setContentsMargins(0, 12, 0, 16)
         root.setSpacing(8)
 
         # Stats and Page Actions
         stats_layout = QHBoxLayout()
+        stats_layout.setContentsMargins(16, 0, 16, 0)
         self.stats_label = QLabel("0 diálogos")
         self.stats_label.setObjectName("Muted")
         stats_layout.addWidget(self.stats_label)
@@ -225,10 +247,9 @@ class ScriptPanel(QScrollArea):
         self.queue_list.setFocusPolicy(Qt.NoFocus)
         self.queue_list.setObjectName("QueueList")
         queue_layout.addWidget(self.queue_list)
-        root.addWidget(self.queue_section)
 
         # Collapsible Find & Replace Section
-        self.find_section = CollapsibleSection("Búsqueda y Reemplazo", False)
+        self.find_section = CollapsibleSection("Buscar y reemplazar", False)
         find_layout = self.find_section.body_layout
 
         find_layout.addWidget(QLabel("Buscar"))
@@ -244,8 +265,8 @@ class ScriptPanel(QScrollArea):
         # Options
         options_layout = QVBoxLayout()
         options_layout.setSpacing(3)
-        self.case_sensitive = QCheckBox("Coincidir mayúsculas / minúsculas")
-        self.whole_word = QCheckBox("Palabra completa")
+        self.case_sensitive = Switch("Distinguir mayúsculas")
+        self.whole_word = Switch("Palabra completa")
         options_layout.addWidget(self.case_sensitive)
         options_layout.addWidget(self.whole_word)
         find_layout.addLayout(options_layout)
@@ -253,7 +274,7 @@ class ScriptPanel(QScrollArea):
         find_layout.addWidget(QLabel("Ámbito"))
         self.scope_combo = QComboBox()
         self.scope_combo.addItem("Página actual", "page")
-        self.scope_combo.addItem("Todo el proyecto", "project")
+        self.scope_combo.addItem("Todo el capítulo", "chapter")
         find_layout.addWidget(self.scope_combo)
 
         # Action Buttons
@@ -275,7 +296,6 @@ class ScriptPanel(QScrollArea):
         self.replace_feedback.setWordWrap(True)
         find_layout.addWidget(self.replace_feedback)
 
-        root.addWidget(self.find_section)
 
         # Dialogue Cards Container
         # Filter bar, only when there are enough dialogues to look for one
@@ -283,11 +303,21 @@ class ScriptPanel(QScrollArea):
         self.filter_input.setPlaceholderText("Filtrar diálogos...")
         self.filter_input.textChanged.connect(self._filter_cards)
         self.filter_input.hide()
-        root.addWidget(self.filter_input)
+        filter_row = QHBoxLayout()
+        filter_row.setContentsMargins(16, 0, 16, 0)
+        filter_row.addWidget(self.filter_input)
+        root.addLayout(filter_row)
 
         self.cards_container = QVBoxLayout()
-        self.cards_container.setSpacing(6)
+        self.cards_container.setSpacing(0)
         root.addLayout(self.cards_container)
+        # The script goes first; what acts on all of it, after it.
+        tools = QVBoxLayout()
+        tools.setContentsMargins(16, 8, 16, 0)
+        tools.setSpacing(8)
+        tools.addWidget(self.find_section)
+        tools.addWidget(self.queue_section)
+        root.addLayout(tools)
 
         root.addStretch()
 
@@ -334,7 +364,7 @@ class ScriptPanel(QScrollArea):
         """Update changed cards, preserving other editors' focus, cursor and undo."""
         previous = dict(self._cards)
         cards = {}
-        translated_count = 0
+        missing = 0
         updates_enabled = self.widget().updatesEnabled()
         self.widget().setUpdatesEnabled(False)
         try:
@@ -355,13 +385,14 @@ class ScriptPanel(QScrollArea):
                     card.translate_requested.connect(self._handle_single_translate)
                 else:
                     card.set_text(str(region.get("translation") or region.get("applied_text") or source_key[0]).strip())
-                    card.badge.setText(f"#{index + 1:02d}")
+                    card.badge.setText(f"{index + 1:02d}")
                 if self.cards_container.indexOf(card) != index:
                     self.cards_container.insertWidget(index, card)
                 cards[rid] = card
                 card.set_active(rid == self._active_region_id)
-                if str(region.get("translation") or region.get("applied_text") or "").strip():
-                    translated_count += 1
+                # The same rule as the pages: text copied from the OCR is not a translation.
+                missing += not page_workflow_status([region])["translated"] and not (
+                    region.get("seam_child") or region.get("repeated_caption"))
             for card in previous.values():
                 self.cards_container.removeWidget(card)
                 card.hide()
@@ -373,7 +404,7 @@ class ScriptPanel(QScrollArea):
 
         total = len(regions)
         self.filter_input.setVisible(total > 8 or bool(self.filter_input.text()))
-        self.stats_label.setText(f"{total} diálogos · {translated_count} traducidos")
+        self.stats_label.setText(f"{total} diálogos" + (f" · {missing} sin traducir" if missing else " · todo traducido" if total else ""))
 
     def select_region(self, region_id: str) -> None:
         """Highlight and scroll to the active region's card."""
@@ -449,7 +480,7 @@ class ScriptPanel(QScrollArea):
         if count > 0:
             card.set_text(new_text)
             self.text_edited.emit(self._active_region_id, new_text)
-            self.replace_feedback.setText(f"Reemplazado en #{self._active_region_id}")
+            self.replace_feedback.setText(f"Reemplazado en la caja {card.badge.text()}")
 
     def _on_replace_all(self) -> None:
         find_str = self.find_input.text()

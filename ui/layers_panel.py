@@ -195,7 +195,7 @@ class LayerItem(QFrame):
     activated = Signal(int, object)
     visibility_changed = Signal(int, bool)
     lock_changed = Signal(int, bool)
-    HEIGHT = 40
+    HEIGHT = 36
 
     def __init__(self, index: int, region: dict) -> None:
         super().__init__()
@@ -244,16 +244,17 @@ class LayerItem(QFrame):
         self.metadata = metadata
         layout.addLayout(details, 1)
 
-        self.eye = ModernButton("", icon_name="eye")
-        self.eye.setObjectName("LayerEye")
-        self.eye.setFixedSize(27, 27)
-        self.eye.clicked.connect(self._toggle_visibility)
-        layout.addWidget(self.eye)
+        # The lock comes and goes; the eyes stay in one column.
         self.lock_button = ModernButton("", icon_name="lock" if self.locked else "unlock")
         self.lock_button.setObjectName("LayerEye")
         self.lock_button.setFixedSize(27, 27)
         self.lock_button.clicked.connect(self._toggle_lock)
         layout.addWidget(self.lock_button)
+        self.eye = ModernButton("", icon_name="eye")
+        self.eye.setObjectName("LayerEye")
+        self.eye.setFixedSize(27, 27)
+        self.eye.clicked.connect(self._toggle_visibility)
+        layout.addWidget(self.eye)
         self._refresh_buttons()
         self._overflow = None
         self.set_overflow(bool(region.get("text_overflow", False)))
@@ -388,7 +389,7 @@ class LayersPanel(QFrame):
         self._realized_layer_rows: set[int] = set()
         self._layer_filter_query = ""
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 8)
+        layout.setContentsMargins(16, 14, 16, 8)
         layout.setSpacing(8)
 
         header = QHBoxLayout()
@@ -402,7 +403,7 @@ class LayersPanel(QFrame):
         layout.addLayout(header)
 
         self.original_layer = ImageLayerItem("original", "Imagen original", "Base · resolución original", "images")
-        self.clean_layer = ImageLayerItem("clean", "Imagen limpia", "Parches de limpieza · no destructivo", "sparkles")
+        self.clean_layer = ImageLayerItem("clean", "Imagen limpia", "Parches de limpieza · no destructivo", "eraser")
         for image_layer in (self.original_layer, self.clean_layer):
             image_layer.visibility_changed.connect(self.image_visibility_changed)
             image_layer.opacity_changed.connect(self.image_opacity_changed)
@@ -420,9 +421,9 @@ class LayersPanel(QFrame):
         self._active_retouch = "automatic"
 
         self.retouch_rows: dict[str, ImageLayerItem] = {
-            "automatic": ImageLayerItem("automatic", "Limpieza automática", "Sin parches", "sparkles", True),
+            "automatic": ImageLayerItem("automatic", "Limpieza automática", "Sin parches", "eraser", True),
             "paint": ImageLayerItem("paint", "Pintura manual", "Sin parches", "brush", True),
-            "restore": ImageLayerItem("restore", "Restauración original", "Sin parches", "refresh", True),
+            "restore": ImageLayerItem("restore", "Restauración original", "Sin parches", "history", True),
         }
         for row in self.retouch_rows.values():
             row.activated.connect(self._set_active_retouch)
@@ -611,7 +612,8 @@ class LayersPanel(QFrame):
         self.opacity_value.setObjectName("LayerOpacity")
         self.opacity_value.setFixedWidth(34)
         opacity_row.addWidget(self.opacity_value)
-        layout.addWidget(self.opacity_row)
+        # Next to what it changes, not at the far end of the panel.
+        layout.insertWidget(layout.indexOf(self.layers), self.opacity_row)
         if count:
             self.set_regions([{"confidence": 1.0} for _ in range(count)])
         else:

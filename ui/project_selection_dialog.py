@@ -177,11 +177,8 @@ class ProjectSelectionDialog(QDialog):
         self.projects.clear()
         entries = self._matching_entries()
         for project_type, project in entries:
-            fonts = self.manager.font_entries(project_type, project)
-            glossary = self.manager.translation_profile(project_type, project).get("glossary", [])
-            item = QListWidgetItem(
-                f"{project}\n{project_type}  ·  {len(fonts)} fuente(s)  ·  {len(glossary)} término(s)"
-            )
+            # Its fonts and glossary are told below, for the one selected.
+            item = QListWidgetItem(f"{project}\n{project_type}")
             item.setData(Qt.UserRole, (project_type, project))
             item.setSizeHint(QSize(0, 64))
             self.projects.addItem(item)
@@ -221,7 +218,7 @@ class ProjectSelectionDialog(QDialog):
         glossary = self.manager.translation_profile(project_type, project).get("glossary", [])
         self.summary_title.setText(project)
         self.summary_meta.setText(
-            f"{project_type}  ·  {len(fonts)} perfil(es) de fuente  ·  {len(glossary)} término(s) en el glosario"
+            f"{project_type}  ·  {len(fonts)} {'fuente' if len(fonts) == 1 else 'fuentes'}  ·  {len(glossary)} {'término' if len(glossary) == 1 else 'términos'} en el glosario"
         )
         previews = [f"{alias}: {data.get('family') or 'Sin fuente'}" for alias, data in fonts.items()]
         if len(previews) > 5:

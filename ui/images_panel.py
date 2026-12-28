@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from collections import deque
 
-from PySide6.QtCore import QRectF, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
-from PySide6.QtGui import QPainter, QPainterPath, QPixmap
+from PySide6.QtCore import QPointF, QRectF, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QHBoxLayout,
                                QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem,
                                QMenu, QSizePolicy, QVBoxLayout, QWidget)
@@ -125,32 +125,29 @@ class ImageListItem(QWidget):
         ("error", "Error de proceso en esta página"),
     )
 
-    CARD = QSize(116, 114)
-    SHORT_CARD = QSize(92, 88)
+    CARD = QSize(80, 118)
+    SHORT_CARD = QSize(60, 84)
 
     def __init__(self, page: Page) -> None:
         super().__init__()
         self.setObjectName("PageCard")
-        layout = QVBoxLayout(self); layout.setContentsMargins(6, 6, 6, 4); layout.setSpacing(4)
+        layout = QVBoxLayout(self); layout.setContentsMargins(4, 4, 4, 3); layout.setSpacing(4)
         self.thumbnail = QLabel()
         self.thumbnail.setObjectName("PageThumbnail")
         self.thumbnail.setAlignment(Qt.AlignCenter)
         self.thumbnail.setPixmap(icon("images", color("disabled"), 28).pixmap(QSize(28, 28)))
         self._thumbnail_pixmap = None
         layout.addWidget(self.thumbnail)
-        heading = QHBoxLayout(); heading.setContentsMargins(0, 0, 0, 0); heading.setSpacing(2)
         self.name = ElidedLabel(page.name); self.name.setObjectName("PageName")
         self.name.setProperty("kuro_i18n_ignore", True)
         self.name.setProperty("kuro_file_name", True)
-        heading.addWidget(self.name, 1)
-        self.more = ModernButton("", "LayerEye", icon_name="more"); self.more.setFixedSize(18, 18)
+        self.name.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self.name)
+        self.more = ModernButton("", "PageMore", self, icon_name="more"); self.more.setFixedSize(20, 20)
         self.more.setAccessibleName(f"Opciones de {page.name}")
         self.more.setToolTip("Opciones de imagen")
-        # It waits for the pointer; a right click opens the same menu.
-        keep = self.more.sizePolicy(); keep.setRetainSizeWhenHidden(True)
-        self.more.setSizePolicy(keep); self.more.hide()
-        heading.addWidget(self.more)
-        layout.addLayout(heading)
+        # Over the picture, and only under the pointer; a right click opens it too.
+        self.more.hide()
         # Folder scanning already collected this metadata in a worker. Avoid
         # one extra disk access per card while the chapter list is built in Qt.
         size = f" · {page.size_label}" if page.path and page.size_label != "—" else ""
@@ -158,7 +155,7 @@ class ImageListItem(QWidget):
         self.name.setToolTip(f"{page.path or page.name}\n{dimensions}{size}")
         # One segment per step; a step done fills its segment.
         self.badges = QWidget()
-        state_row = QHBoxLayout(self.badges); state_row.setContentsMargins(0, 0, 0, 0); state_row.setSpacing(3)
+        state_row = QHBoxLayout(self.badges); state_row.setContentsMargins(0, 0, 0, 0); state_row.setSpacing(1)
         self.status_badges: dict[str, QLabel] = {}
         for key, tooltip in self.STATUS_FIELDS:
             badge = StatusBadge("")
@@ -175,7 +172,7 @@ class ImageListItem(QWidget):
                 badge.hide()
                 self.status_badges[key] = badge
                 continue
-            badge.setFixedHeight(4)
+            badge.setFixedHeight(3)
             badge.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
             badge.setToolTip(tooltip)
             state_row.addWidget(badge, 1)
@@ -185,6 +182,7 @@ class ImageListItem(QWidget):
 
     def enterEvent(self, event) -> None:
         self.more.show()
+        self.more.raise_()
         super().enterEvent(event)
 
     def leaveEvent(self, event) -> None:
@@ -195,10 +193,19 @@ class ImageListItem(QWidget):
         """A low window shows the picture and the name; the steps wait."""
         size = self.SHORT_CARD if short else self.CARD
         self.setFixedSize(size)
-        self.thumbnail.setFixedSize(size.width() - 12, 54 if short else 72)
-        self.badges.setVisible(not short)
+        self.thumbnail.setFixedSize(size.width() - 8, 60 if short else 84)
+        self.more.move(size.width() - 28, 8)
+        self._short = short
+        self._show_steps()
         if self._thumbnail_pixmap is not None:
             self.set_thumbnail(self._thumbnail_pixmap)
+
+    def _show_steps(self) -> None:
+        # Its room stays, so every name is at the same height.
+        keep = self.badges.sizePolicy()
+        keep.setRetainSizeWhenHidden(not self._short)
+        self.badges.setSizePolicy(keep)
+        self.badges.setVisible(not self._short and bool(self.badges.property("started")))
 
     def set_thumbnail(self, image) -> None:
         pixmap = QPixmap.fromImage(image) if hasattr(image, "format") else image
@@ -207,15 +214,23 @@ class ImageListItem(QWidget):
         self._thumbnail_pixmap = pixmap
         # Filled from the top: a long page would be a sliver if shown whole.
         size = self.thumbnail.size()
-        filled = pixmap.scaled(size, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
-        picture = QPixmap(size)
+        scale = self.devicePixelRatioF()
+        filled = pixmap.scaled(size * scale, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+        filled.setDevicePixelRatio(scale)
+        picture = QPixmap(size * scale)
+        picture.setDevicePixelRatio(scale)
         picture.fill(Qt.transparent)
         painter = QPainter(picture)
         painter.setRenderHint(QPainter.Antialiasing)
         shape = QPainterPath()
-        shape.addRoundedRect(QRectF(picture.rect()), 6, 6)
+        area = QRectF(0, 0, size.width(), size.height())
+        shape.addRoundedRect(area, 4, 4)
         painter.setClipPath(shape)
-        painter.drawPixmap((size.width() - filled.width()) // 2, 0, filled)
+        painter.drawPixmap(QPointF((size.width() - filled.width() / scale) / 2, 0), filled)
+        # White pages need an edge on the white strip.
+        painter.setClipping(False)
+        painter.setPen(QColor(color("page_edge")))
+        painter.drawRoundedRect(area.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4)
         painter.end()
         self.thumbnail.setPixmap(picture)
 
@@ -225,6 +240,9 @@ class ImageListItem(QWidget):
         if getattr(self, "_status_state", None) == (state, error_message):
             return
         known = hasattr(self, "_status_state")
+        # An untouched page has no bar to show, and a finished one is all green.
+        self.badges.setProperty("started", any(state[:-1]))
+        self._show_steps()
         self._status_state = (state, error_message)
         for key, badge in self.status_badges.items():
             done = bool(status.get(key, False))
@@ -257,11 +275,12 @@ class ImagesPanel(QFrame):
         self.pages = pages
         self.image_manager = image_manager
         self._short = False
-        outer = QHBoxLayout(self); outer.setContentsMargins(0, 4, 0, 4); outer.setSpacing(12)
+        self._arranged_width = -1
+        outer = QHBoxLayout(self); outer.setContentsMargins(14, 6, 8, 2); outer.setSpacing(8)
         controls = QWidget()
         self._controls = controls
         outer.addWidget(controls)
-        layout = QVBoxLayout(controls); layout.setContentsMargins(4, 2, 0, 2); layout.setSpacing(6)
+        layout = QVBoxLayout(controls); layout.setContentsMargins(0, 2, 0, 2); layout.setSpacing(6)
         self.title = QLabel(f"Páginas ({len(pages)})")
         self.title.setObjectName("PagesHeading")
         heading = QHBoxLayout(); heading.setSpacing(6)
@@ -331,6 +350,7 @@ class ImagesPanel(QFrame):
         for bar in (self.list.verticalScrollBar(), self.list.horizontalScrollBar()):
             bar.valueChanged.connect(lambda _: self._queue_thumbnails())
         self.list.viewport_resized.connect(self._queue_thumbnails)
+        self.list.viewport_resized.connect(self._fit_rows)
         outer.addWidget(self.list, 1)
         self._statuses: list[dict[str, bool | str]] = []
         self._display_to_source: list[int] = []
@@ -504,7 +524,7 @@ class ImagesPanel(QFrame):
         many = len(self.pages) > self.FEW_PAGES
         self.search.setVisible(many or bool(self.search.text()))
         searching = many or bool(self.search.text()) or self.filter.currentIndex() > 0
-        self._controls.setFixedWidth(208 if searching else 136)
+        self._controls.setFixedWidth(188 if searching else 116)
         self._filter_row.setVisible(
             self.filter.currentIndex() > 0
             or many and (not self._short or self.grid_action.isChecked()))
@@ -513,13 +533,19 @@ class ImagesPanel(QFrame):
         """One row that scrolls sideways, or two rows and a half that scroll down."""
         grid = self.grid_action.isChecked()
         cell = self._cell()
+        self._arranged_width = self.list.viewport().width()
         self.list.setWrapping(grid)
-        self.list.setSpacing(3)
+        self.list.setSpacing(2)
         self.list.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded if grid else Qt.ScrollBarAlwaysOff)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff if grid else Qt.ScrollBarAsNeeded)
-        rows = int(cell.height() * 1.5) if grid else 0
+        rows = 0
+        if grid:
+            # Only the rows there are pages for, up to two and a half.
+            shown = sum(not self.list.item(row).isHidden() for row in range(self.list.count()))
+            across = max(1, (self.list.viewport().width() - 4) // (cell.width() + 4))
+            rows = int(cell.height() * min(1.5, max(0, -(-shown // across) - 1)))
         # Without a chapter there is no strip: the start screen uses the room.
-        self.setFixedHeight(cell.height() + rows + 26 if self.pages else 0)
+        self.setFixedHeight(cell.height() + rows + 24 if self.pages else 0)
         self._show_filters()
         for row in range(self.list.count()):
             item = self.list.item(row)
@@ -531,6 +557,10 @@ class ImagesPanel(QFrame):
             QTimer.singleShot(0, self, lambda: self.list.scrollToItem(self.list.currentItem())
                               if self.list.currentItem() is not None else None)
         self._queue_thumbnails()
+
+    def _fit_rows(self) -> None:
+        if self.grid_action.isChecked() and self.list.viewport().width() != self._arranged_width:
+            QTimer.singleShot(0, self, self._arrange)
 
     def _toggle_sort(self) -> None:
         self._reverse = not self._reverse

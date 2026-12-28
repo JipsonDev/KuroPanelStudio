@@ -1,10 +1,11 @@
 """Actionable, drop-enabled empty state for the canvas."""
-from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QBoxLayout, QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from ui.motion import animate
 from ui.theme import color
 from ui.widgets.controls import ModernButton
+from ui.widgets.icons import icon
 
 
 class DropZone(QFrame):
@@ -25,12 +26,15 @@ class DropZone(QFrame):
         super().paintEvent(event)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        cold, hot = QColor(color("control")), QColor(color("accent"))
+        cold, hot = QColor(color("page_edge")), QColor(color("accent"))
         line = QColor.fromRgbF(*(
             low + (high - low) * self._heat for low, high in zip(cold.getRgbF()[:3], hot.getRgbF()[:3])
         ))
-        fill = QColor(hot)
-        fill.setAlpha(int(20 * self._heat))
+        cold_fill, hot_fill = QColor(color("bg2")), QColor(color("selected"))
+        fill = QColor.fromRgbF(*(
+            low + (high - low) * self._heat
+            for low, high in zip(cold_fill.getRgbF()[:3], hot_fill.getRgbF()[:3])
+        ))
         pen = QPen(line, 1.2 + 0.8 * self._heat, Qt.CustomDashLine)
         pen.setDashPattern([5, 4])
         painter.setPen(pen)
@@ -47,59 +51,49 @@ class WelcomePanel(QWidget):
         self.setAcceptDrops(True)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(20, 20, 20, 20)
-        outer.addStretch()
-        card = DropZone()
-        self.card = card
-        card.setObjectName("WelcomeCard")
-        card.setMaximumWidth(440)
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(28, 28, 28, 24)
-        layout.setSpacing(12)
-        for text, name in (
-            ("Abre un capítulo", "WelcomeTitle"),
-            ("Arrastra una carpeta de imágenes o abre un proyecto guardado.", "WelcomeDescription"),
-        ):
-            label = QLabel(text)
-            label.setObjectName(name)
-            label.setWordWrap(True)
-            layout.addWidget(label)
-            if name == "WelcomeTitle":
-                self.title = label
-        open_button = ModernButton("Abrir capítulo", "Primary", icon_name="folder")
+        outer.addStretch(2)
+        column = QWidget()
+        column.setMaximumWidth(480)
+        layout = QVBoxLayout(column)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(16)
+        self.title = QLabel("Abre un capítulo")
+        self.title.setObjectName("WelcomeTitle")
+        layout.addWidget(self.title, 0, Qt.AlignHCenter)
+        self.card = DropZone()
+        self.card.setObjectName("WelcomeCard")
+        inner = QVBoxLayout(self.card)
+        inner.setContentsMargins(24, 32, 24, 32)
+        inner.setSpacing(16)
+        glyph = QLabel()
+        glyph.setPixmap(icon("images", color("text3"), 32).pixmap(QSize(32, 32)))
+        inner.addWidget(glyph, 0, Qt.AlignHCenter)
+        hint = QLabel("Arrastra aquí la carpeta con las páginas")
+        hint.setObjectName("WelcomeDescription")
+        hint.setAlignment(Qt.AlignCenter)
+        hint.setWordWrap(True)
+        inner.addWidget(hint)
+        open_button = ModernButton("Abrir carpeta…", "Primary")
         open_button.clicked.connect(lambda: self.action_requested.emit("open_folder"))
         open_button.setToolTip("Abrir una carpeta de imágenes (Ctrl+O)")
-        open_button.setMinimumHeight(36)
-        layout.addSpacing(4)
-        layout.addWidget(open_button)
-        others = QBoxLayout(QBoxLayout.LeftToRight)
+        open_button.setFixedSize(180, 34)
+        inner.addWidget(open_button, 0, Qt.AlignHCenter)
+        layout.addWidget(self.card)
+        others = QHBoxLayout()
         others.setSpacing(8)
-        self.others = others
-        psd_button = ModernButton("Abrir PSD / PSB", icon_name="layers")
-        psd_button.clicked.connect(lambda: self.action_requested.emit("open_psd"))
-        others.addWidget(psd_button, 1)
-        project_button = ModernButton("Abrir proyecto editable", icon_name="folder")
-        project_button.clicked.connect(lambda: self.action_requested.emit("open_project"))
-        others.addWidget(project_button, 1)
+        others.addStretch()
+        for text, action in (("Abrir proyecto guardado", "open_project"), ("Abrir PSD o PSB", "open_psd")):
+            button = ModernButton(text, "Ghost")
+            button.clicked.connect(lambda _, value=action: self.action_requested.emit(value))
+            others.addWidget(button)
+        others.addStretch()
         layout.addLayout(others)
-        layout.addSpacing(4)
-        steps = QLabel("Detecta las cajas en Procesar, revisa el texto y exporta desde la cabecera.")
-        steps.setWordWrap(True)
-        steps.setObjectName("WelcomeSteps")
-        self.steps = steps
-        layout.addWidget(steps)
         row = QHBoxLayout()
         row.addStretch()
-        row.addWidget(card, 1)
+        row.addWidget(column, 100)
         row.addStretch()
         outer.addLayout(row)
-        outer.addStretch()
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.others.setDirection(QBoxLayout.TopToBottom if self.width() < 440 else QBoxLayout.LeftToRight)
-        self.title.setText("Abre un capítulo")
-        self.title.setWordWrap(True)
-        self.steps.setVisible(self.height() >= 380)
+        outer.addStretch(3)
 
     def dragEnterEvent(self, event):
         if event.mimeData().hasUrls():

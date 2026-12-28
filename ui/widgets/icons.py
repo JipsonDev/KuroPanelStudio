@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from PySide6.QtCore import QByteArray, QSize, Qt
+from PySide6.QtCore import QByteArray, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
@@ -13,20 +13,22 @@ from ui.theme import color as color_token
 PATHS = {
     "text": '<path d="M4 6V4h16v2M12 4v16"/>',
     "script": '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/>',
-    "search": '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>',
     "tools": '<path d="m14.7 6.3 3 3L7 20l-4-4Z"/><path d="m16 3 5 5"/>',
     "sparkles": '<path d="m12 3-1.5 5.5L5 10l5.5 1.5L12 17l1.5-5.5L19 10l-5.5-1.5Z"/><path d="m19 15-.7 2.3L16 18l2.3.7L19 21l.7-2.3L22 18l-2.3-.7Z"/>',
-    "effects": '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M19.8 4.2l-2.1 2.1M6.3 17.7l-2.1 2.1"/>',
+    "effects": '<path d="m4 20 10.5-10.5M13 8l3 3M14.5 9.5 17 7"/><path d="M19 13v4M17 15h4M8 3v4M6 5h4M20 3v2M19 4h2"/>',
     "settings": '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.8 1.8 0 0 0 .35 2l.06.06-2.12 2.12-.06-.06a1.8 1.8 0 0 0-2-.35 1.8 1.8 0 0 0-1.1 1.65V21h-3v-.09A1.8 1.8 0 0 0 10.4 19a1.8 1.8 0 0 0-2 .35l-.06.06-2.12-2.12.06-.06a1.8 1.8 0 0 0 .35-2 1.8 1.8 0 0 0-1.65-1.1H5v-3h.09A1.8 1.8 0 0 0 7 10.03a1.8 1.8 0 0 0-.35-2l-.06-.06 2.12-2.12.06.06a1.8 1.8 0 0 0 2 .35A1.8 1.8 0 0 0 11.87 4.6V4h3v.09a1.8 1.8 0 0 0 1.1 1.65 1.8 1.8 0 0 0 2-.35l.06-.06 2.12 2.12-.06.06a1.8 1.8 0 0 0-.35 2 1.8 1.8 0 0 0 1.65 1.1H21v3h-.09A1.8 1.8 0 0 0 19.4 15Z"/>',
     "chip": '<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3M9 15l1.5-6 1.5 6M9.5 13h2M15 9v6"/>',
     "moon": '<path d="M20.5 15.5A8.5 8.5 0 1 1 8.5 3.5 6.8 6.8 0 0 0 20.5 15.5Z"/>',
     "crown": '<path d="m3 7 4 4 5-7 5 7 4-4-2 12H5Z"/><path d="M5 21h14"/>',
     "scan": '<path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M7 12h10"/>',
     "languages": '<path d="M5 8h12M11 4c3 3 3 9 0 12M9 17h10M15 13c3 2 4 5 4 7M4 20l4-8 4 8M5.5 17h5"/>',
-    "eraser": '<path d="m7 21-4-4 11-11 4 4-11 11Z"/><path d="m14 6 3-3 4 4-3 3M6 18h15"/>',
-    "brush": '<path d="m14.5 4.5 5 5L9 20H4v-5Z"/><path d="m13 6 5 5M4 20c2-3 4-2 5 0"/>',
+    "eraser": '<path d="m8 20-4.3-4.3a1.6 1.6 0 0 1 0-2.3L13.4 3.7a1.6 1.6 0 0 1 2.3 0l4.6 4.6a1.6 1.6 0 0 1 0 2.3L11 20Z"/><path d="m8.6 8.5 7 7M8 20h13"/>',
+    "brush": '<path d="M9.5 13.5 18.6 3.8a1.6 1.6 0 0 1 2.3 2.2l-9.4 9.4"/><path d="M8.5 13.5a3.5 3.5 0 0 0-3.5 3.6c0 1.6-1 2.4-2 2.9 1.2.7 2.6 1 4 1a4.4 4.4 0 0 0 4.5-4.4Z"/>',
     "pipette": '<path d="m19 3 2 2-3.5 3.5 1 1-2 2-1-1L8 18H4v-4l7.5-7.5-1-1 2-2 1 1Z"/><path d="m6 14 4 4"/>',
     "workflow": '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><path d="M10 6.5h3a2 2 0 0 1 2 2V14"/>',
+    "burst": '<path d="m12 2 2.3 5.2L19.5 5l-1.3 5.3L22 13l-5 1.6.4 5.4-4.4-3.2L9 21l-.6-5.1L3 15.5l3.4-3.9L3.5 7l5.4.6Z"/>',
+    "bandage": '<path d="m4.2 13.2 9-9a3.2 3.2 0 0 1 4.6 0l2 2a3.2 3.2 0 0 1 0 4.6l-9 9a3.2 3.2 0 0 1-4.6 0l-2-2a3.2 3.2 0 0 1 0-4.6Z"/><path d="m8.7 8.7 6.6 6.6M12 10.8v.01M12 13.2v.01"/>',
+    "panel": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
     "layers": '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/>',
     "images": '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/>',
     "folder": '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
@@ -44,6 +46,7 @@ PATHS = {
     "mouse-pointer": '<path d="m5 3 14 8-6 2-3 6Z"/><path d="m13 13 5 5"/>',
     "zoom-in": '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4M11 8v6M8 11h6"/>',
     "zoom-out": '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4M8 11h6"/>',
+    "expand": '<path d="M15 3h6v6M21 3l-7 7M9 21H3v-6M3 21l7-7"/>',
     "maximize": '<path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M3 16v3a2 2 0 0 0 2 2h3"/>',
     "chevron-left": '<path d="m15 18-6-6 6-6"/>', "chevron-right": '<path d="m9 18 6-6-6-6"/>',
     "strip": '<rect x="2" y="7" width="5.5" height="10" rx="1"/><rect x="9.25" y="7" width="5.5" height="10" rx="1"/><rect x="16.5" y="7" width="5.5" height="10" rx="1"/>',
@@ -75,31 +78,60 @@ PATHS = {
 }
 
 
+# Windows draws at any of these scales; one bitmap per scale keeps lines sharp.
+SCALES = (1.0, 1.25, 1.5, 1.75, 2.0, 3.0)
+
+
 @lru_cache(maxsize=256)
-def icon(name: str, color: str = "#556074", size: int = 18) -> QIcon:
+def icon(name: str, color: str = "#4B4E57", size: int = 16) -> QIcon:
     """Return an implicitly-shared icon without rasterizing the SVG again.
 
     Layer lists can request hundreds of identical eye/lock icons while a page
     is loaded. QIcon is implicitly shared, so reusing it is both safe and much
     cheaper than constructing a QSvgRenderer for every row.
     """
-    path = PATHS.get(name, PATHS["sparkles"])
-    svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{path}</svg>'
+    path = PATHS.get(name, PATHS["info"])
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="{1.35 * 24 / max(size, 14):.2f}" stroke-linecap="round" stroke-linejoin="round">{path}</svg>'
     renderer = QSvgRenderer(QByteArray(svg.encode()))
-    pixmap = QPixmap(size, size)
-    pixmap.fill(Qt.transparent)
-    painter = QPainter(pixmap)
-    renderer.render(painter)
-    painter.end()
-    return QIcon(pixmap)
+    result = QIcon()
+    for scale in SCALES:
+        pixels = round(size * scale)
+        pixmap = QPixmap(pixels, pixels)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        renderer.render(painter)
+        painter.end()
+        pixmap.setDevicePixelRatio(scale)
+        result.addPixmap(pixmap)
+    return result
+
+
+def spaced(source: QIcon, height: int, gap: int = 4) -> QIcon:
+    """The same icon with room at its right: Qt leaves only 4 px before the text."""
+    result = QIcon()
+    for scale in SCALES:
+        pixmap = QPixmap(round((height + gap) * scale), round(height * scale))
+        pixmap.setDevicePixelRatio(scale)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        painter.drawPixmap(0, 0, source.pixmap(QSize(height, height), scale))
+        painter.end()
+        result.addPixmap(pixmap)
+    return result
 
 
 def swatch_icon(value: QColor | str, size: int = 16) -> QIcon:
     """A colour sample, outlined: a white one would vanish on a pale button."""
-    pixmap = QPixmap(size, size)
-    pixmap.fill(QColor(value))
-    painter = QPainter(pixmap)
-    painter.setPen(QColor(color_token("control")))
-    painter.drawRect(0, 0, size - 1, size - 1)
-    painter.end()
-    return QIcon(pixmap)
+    result = QIcon()
+    for scale in SCALES:
+        pixmap = QPixmap(round(size * scale), round(size * scale))
+        pixmap.setDevicePixelRatio(scale)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QColor(color_token("control")))
+        painter.setBrush(QColor(value))
+        painter.drawRoundedRect(QRectF(0.5, 0.5, size - 1, size - 1), 3, 3)
+        painter.end()
+        result.addPixmap(pixmap)
+    return result

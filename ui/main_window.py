@@ -499,10 +499,12 @@ class MainWindow(QMainWindow):
             self.tool_panel, self.inspector_scroll,
         )
         workspace.focus_changed.connect(self.topbar.set_focus_mode)
+        workspace.start_changed.connect(self.topbar.set_start)
         workspace.dock_collapsed_changed.connect(self.canvas_shell.set_panel_collapsed)
         self.canvas_shell.panel_toggle_requested.connect(
             lambda: workspace.set_dock_collapsed(not workspace.dock_collapsed)
         )
+        self.canvas_shell.canvas.page_available.connect(lambda ready: workspace.set_start(not ready))
         root_layout.addWidget(workspace, 1)
         self.status = StatusBar()
         self.task_progress.active_changed.connect(self.status.set_busy)
@@ -519,6 +521,7 @@ class MainWindow(QMainWindow):
         # Without the page strip the notices need another place.
         self.workspace.focus_changed.connect(lambda *_: QTimer.singleShot(0, self, self._layout_toasts))
         self.tool_nav.set_tool("Procesar")
+        workspace.set_start(not self.project.pages)
         self.ai_panel.action_requested.connect(self._handle_action)
         self.ai_panel.mode_changed.connect(self._ai_mode_changed)
         self.ai_panel.provider_changed.connect(self._save_provider_selection)
@@ -749,6 +752,8 @@ class MainWindow(QMainWindow):
             self.canvas_shell.canvas.delete_selected_regions()
 
     def _tool_changed(self, tool: str) -> None:
+        if tool != "Procesar" and self.canvas_shell.canvas.brush_mode is not None and self._pending_clean_plan is None:
+            self._set_brush_mode(None)  # or a click meant for a box would paint
         if tool == "Capas":
             self.workspace.show_panel(self.workspace.layers_scroll)
             self.tool_nav.set_tool(tool)
@@ -874,7 +879,11 @@ class MainWindow(QMainWindow):
             self.import_translation_context()
         elif action == "edit_typography":
             self.edit_typography()
-        elif action in {"settings_ocr", "settings_translation"}:
+        elif action == "settings_ocr":
+            # With the key in place, what is wrong is the model or the address.
+            has_key = self.credentials.configured(self.ai_panel.ocr_configuration()[0])
+            self.open_settings("ocr" if has_key else "credentials")
+        elif action == "settings_translation":
             self.open_settings("credentials")
         elif action == "process_chapter":
             self.process_chapter()
@@ -890,8 +899,6 @@ class MainWindow(QMainWindow):
             self.open_chapter()
         elif action == "open_psd":
             self.open_psd_files()
-        elif action == "apply_text":
-            self.apply_text()
         elif action == "clear_text":
             self.inspector.text_editor.clear()
         elif action == "copy_current":
@@ -900,8 +907,8 @@ class MainWindow(QMainWindow):
             self.copy_chapter_text()
         elif action == "copy_ai":
             self.copy_selected_text()
-        elif action == "paste_ai":
-            self.paste_distributed_text()
+        elif action in {"paste_ocr", "paste_translation"}:
+            self.paste_distributed_text(action.removeprefix("paste_"))
         elif action == "delete_last":
             self.canvas_shell.canvas.delete_last_region()
         elif action == "delete_all":
@@ -919,8 +926,10 @@ class MainWindow(QMainWindow):
                     return
             self.canvas_shell.canvas.delete_all_regions()
         elif action == "delete_selected":
+            before = len(self.regions)
             self.canvas_shell.canvas.delete_selected_regions()
-            self._toast("Cajas eliminadas", "Se quitaron las cajas seleccionadas.")
+            if len(self.regions) == before:
+                self._toast("No se eliminó nada", "La caja está bloqueada o no hay ninguna seleccionada.")
         elif action == "save_current":
             self.save_current()
         elif action == "save_all":
@@ -951,6 +960,11 @@ class MainWindow(QMainWindow):
                 self.ai_panel.sync_brush_mode(None)
                 return
         size = int(self.ai_panel.style_options("clean").get("thickness", 15))
+        if mode is not None and not self.workspace.focus_mode and not self.workspace.dock_collapsed:
+            # A brush taken with its key shows its colour, size and way out.
+            if self.workspace.dock.currentWidget() is not self.tool_panel or self.tool_panel.currentWidget() is not self.ai_panel:
+                self._tool_changed("Procesar")
+            self.ai_panel.mode_buttons["clean"].setChecked(True)
         self.canvas_shell.canvas.set_brush_mode(mode, size)
         self.ai_panel.sync_brush_mode(mode)
         if mode is not None and not isinstance(QApplication.focusWidget(), (QLineEdit, QTextEdit, QPlainTextEdit)) \
@@ -1170,7 +1184,8 @@ class MainWindow(QMainWindow):
         page_bound = page_bound and "capítulo" not in title.casefold() and not title.startswith("Exportación")
         self._task_origin_key = self._active_key() if page_bound else None
         self.performance.start(self._active_operation_key)
-        self.task_progress.start(title, stage)
+        position = getattr(self, "_pipeline_position", "")
+        self.task_progress.start(f"{position} · {title}" if position else title, stage)
         task.signals.progress.connect(self.task_progress.update_progress)
         task.signals.stage.connect(self._task_stage)
         if stage:
@@ -1221,6 +1236,11 @@ class MainWindow(QMainWindow):
             self._toast("Configura el OCR", "Falta la clave del proveedor de OCR para procesar el capítulo.")
             self.open_settings("credentials")
             return
+        if not self.ai_panel.is_ready("translation"):
+            # Better now than after the three steps before it.
+            self._toast("Configura la traducción", "Falta el proveedor de traducción para procesar el capítulo.")
+            self.open_settings("credentials")
+            return
         self._pipeline = [name for _label, name in self.PIPELINE_STEPS]
         self._advance_pipeline()
 
@@ -1230,7 +1250,12 @@ class MainWindow(QMainWindow):
             label = next(text for text, name in self.PIPELINE_STEPS if name == step)
             remaining = len(self._pipeline)
             self.inspector.set_stage(f"Procesar capítulo · {label}" + (f" · faltan {remaining} paso(s)" if remaining else ""))
-            getattr(self, step)()
+            total = len(self.PIPELINE_STEPS)
+            self._pipeline_position = f"Paso {total - remaining} de {total}"
+            try:
+                getattr(self, step)()
+            finally:
+                self._pipeline_position = ""
             # A step with nothing to do returns without starting a task:
             # the loop goes straight to the next one.
 
@@ -1575,7 +1600,7 @@ class MainWindow(QMainWindow):
         self._refresh_page_text(key)
         self._record_history()
 
-    def paste_distributed_text(self) -> None:
+    def paste_distributed_text(self, target: str = "translation") -> None:
         if not self.project.pages:
             self._toast("Sin capítulo", "Abre un capítulo antes de pegar texto.")
             return
@@ -1583,7 +1608,6 @@ class MainWindow(QMainWindow):
         if not raw:
             self._toast("Portapapeles vacío", "Copia primero el OCR o las traducciones.")
             return
-        target = "ocr" if self.ai_panel.current_mode == "ocr" else "translation"
         chapter = parse_chapter_sections(raw)
         assigned = pending = matched = 0
         if chapter:
@@ -1725,7 +1749,7 @@ class MainWindow(QMainWindow):
                 self.layers.set_current_index(idx)
                 self.canvas_shell.canvas.select_regions([idx], idx)
                 self._layer_selected(idx)
-                self.script_panel.replace_feedback.setText(f"Encontrado en #{idx + 1:02d}")
+                self.script_panel.replace_feedback.setText(f"Encontrado en la caja {int(reg.get('number', idx + 1)):02d}")
                 return
         self.script_panel.replace_feedback.setText("No se encontraron más coincidencias.")
 
@@ -1748,19 +1772,24 @@ class MainWindow(QMainWindow):
                 self._apply_layer_structure(self.layers.current_index())
                 self._record_history()
         else:
+            self._store_active_regions(self.regions)
             for page in self.project.pages:
-                page_regions = page.get("regions", [])
-                for reg in page_regions:
+                key = page_key(page)
+                before = total_replacements
+                for reg in self.page_regions.get(key, []):
                     text = str(reg.get("translation") or reg.get("applied_text") or reg.get("text") or "")
                     new_text, count = re.subn(pattern, replace_str, text, flags=flags)
                     if count > 0:
                         total_replacements += count
                         reg["translation"] = new_text
                         reg["applied_text"] = new_text
-            self.regions = copy.deepcopy(self.project.pages[self.current_page].get("regions", []))
-            self._apply_layer_structure(self.layers.current_index())
-            self._record_history()
-        self.script_panel.replace_feedback.setText(f"{total_replacements} reemplazo(s) realizado(s).")
+                if total_replacements != before:
+                    self._refresh_page_text(key)
+            if total_replacements:
+                self.regions = copy.deepcopy(self.page_regions.get(self._active_key(), []))
+                self._apply_layer_structure(self.layers.current_index())
+                self._record_history()
+        self.script_panel.replace_feedback.setText(f"{total_replacements} reemplazo(s) hecho(s)." if total_replacements else "No se encontró ese texto.")
         self._sync_script_panel()
 
     def _edit_region_text(self, index: int) -> None:
@@ -2307,10 +2336,11 @@ class MainWindow(QMainWindow):
                 available=True, auto=self._psd_auto_sync,
                 text=self._psd_status_text, syncing=False,
             )
-            self._toast(
-                "Imagen sincronizada",
-                f"{len(results)} archivo(s) actualizado(s) sin mover cajas, textos ni zoom.",
-            )
+            if payload.get("manual"):  # the automatic one is told by its own line in Capas
+                self._toast(
+                    "Imagen sincronizada",
+                    f"{len(results)} archivo(s) actualizado(s) sin mover cajas, textos ni zoom.",
+                )
         if errors:
             if payload.get("manual"):
                 self._toast("PSD pendiente", " · ".join(errors))
@@ -3663,7 +3693,7 @@ class MainWindow(QMainWindow):
 
     def _finish_text_editing(self) -> None:
         """Restore exact effects once, rather than rebuilding on every key."""
-        if self._restoring_state or not self.project.pages or not self.inspector.auto_apply.isChecked():
+        if self._restoring_state or not self.project.pages :
             return
         index = self.layers.current_index()
         if 0 <= index < len(self.regions):
@@ -5808,29 +5838,6 @@ class MainWindow(QMainWindow):
         if results:
             self._record_history()
 
-    def apply_text(self) -> None:
-        if self._history_timer.isActive():
-            self._history_timer.stop()
-            self._commit_debounced_state()
-        text = self.inspector.text_editor.toPlainText().strip()
-        index = self.layers.current_index()
-        if not text or not 0 <= index < len(self.regions):
-            self._toast("Texto o capa faltante", "Selecciona una capa y escribe su texto final.")
-            return
-        region = self.regions[index]
-        region["translation"] = text
-        region["applied_text"] = text
-        if not region.get("style"):
-            region["style"] = TypographyManager.normalized(
-                self.page_styles.get(self._active_key() or "", {}).get("typography", DEFAULT_STYLE)
-            )
-        region["typeset_completed"] = True
-        self._store_active_regions(self.regions)
-        self._refresh_page_text(self._active_key())
-        self.canvas_shell.canvas.add_text([r.get("applied_text", "") for r in self.regions], self.regions)
-        self._record_history()
-        self._toast("Texto aplicado", f"Se actualizó la capa {index + 1}.")
-
     def _strip_page_sizes(self) -> list[tuple[str, int, int]]:
         return [(page_key(page), int(page.width), int(page.height)) for page in self.project.pages]
 
@@ -6492,8 +6499,8 @@ class MainWindow(QMainWindow):
         strip = self.images_panel
         if strip.isVisible():
             origin = strip.mapTo(self, QPoint(0, 0))
-            right, bottom = origin.x() + strip.width(), origin.y() + strip.height() - 8
-            width = max(220, min(300, (strip.width() - 24) // 2))
+            right, bottom = origin.x() + strip.width() - 12, origin.y() + strip.height() - 12
+            width = max(220, min(300, (strip.width() - 44) // 2))
             for toast in reversed(self._active_toasts):
                 toast.fit(width)
                 toast.place(right - width, max(8, bottom - toast.height()))

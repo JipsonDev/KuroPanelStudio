@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QFrame,
+from PySide6.QtWidgets import (QColorDialog, QComboBox, QFrame,
                                QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSpinBox,
                                QSizePolicy, QVBoxLayout, QWidget)
 
@@ -11,7 +11,7 @@ from ui.font_utils import (
     FontFamilyModel, commit_font_combo_text, configure_searchable_font_combo,
     select_font_family,
 )
-from ui.widgets.controls import CollapsibleSection, ModernButton, field_row
+from ui.widgets.controls import CollapsibleSection, ModernButton, Switch, field_row
 from ui.widgets.icons import swatch_icon
 
 
@@ -52,7 +52,7 @@ class TextOptionsPanel(QScrollArea):
         content.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.setWidget(content)
         root = QVBoxLayout(content)
-        root.setContentsMargins(12, 12, 12, 16)
+        root.setContentsMargins(16, 14, 16, 16)
         root.setSpacing(8)
 
         self.layer_label = QLabel("Selecciona una capa de texto")
@@ -123,13 +123,13 @@ class TextOptionsPanel(QScrollArea):
         # What was detected is told by the tooltip of the choice itself.
         self.balloon_kind_hint.setParent(quick_card)
         self.balloon_kind_hint.hide()
-        self.quick_section = CollapsibleSection("Estilos rápidos", False)
+        self.quick_section = CollapsibleSection("Estilos", False)
         styles = self.quick_section.body_layout
         row1 = QHBoxLayout(); row1.setSpacing(8)
         self.btn_dialogue = ModernButton("Diálogo", "Secondary", icon_name="text")
         self.btn_dialogue.setToolTip("Estilo estándar para globos de diálogo (centrado, seminegrita, contorno)")
         self.btn_dialogue.clicked.connect(lambda: self._apply_quick_preset("dialogue"))
-        self.btn_shout = ModernButton("Grito", "Secondary", icon_name="sparkles")
+        self.btn_shout = ModernButton("Grito", "Secondary", icon_name="burst")
         self.btn_shout.setToolTip("Estilo enérgico con mayúsculas y doble trazo para acción o gritos")
         self.btn_shout.clicked.connect(lambda: self._apply_quick_preset("shout"))
         row1.addWidget(self.btn_dialogue, 1); row1.addWidget(self.btn_shout, 1)
@@ -148,8 +148,7 @@ class TextOptionsPanel(QScrollArea):
         self.btn_narrator.clicked.connect(lambda: self._apply_quick_preset("narrator"))
         styles.addWidget(self.btn_narrator)
         for button in (self.btn_dialogue, self.btn_shout, self.btn_thought, self.btn_whisper, self.btn_narrator):
-            button.setMinimumHeight(34)
-            button.setIconSize(QSize(17, 17))
+            button.setMinimumHeight(30)
             button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             button.setCheckable(True)
         self._quick_buttons = {
@@ -209,7 +208,7 @@ class TextOptionsPanel(QScrollArea):
         font_layout.addWidget(self.weight)
         self.size_label = QLabel("Tamaño máximo")
         self.size = self._spin(6, 300, " px")
-        self.auto_fit = QCheckBox("Ajustar fuente automáticamente")
+        self.auto_fit = Switch("Ajustar el tamaño al globo")
         self.fit_now = ModernButton("Ajustar texto ahora", icon_name="scan")
         self.fit_now.setToolTip("Calcula una vez el mayor tamaño que cabe y vuelve inmediatamente al modo manual.")
         self.fit_now.clicked.connect(self.fit_requested.emit)
@@ -228,9 +227,9 @@ class TextOptionsPanel(QScrollArea):
         advanced_layout.addWidget(self.font_preview)
         emphasis = QVBoxLayout()
         emphasis.setSpacing(7)
-        self.italic = QCheckBox("Cursiva")
-        self.underline = QCheckBox("Subrayado")
-        self.strikeout = QCheckBox("Tachado")
+        self.italic = Switch("Cursiva")
+        self.underline = Switch("Subrayado")
+        self.strikeout = Switch("Tachado")
         emphasis.addWidget(self.italic)
         emphasis.addWidget(self.underline)
         emphasis.addWidget(self.strikeout)
@@ -245,10 +244,10 @@ class TextOptionsPanel(QScrollArea):
 
         self.composition_section = CollapsibleSection("Ajuste al globo", True)
         composition_layout = self.composition_section.body_layout
-        field_row(composition_layout, self.size_label, self.size)
         composition_layout.addWidget(self.auto_fit)
+        field_row(composition_layout, self.size_label, self.size)
         self.spacing = self._spin(-10, 100, " px")
-        self.balloon_fit = QCheckBox("Seguir contorno del globo")
+        self.balloon_fit = Switch("Seguir contorno del globo")
         self.balloon_fit.setToolTip("Centra el texto dentro del área detectada y adapta cada línea al ancho seguro del globo.")
         composition_layout.addWidget(self.balloon_fit)
         self.layout_hint = QLabel("El texto se centra y mantiene distancia del borde detectado.")
@@ -269,7 +268,7 @@ class TextOptionsPanel(QScrollArea):
         self.balloon_padding = self._spin(2, 80, " px")
         self.balloon_padding.setToolTip("El programa aumenta este margen en globos grandes o con contornos gruesos para que las letras no toquen el borde.")
         field_row(advanced_layout, self.balloon_padding_label, self.balloon_padding)
-        self.optical_center = QCheckBox("Centrado óptico")
+        self.optical_center = Switch("Centrado óptico")
         advanced_layout.addWidget(self.optical_center)
         composition_layout.addWidget(self.fit_now)
         field_row(advanced_layout, "Interlineado", self.spacing)
@@ -283,15 +282,15 @@ class TextOptionsPanel(QScrollArea):
         self.language.addItem("Coreano", "ko")
         self.language.setProperty("kuro_i18n_choices", True)
         advanced_layout.addWidget(self.language)
-        self.hyphenation = QCheckBox("Separar palabras largas con guion")
-        self.orphan_control = QCheckBox("Evitar palabras huérfanas")
-        self.hanging_punctuation = QCheckBox("Puntuación colgante")
+        self.hyphenation = Switch("Separar palabras largas con guion")
+        self.orphan_control = Switch("Evitar palabras huérfanas")
+        self.hanging_punctuation = Switch("Puntuación colgante")
         advanced_layout.addWidget(self.hyphenation)
         advanced_layout.addWidget(self.orphan_control)
         advanced_layout.addWidget(self.hanging_punctuation)
 
         advanced_layout.addWidget(QLabel("Escala manual"))
-        self.auto_scale = QCheckBox("Comprimir antes de reducir")
+        self.auto_scale = Switch("Comprimir antes de reducir")
         self.max_horizontal_compression = self._spin(0, 20, " %")
         self.scale_x = self._spin(50, 200, " %")
         self.scale_y = self._spin(50, 200, " %")
@@ -311,7 +310,7 @@ class TextOptionsPanel(QScrollArea):
         advanced_layout.addWidget(QLabel("Posición vertical"))
         advanced_layout.addWidget(self.vertical_alignment)
         self.rotation = self._spin(-180, 180, "°")
-        self.vertical = QCheckBox("Texto vertical")
+        self.vertical = Switch("Texto vertical")
         self.vertical.setToolTip("Componer el texto verticalmente")
         field_row(advanced_layout, "Rotación", self.rotation)
         advanced_layout.addWidget(self.vertical)
@@ -328,8 +327,11 @@ class TextOptionsPanel(QScrollArea):
         self.stroke = self._spin(0, 20, " px")
         self.stroke.hide()
 
-        self.preset_section = CollapsibleSection("Estilos guardados", False)
-        preset_layout = self.preset_section.body_layout
+        # The built-in styles and the saved ones are the same thing to choose.
+        preset_layout = self.quick_section.body_layout
+        saved_caption = QLabel("Guardados")
+        saved_caption.setObjectName("Caption")
+        preset_layout.addWidget(saved_caption)
         self.preset = QComboBox()
         self.preset.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.preset.addItem("Personalizado")
@@ -346,13 +348,13 @@ class TextOptionsPanel(QScrollArea):
         preset_layout.addLayout(preset_row)
         for section in (
             self.composition_section, self.quick_section, self.font_section, self.advanced_section,
-            self.profile_section, self.preset_section,
+            self.profile_section,
         ):
             root.addWidget(section)
 
         for section in (
             self.profile_section, self.font_section, self.composition_section,
-            self.advanced_section, self.preset_section, self.quick_section,
+            self.advanced_section, self.quick_section,
         ):
             section.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             section.header.setMinimumWidth(0)
@@ -452,7 +454,7 @@ class TextOptionsPanel(QScrollArea):
         field = QSpinBox()
         field.setRange(low, high)
         field.setSuffix(suffix)
-        field.setMinimumHeight(32)
+        field.setMinimumHeight(30)
         field.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         field.setMinimumWidth(0)
         return field
@@ -514,6 +516,8 @@ class TextOptionsPanel(QScrollArea):
         type_index = self.project_type.findData(active_type)
         self.project_type.setCurrentIndex(max(0, type_index))
         self.project_type.setEnabled(not locked)
+        # Once fixed for the chapter there is nothing to choose in there.
+        self.profile_section.setVisible(not (locked and entries))
         self.profile.clear()
         self.profile.addItem("Selecciona un proyecto…", "")
         for project in projects:

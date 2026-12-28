@@ -7,6 +7,7 @@ class EditorWorkspace(QWidget):
     """Canvas and tool panel side by side, with the page strip below both."""
 
     focus_changed = Signal(bool)
+    start_changed = Signal(bool)
     dock_collapsed_changed = Signal(bool)
 
     COMPACT_WIDTH = 1180
@@ -16,13 +17,13 @@ class EditorWorkspace(QWidget):
     def __init__(self, pages, layers, canvas, tools, inspector, parent=None):
         super().__init__(parent)
         root = QVBoxLayout(self)
-        root.setContentsMargins(12, 0, 12, 0)
-        root.setSpacing(4)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
         self.splitter = QSplitter(Qt.Horizontal)
         self.splitter.setObjectName("WorkspaceSplitter")
         self.splitter.setChildrenCollapsible(False)
-        # The handle is the gap between the two rounded surfaces.
-        self.splitter.setHandleWidth(12)
+        # One line to the eye; Qt widens the grab of a handle this thin.
+        self.splitter.setHandleWidth(1)
         self.layers_scroll = QScrollArea()
         self.layers_scroll.setObjectName("LayersScroll")
         self.layers_scroll.setWidgetResizable(True)
@@ -48,6 +49,7 @@ class EditorWorkspace(QWidget):
         root.addWidget(pages)
         self.compact = False
         self.focus_mode = False
+        self.start = False
         self.dock_collapsed = False
         self._open_sizes = None
         self._initial_split_applied = False
@@ -66,7 +68,7 @@ class EditorWorkspace(QWidget):
 
     def _apply_initial_split(self):
         width = 300 if self.compact else self.DOCK_WIDTH
-        self.splitter.setSizes([max(300, self.splitter.width() - width - 12), width])
+        self.splitter.setSizes([max(300, self.splitter.width() - width - 1), width])
 
     def adapt_to_width(self, width):
         compact = width < self.COMPACT_WIDTH
@@ -75,8 +77,16 @@ class EditorWorkspace(QWidget):
         self.compact = compact
         if not compact and self.dock_collapsed:
             self.dock_collapsed = False
-            self.dock.setVisible(not self.focus_mode)
+            self.dock.setVisible(not self.focus_mode and not self.start)
             self.dock_collapsed_changed.emit(False)
+
+    def set_start(self, start: bool) -> None:
+        """Without a page the start screen has all the room; a tool brings its panel."""
+        if bool(start) == self.start:
+            return
+        self.start = bool(start)
+        self.dock.setVisible(not self.start and not self.focus_mode and not self.dock_collapsed)
+        self.start_changed.emit(self.start)
 
     def _store_sizes(self):
         if self.dock.isVisible():
@@ -93,7 +103,7 @@ class EditorWorkspace(QWidget):
         if enabled:
             self._store_sizes()
         self.focus_mode = enabled
-        self.dock.setVisible(not enabled and not self.dock_collapsed)
+        self.dock.setVisible(not enabled and not self.dock_collapsed and not self.start)
         self.pages.setVisible(not enabled)
         if not enabled:
             self._restore_sizes()
@@ -106,12 +116,13 @@ class EditorWorkspace(QWidget):
         if collapsed:
             self._store_sizes()
         self.dock_collapsed = collapsed
-        self.dock.setVisible(not collapsed and not self.focus_mode)
+        self.dock.setVisible(not collapsed and not self.focus_mode and not self.start)
         if not collapsed and not self.focus_mode:
             self._restore_sizes()
         self.dock_collapsed_changed.emit(collapsed)
 
     def show_panel(self, panel):
+        self.set_start(False)
         self.set_focus_mode(False)
         self.set_dock_collapsed(False)
         self.dock.setCurrentWidget(panel)

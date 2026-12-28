@@ -1,7 +1,7 @@
 # Diseño y estructura del editor
 
-El editor organiza el trabajo alrededor del lienzo. Usa paneles
-blancos sobre gris, selección azul y confirmaciones verdes; los colores, medidas y animaciones
+El editor organiza el trabajo alrededor del lienzo. Usa superficies
+blancas separadas por líneas finas, selección azul y confirmaciones verdes; los colores, medidas y animaciones
 están en [DESIGN.md](../DESIGN.md).
 Las capturas provienen de la ventana Qt real con una página de muestra original.
 
@@ -51,8 +51,8 @@ Las capturas provienen de la ventana Qt real con una página de muestra original
 - La barra superior mantiene Abrir, Guardar, historial, Exportar y el menú de
   configuración. En ventanas pequeñas algunas acciones muestran solo su icono,
   con nombre accesible y descripción emergente.
-- La bienvenida permite abrir un capítulo o un PSD/PSB y aceptar rutas locales
-  arrastradas al editor.
+- La bienvenida permite abrir una carpeta, un proyecto o un PSD/PSB y aceptar rutas
+  locales arrastradas al editor. Hasta entonces no se muestran las herramientas.
 
 ![Distribución compacta](images/workspace-compact.png)
 

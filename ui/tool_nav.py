@@ -8,21 +8,21 @@ from ui.widgets.controls import NavButton, SegmentedTrack
 class ToolNav(SegmentedTrack):
     tool_changed = Signal(str)
 
-    track, thumb = "bg2", "accent"
-    radius, inset = 13, 4
+    track, thumb = "bg2", "selected"
+    radius, inset = 6, 0
 
     # Pages are always in view below the canvas and settings live in the header,
     # so only what changes the right panel is a destination.
     TOOLS = (
         ("layers", "Capas"), ("edit", "Editar"), ("scan", "Procesar"), ("script", "Guión"),
-        ("text", "Texto"), ("effects", "Efectos"), ("sparkles", "SFX"),
+        ("text", "Texto"), ("effects", "Efectos"), ("burst", "SFX"),
     )
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setFixedHeight(44)
+        self.setFixedHeight(32)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
         self.buttons: list[NavButton] = []
         for icon_name, name in self.TOOLS:

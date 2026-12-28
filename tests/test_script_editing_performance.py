@@ -52,7 +52,7 @@ def test_refresh_updates_source_order_and_active_filter_without_spurious_edits(a
     assert panel.cards_container.itemAt(0).widget().region_id == "two"
     assert panel._cards["two"].orig_box.text() == "Fuente corregida"
     assert panel._cards["two"].isHidden()
-    assert panel._cards["one"].badge.text() == "#02"
+    assert panel._cards["one"].badge.text() == "02"
     assert edits == []
     panel.close()
 

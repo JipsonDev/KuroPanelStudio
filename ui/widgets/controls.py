@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEasingCurve, QEvent, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QTransform
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSizePolicy, QToolButton,
+    QCheckBox, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSizePolicy, QToolButton,
     QVBoxLayout, QWidget,
 )
 from ui.motion import animate, motion_enabled, reveal
 from ui.theme import color
-from ui.widgets.icons import icon
+from ui.widgets.icons import icon, spaced
 
 _KEYBOARD_FOCUS = {Qt.TabFocusReason, Qt.BacktabFocusReason, Qt.ShortcutFocusReason}
 # Coming back from another window or a menu is not a new choice of focus.
@@ -32,7 +32,7 @@ class ButtonFeedback:
 
     _hover = 0.0
     _ring = False
-    _radius = 8
+    _radius = 6
 
     def _set_hover(self, value: float) -> None:
         self._hover = value
@@ -71,11 +71,9 @@ class ButtonFeedback:
         painter.setRenderHint(QPainter.Antialiasing)
         area = QRectF(self.rect())
         if self._hover or pressed:
-            # Lighter over a filled button, darker over a pale one.
-            filled = self.objectName() == "Primary" or (self.isCheckable() and self.objectName() == "NavButton" and self.isChecked())
-            wash = QColor(255, 255, 255, int(38 * self._hover)) if filled else QColor(27, 34, 48, int(16 * self._hover))
+            wash = QColor(0, 0, 0, int((34 if self.objectName() == "Primary" else 13) * self._hover))
             if pressed:
-                wash = QColor(27, 34, 48, 46)
+                wash = QColor(0, 0, 0, 60 if self.objectName() == "Primary" else 28)
             painter.setPen(Qt.NoPen)
             painter.setBrush(wash)
             painter.drawRoundedRect(area, self._radius, self._radius)
@@ -90,7 +88,36 @@ class ButtonFeedback:
         painter.end()
 
 
-class ModernButton(ButtonFeedback, QPushButton):
+class SpacedIcon:
+    """Keeps the icon a little away from the text while there is any text."""
+
+    _glyph: QIcon | None = None
+    _glyph_size = 16
+
+    def setIcon(self, value: QIcon) -> None:
+        self._glyph = value
+        self._place_icon()
+
+    def setIconSize(self, size: QSize) -> None:
+        self._glyph_size = size.height()
+        self._place_icon()
+
+    def setText(self, text: str) -> None:
+        super().setText(text)
+        self._place_icon()
+
+    def _shows_text(self) -> bool:
+        return bool(self.text())
+
+    def _place_icon(self) -> None:
+        if self._glyph is None:
+            return
+        size, gap = self._glyph_size, 4 if self._shows_text() else 0
+        super().setIconSize(QSize(size + gap, size))
+        super().setIcon(spaced(self._glyph, size, gap) if gap and not self._glyph.isNull() else self._glyph)
+
+
+class ModernButton(SpacedIcon, ButtonFeedback, QPushButton):
     # Icon colour by role: white on blue, blue on the quieter main action.
     _ICON_COLORS = {"Primary": "on_accent", "Coral": "on_accent", "Accent": "accent"}
 
@@ -100,8 +127,7 @@ class ModernButton(ButtonFeedback, QPushButton):
             self.setObjectName(role)
         self.setCursor(Qt.PointingHandCursor)
         if icon_name:
-            self.setIcon(icon(icon_name, color(self._ICON_COLORS.get(role, "text2")), 18))
-            self.setIconSize(QSize(18, 18))
+            self.setIcon(icon(icon_name, color(self._ICON_COLORS.get(role, "text2"))))
 
 
 class SectionTitle(QLabel):
@@ -165,7 +191,7 @@ def field_row(layout: QVBoxLayout, label: str | QLabel, field: QWidget, width: i
     field.setFixedWidth(width)
     row = QHBoxLayout()
     row.setContentsMargins(0, 0, 0, 0)
-    row.setSpacing(8)
+    row.setSpacing(12)
     row.addWidget(caption, 1)
     row.addWidget(field)
     layout.addLayout(row)
@@ -209,6 +235,7 @@ class CollapsibleSection(QWidget):
     def __init__(self, title: str, expanded: bool = False, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("CollapsibleSection")
+        self.setAttribute(Qt.WA_StyledBackground, True)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -218,22 +245,20 @@ class CollapsibleSection(QWidget):
         self.header.setText(title)
         self.header.setCheckable(True)
         self.header.setChecked(expanded)
-        self.header.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        self.header.setIconSize(QSize(16, 16))
         self.header.setCursor(Qt.PointingHandCursor)
         self.header.toggled.connect(self.set_expanded)
         layout.addWidget(self.header)
         self.body = QFrame()
         self.body.setObjectName("DisclosureBody")
         self.body_layout = QVBoxLayout(self.body)
-        self.body_layout.setContentsMargins(4, 4, 4, 12)
+        self.body_layout.setContentsMargins(0, 2, 0, 14)
         self.body_layout.setSpacing(8)
         self.body.setVisible(expanded)
         layout.addWidget(self.body)
         self._turn(expanded)
 
     def _turn(self, expanded: bool) -> None:
-        turn_chevron(self, expanded, lambda pixmap: self.header.setIcon(QIcon(pixmap)))
+        turn_chevron(self, expanded, self.header.set_chevron)
 
     def set_expanded(self, expanded: bool) -> None:
         self.header.blockSignals(True)
@@ -255,19 +280,35 @@ class CollapsibleSection(QWidget):
             return
         self.set_expanded(True)
         self.header.setCheckable(False)
-        self.header.setIcon(QIcon())
+        self.header.set_chevron(None)
         self.header.setCursor(Qt.ArrowCursor)
 
 
-class DisclosureHeader(ButtonFeedback, QToolButton):
-    """Header row of a collapsible section."""
+class DisclosureHeader(ButtonFeedback, QPushButton):
+    """Header row of a collapsible section: the name, and a chevron at the right."""
+
+    _chevron: QPixmap | None = None
+
+    def _set_hover(self, value: float) -> None:
+        """No wash: the row has no edges of its own, and the hand is enough."""
+
+    def set_chevron(self, pixmap: QPixmap | None) -> None:
+        self._chevron = pixmap
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if self._chevron is None:
+            return
+        painter = QPainter(self)
+        painter.drawPixmap(self.width() - 16, (self.height() - 16) // 2, self._chevron)
+        painter.end()
 
 
-class NavButton(ButtonFeedback, QToolButton):
+class NavButton(SpacedIcon, ButtonFeedback, QToolButton):
     """A destination of the tool bar: icon and name, or only the icon."""
 
     selected = Signal(str)
-    _radius = 9
 
     def __init__(self, icon_name: str, text: str) -> None:
         super().__init__()
@@ -278,26 +319,40 @@ class NavButton(ButtonFeedback, QToolButton):
         self.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.setCheckable(True)
         self.setAccessibleName(text)
-        self.setFixedHeight(36)
+        self.setFixedHeight(32)
         self.setToolTip(text)
-        self.setIconSize(QSize(18, 18))
         self.setCursor(Qt.PointingHandCursor)
         self.set_active(False)
         self.clicked.connect(lambda: self.selected.emit(self.tool_name))
 
     def set_active(self, active: bool) -> None:
         self.setChecked(active)
-        self.setIcon(icon(self.icon_name, color("on_accent" if active else "text2"), 18))
+        self.setIcon(icon(self.icon_name, color("accent" if active else "text2")))
 
     def set_icon_only(self, icon_only: bool) -> None:
         self.setToolButtonStyle(Qt.ToolButtonIconOnly if icon_only else Qt.ToolButtonTextBesideIcon)
+        self._place_icon()
+
+    def _shows_text(self) -> bool:
+        return self.toolButtonStyle() != Qt.ToolButtonIconOnly
+
+    def sizeHint(self) -> QSize:
+        """Room for the bold name of the active tool, so choosing one moves nothing."""
+        hint = super().sizeHint()
+        if self._shows_text():
+            font = self.font()
+            font.setWeight(QFont.DemiBold)
+            hint.setWidth(QFontMetrics(font).horizontalAdvance(self.text()) + 44)
+        return hint
+
+    minimumSizeHint = sizeHint
 
 
 class SegmentedTrack(QWidget):
     """Track of a segmented control: a thumb slides under the chosen button."""
 
     track, thumb = "bg4", "bg2"
-    radius, inset = 8, 3
+    radius, inset = 6, 2
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -346,56 +401,40 @@ class SegmentedTrack(QWidget):
         painter.drawRoundedRect(self._thumb, self.radius - self.inset, self.radius - self.inset)
 
 
-class Toggle(QWidget):
-    """A small switch. Mirrors the QAbstractButton API (isChecked/setChecked) so it
-    can be used anywhere a checkbox-like widget is expected, plus keyboard support."""
+class Switch(QCheckBox):
+    """A checkbox drawn as a row of the panel: its name, and a switch at the right."""
 
-    toggled = Signal(bool)
-
-    def __init__(self, checked: bool = False) -> None:
-        super().__init__()
-        self.checked = checked
-        self._position = 1.0 if checked else 0.0
-        self.setFixedSize(32, 18)
-        self.setCursor(Qt.PointingHandCursor)
-        self.setFocusPolicy(Qt.StrongFocus)
+    def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
+        super().__init__(text, parent)
+        self._position = 0.0
         self._ring = False
+        self.setCursor(Qt.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
-    def isChecked(self) -> bool:
-        return self.checked
+    def checkStateSet(self) -> None:
+        super().checkStateSet()
+        self._slide(self.isChecked())
 
-    def _slide(self) -> None:
+    def nextCheckState(self) -> None:
+        super().nextCheckState()
+        self._slide(self.isChecked())
+
+    def _slide(self, on: bool) -> None:
         def draw(value: float) -> None:
             self._position = value
             self.update()
 
-        target = 1.0 if self.checked else 0.0
+        target = 1.0 if on else 0.0
         animate(self, "knob", self._position if self.isVisible() else target, target, 120, draw)
 
-    def setChecked(self, checked: bool, emit: bool = False) -> None:
-        """Set state programmatically. `emit=False` by default to avoid feedback loops
-        when a caller is just syncing the widget to an already-known value."""
-        if checked == self.checked:
-            return
-        self.checked = checked
-        self._slide()
-        if emit:
-            self.toggled.emit(self.checked)
+    def sizeHint(self) -> QSize:
+        return QSize(self.fontMetrics().horizontalAdvance(self.text()) + 48, 28)
 
-    def _toggle(self) -> None:
-        self.checked = not self.checked
-        self._slide()
-        self.toggled.emit(self.checked)
+    def minimumSizeHint(self) -> QSize:
+        return QSize(80, 28)
 
-    def mousePressEvent(self, event) -> None:
-        if event.button() == Qt.LeftButton:
-            self._toggle()
-
-    def keyPressEvent(self, event) -> None:
-        if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
-            self._toggle()
-        else:
-            super().keyPressEvent(event)
+    def hitButton(self, position) -> bool:
+        return self.rect().contains(position)
 
     def focusInEvent(self, event) -> None:
         if event.reason() not in _RETURNING_FOCUS:
@@ -405,24 +444,33 @@ class Toggle(QWidget):
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(Qt.NoPen)
-        off, on = QColor(color("control")), QColor(color("accent"))
-        step = self._position
-        track = QColor.fromRgbF(*(
-            low + (high - low) * step for low, high in zip(off.getRgbF()[:3], on.getRgbF()[:3])
-        ))
-        knob = QColor(color("on_accent"))
-        if not self.isEnabled():
-            track.setAlpha(100)
-            knob.setAlpha(150)
-        painter.setBrush(track)
-        painter.drawRoundedRect(QRectF(0, 1, 32, 16), 8, 8)
-        painter.setBrush(knob)
-        painter.drawEllipse(QRectF(3 + 14 * step, 3, 12, 12))
-        if self._ring and self.hasFocus():
-            painter.setPen(QPen(QColor(color("text")), 1.5))
-            painter.setBrush(Qt.NoBrush)
-            painter.drawRoundedRect(QRectF(1, 1, 30, 16), 8, 8)
+        painter.setPen(QColor(color("text" if self.isEnabled() else "disabled")))
+        room = self.width() - 44
+        painter.drawText(QRectF(0, 0, room, self.height()), int(Qt.AlignVCenter | Qt.AlignLeft),
+                         self.fontMetrics().elidedText(self.text(), Qt.ElideRight, room))
+        _draw_switch(painter, self.width() - 32, (self.height() - 18) / 2, self._position, self.isEnabled(),
+                     self._ring and self.hasFocus())
+        painter.end()
+
+
+def _draw_switch(painter: QPainter, x: float, y: float, step: float, enabled: bool, ring: bool) -> None:
+    off, on = QColor(color("control")), QColor(color("accent"))
+    track = QColor.fromRgbF(*(
+        low + (high - low) * step for low, high in zip(off.getRgbF()[:3], on.getRgbF()[:3])
+    ))
+    knob = QColor(color("on_accent"))
+    if not enabled:
+        track.setAlpha(100)
+        knob.setAlpha(150)
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(track)
+    painter.drawRoundedRect(QRectF(x, y + 1, 32, 16), 8, 8)
+    painter.setBrush(knob)
+    painter.drawEllipse(QRectF(x + 3 + 14 * step, y + 3, 12, 12))
+    if ring:
+        painter.setPen(QPen(QColor(color("text")), 1.5))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRoundedRect(QRectF(x + 1, y + 1, 30, 16), 8, 8)
 
 
 class SmoothProgressBar(QProgressBar):

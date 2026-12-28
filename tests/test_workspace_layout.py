@@ -113,7 +113,7 @@ def test_canvas_empty_state_tracks_page_and_offers_real_actions(app):
     assert shell.stage_layout.currentWidget() is shell.welcome
     for button in shell.welcome.findChildren(QPushButton):
         button.click()
-    assert received == ["open_folder", "open_psd", "open_project"]
+    assert received == ["open_folder", "open_project", "open_psd"]
     page = QPixmap(100, 200)
     page.fill(Qt.white)
     shell.canvas.set_pixmap(page)

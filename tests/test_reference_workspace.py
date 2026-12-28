@@ -145,7 +145,12 @@ def test_page_card_shortens_the_name_but_keeps_its_number(app, tmp_path):
     app.processEvents()
     assert "…" in card.name.text() and card.name.text().endswith("017")
     assert "1099 × 2465 px" in card.name.toolTip()
-    assert card.name.geometry().right() < card.more.geometry().left()
+    # The menu is over the picture, so the name has the whole width.
+    assert card.thumbnail.geometry().contains(card.more.geometry())
+    assert not card.badges.isVisible()  # nothing done yet, nothing to show
+    card.set_status({"detected": True, "ocr": True})
+    app.processEvents()
+    assert card.badges.isVisible()
     for badge in card.status_badges.values():
         assert badge.isHidden() or badge.geometry().right() <= card.badges.width()
     card.close()

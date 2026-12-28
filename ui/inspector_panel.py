@@ -6,12 +6,13 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QSizePolicy,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
-from ui.widgets.controls import CollapsibleSection, ModernButton, Toggle
+from ui.widgets.controls import CollapsibleSection, ModernButton
 
 
 class LayerTextEdit(QTextEdit):
@@ -35,7 +36,7 @@ class InspectorPanel(QFrame):
         self.setMinimumWidth(270)
         self.setMaximumWidth(330)
         root = QVBoxLayout(self)
-        root.setContentsMargins(12, 12, 12, 12)
+        root.setContentsMargins(16, 14, 16, 16)
         root.setSpacing(4)
 
         # Document navigation lives on the canvas; output belongs to the header.
@@ -53,8 +54,21 @@ class InspectorPanel(QFrame):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
 
+        self.empty_hint = QLabel("Selecciona una caja en la página para editar su texto.")
+        self.empty_hint.setObjectName("Muted")
+        self.empty_hint.setWordWrap(True)
+        layout.addWidget(self.empty_hint)
+        # Everything about one box; without a box there is nothing to show.
+        self.box_editor = QWidget()
+        outer = layout
+        outer.addWidget(self.box_editor)
+        layout = QVBoxLayout(self.box_editor)
+        layout.setContentsMargins(0, 0, 0, 6)
+        layout.setSpacing(8)
+        self.box_editor.hide()
         self.text_section = QLabel("Texto de la capa")
         self.text_section.setObjectName("WorkflowHeading")
+        self.text_section.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         layout.addWidget(self.text_section)
         self.ocr_source = QLabel("Selecciona una caja para ver su OCR original.")
         self.ocr_source.setObjectName("OCRSource")
@@ -70,20 +84,8 @@ class InspectorPanel(QFrame):
         self.text_editor.setMaximumHeight(150)
         layout.addWidget(self.text_editor)
 
-        auto_row = QHBoxLayout()
-        self.auto_apply = Toggle(True)
-        auto_row.addWidget(self.auto_apply)
-        auto_row.addWidget(QLabel("Aplicar al terminar de escribir"))
-        auto_row.addStretch()
-        layout.addLayout(auto_row)
-
         text_actions = QHBoxLayout()
         text_actions.setSpacing(8)
-        self.apply_button = ModernButton("Aplicar texto", "Primary")
-        self.apply_button.clicked.connect(lambda: self.action_requested.emit("apply_text"))
-        # With automatic application on there is nothing left to press.
-        self.apply_button.hide()
-        self.auto_apply.toggled.connect(lambda on: self.apply_button.setVisible(not on))
         clear = ModernButton("Vaciar")
         clear.clicked.connect(lambda: self.action_requested.emit("clear_text"))
         delete_selected = ModernButton("Eliminar caja", icon_name="trash")
@@ -92,8 +94,8 @@ class InspectorPanel(QFrame):
         delete_selected.clicked.connect(lambda: self.action_requested.emit("delete_selected"))
         text_actions.addWidget(clear, 1)
         text_actions.addWidget(delete_selected, 1)
-        layout.addWidget(self.apply_button)
         layout.addLayout(text_actions)
+        layout = outer
 
         self.page_section = CollapsibleSection("Texto de toda la página", False)
         layout.addWidget(self.page_section)
@@ -116,8 +118,9 @@ class InspectorPanel(QFrame):
             button.clicked.connect(lambda _, value=command: self.action_requested.emit(value))
             transfer_actions.addWidget(button, 1)
         whole.addLayout(transfer_actions)
-        paste_text = ModernButton("Pegar y distribuir texto")
-        paste_text.clicked.connect(lambda: self.action_requested.emit("paste_ai"))
+        paste_text = ModernButton("Pegar traducciones", icon_name="clipboard")
+        paste_text.clicked.connect(lambda: self.action_requested.emit("paste_translation"))
+        paste_text.setToolTip("Reparte el texto copiado entre las cajas, en su orden. No toca el OCR.")
         whole.addWidget(paste_text)
 
         self.boxes_section = CollapsibleSection("Eliminar varias cajas", False)
@@ -144,6 +147,8 @@ class InspectorPanel(QFrame):
 
     def set_layer_text(self, index: int, source: str, translated: str, number: int | None = None) -> None:
         box_number = int(number if number is not None else index + 1)
+        self.empty_hint.hide()
+        self.box_editor.show()
         self.text_section.setText(f"Caja {box_number:02}")
         self.ocr_source.setProperty("kuro_i18n_ignore", bool(source))
         self.ocr_source.setText(
@@ -156,6 +161,8 @@ class InspectorPanel(QFrame):
         self.text_editor.blockSignals(False)
 
     def clear_layer_text(self) -> None:
+        self.box_editor.hide()
+        self.empty_hint.show()
         self.text_section.setText("Texto de la capa")
         self.ocr_source.setProperty("kuro_i18n_ignore", False)
         self.ocr_source.setText("Selecciona una caja para ver su OCR original.")

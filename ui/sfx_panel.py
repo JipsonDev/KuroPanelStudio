@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QFrame, QLabel, QScrollArea, QSpinBox,
+    QComboBox, QFrame, QLabel, QScrollArea, QSpinBox,
     QVBoxLayout, QWidget,
 )
 
 from core.typography_manager import TypographyManager
-from ui.widgets.controls import ModernButton, field_row
+from ui.widgets.controls import ModernButton, Switch, field_row
 
 
 BUILTIN_SFX_PRESETS: dict[str, dict] = {
@@ -34,19 +34,11 @@ class SFXPanel(QScrollArea):
         self._layer_index = -1
 
         content = QFrame(); content.setObjectName("AIPanel"); self.setWidget(content)
-        root = QVBoxLayout(content); root.setContentsMargins(12, 12, 12, 12); root.setSpacing(8)
+        root = QVBoxLayout(content); root.setContentsMargins(16, 14, 16, 16); root.setSpacing(8)
         self.layer_label = QLabel("Selecciona una capa de texto")
         self.layer_label.setObjectName("Muted"); self.layer_label.setWordWrap(True)
         root.addWidget(self.layer_label)
-        self.preset = QComboBox(); self.preset.addItem("Personalizado")
-        self.preset.addItems(BUILTIN_SFX_PRESETS)
-        field_row(root, "Preset", self.preset, 200)
-        self.auto_layout = QCheckBox("Organizar automáticamente dentro de la caja")
-        self.auto_layout.setToolTip(
-            "Conserva saltos manuales; si no existen, equilibra las líneas según la forma de la caja."
-        )
-        root.addWidget(self.auto_layout)
-        self.enabled = QCheckBox("Convertir esta capa en SFX vectorial")
+        self.enabled = Switch("Convertir en SFX vectorial")
         root.addWidget(self.enabled)
         # Nothing below has an effect until the layer is a vector SFX.
         self.vector_options = QFrame(); self.vector_options.setObjectName("DisclosureBody")
@@ -55,7 +47,15 @@ class SFXPanel(QScrollArea):
         self.vector_options.hide()
         self.enabled.toggled.connect(self.vector_options.setVisible)
         outer.addWidget(self.vector_options)
-        self.bezier = QCheckBox("Curva Bézier editable en el lienzo")
+        self.preset = QComboBox(); self.preset.addItem("Personalizado")
+        self.preset.addItems(BUILTIN_SFX_PRESETS)
+        field_row(root, "Forma", self.preset, 176)
+        self.auto_layout = Switch("Acomodar las líneas en la caja")
+        self.auto_layout.setToolTip(
+            "Conserva saltos manuales; si no existen, equilibra las líneas según la forma de la caja."
+        )
+        root.addWidget(self.auto_layout)
+        self.bezier = Switch("Curva Bézier en el lienzo")
         self.bezier.setToolTip("Muestra dos controles morados para modificar el recorrido y su tangente.")
         root.addWidget(self.bezier)
         self.curve = self._field(root, "Arco / curva", -100, 100, " %")
@@ -65,7 +65,7 @@ class SFXPanel(QScrollArea):
         self.expansion = self._field(root, "Expansión", -80, 150, " %")
         self.impact = self._field(root, "Impacto / rotación", -100, 100, " %")
 
-        self.mesh = QCheckBox("Activar malla de deformación 3 × 3")
+        self.mesh = Switch("Malla de deformación 3 × 3")
         self.mesh.setToolTip("Añade cinco nodos naranjas para deformar zonas concretas sin bloquear ancho ni alto.")
         root.addWidget(self.mesh)
         # Legacy numeric offsets remain internal for project compatibility;
@@ -78,32 +78,28 @@ class SFXPanel(QScrollArea):
         reset_perspective.setToolTip("Arrastra las cuatro esquinas del SFX en el lienzo para darle perspectiva")
         reset_perspective.clicked.connect(self._reset_perspective)
         root.addWidget(reset_perspective)
-        self.shape = QCheckBox("Conservar como forma editable")
+        self.shape = Switch("Conservar como forma editable")
         root.addWidget(self.shape)
-        convert = ModernButton("Convertir texto a forma", "Primary")
-        convert.setToolTip("Activa SFX vectorial; el texto sigue siendo editable desde la capa")
-        convert.clicked.connect(self._convert)
-        root.addWidget(convert)
         outer.addStretch()
 
         self._controls = [
             self.enabled, self.auto_layout, self.preset, self.curve, self.wave, self.wave_cycles,
             self.skew, self.expansion, self.impact, self.node_tl, self.node_tr,
             self.node_bl, self.node_br, self.bezier, self.mesh,
-            self.shape, reset_perspective, convert,
+            self.shape, reset_perspective,
         ]
         for widget in self._controls:
             widget.setEnabled(False)
         self.preset.currentTextChanged.connect(self._preset_changed)
         for widget in self._controls:
-            if widget in (self.preset, reset_perspective, convert):
+            if widget in (self.preset, reset_perspective):
                 continue
             signal = getattr(widget, "valueChanged", None) or getattr(widget, "toggled", None)
             signal.connect(self._emit)
 
     @staticmethod
     def _field(layout: QVBoxLayout, label: str, low: int, high: int, suffix: str) -> QSpinBox:
-        field = QSpinBox(); field.setRange(low, high); field.setSuffix(suffix); field.setMinimumHeight(32)
+        field = QSpinBox(); field.setRange(low, high); field.setSuffix(suffix); field.setMinimumHeight(30)
         field_row(layout, label, field)
         return field
 
@@ -162,9 +158,6 @@ class SFXPanel(QScrollArea):
         ):
             field.setValue(int(values.get(key, 0)))
         self._loading = False; self.sfx_changed.emit(self.values())
-
-    def _convert(self) -> None:
-        self.enabled.setChecked(True); self.shape.setChecked(True); self._emit()
 
     def _reset_perspective(self) -> None:
         if self._layer_index < 0:
