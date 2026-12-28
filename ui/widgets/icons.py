@@ -7,6 +7,8 @@ from PySide6.QtCore import QByteArray, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
+from ui.theme import color as color_token
+
 
 PATHS = {
     "text": '<path d="M4 6V4h16v2M12 4v16"/>',
@@ -44,6 +46,7 @@ PATHS = {
     "zoom-out": '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4M8 11h6"/>',
     "maximize": '<path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M3 16v3a2 2 0 0 0 2 2h3"/>',
     "chevron-left": '<path d="m15 18-6-6 6-6"/>', "chevron-right": '<path d="m9 18 6-6-6-6"/>',
+    "strip": '<rect x="2" y="7" width="5.5" height="10" rx="1"/><rect x="9.25" y="7" width="5.5" height="10" rx="1"/><rect x="16.5" y="7" width="5.5" height="10" rx="1"/>',
     "grid": '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
     "list": '<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
     "more": '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
@@ -73,7 +76,7 @@ PATHS = {
 
 
 @lru_cache(maxsize=256)
-def icon(name: str, color: str = "#B4B9C2", size: int = 18) -> QIcon:
+def icon(name: str, color: str = "#556074", size: int = 18) -> QIcon:
     """Return an implicitly-shared icon without rasterizing the SVG again.
 
     Layer lists can request hundreds of identical eye/lock icons while a page
@@ -87,5 +90,16 @@ def icon(name: str, color: str = "#B4B9C2", size: int = 18) -> QIcon:
     pixmap.fill(Qt.transparent)
     painter = QPainter(pixmap)
     renderer.render(painter)
+    painter.end()
+    return QIcon(pixmap)
+
+
+def swatch_icon(value: QColor | str, size: int = 16) -> QIcon:
+    """A colour sample, outlined: a white one would vanish on a pale button."""
+    pixmap = QPixmap(size, size)
+    pixmap.fill(QColor(value))
+    painter = QPainter(pixmap)
+    painter.setPen(QColor(color_token("control")))
+    painter.drawRect(0, 0, size - 1, size - 1)
     painter.end()
     return QIcon(pixmap)

@@ -5,7 +5,6 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from unittest.mock import patch
 from PIL import Image
-from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QWidget
 
@@ -14,9 +13,9 @@ from core.project_manager import Page
 from ui.images_panel import ImagesPanel, ImageListItem
 from ui.layers_panel import LayersPanel
 from ui.main_window import MainWindow
-from ui.sidebar import Sidebar
 from ui.status_bar import StatusBar
 from ui.task_progress import TaskProgress
+from ui.tool_nav import ToolNav
 from ui.topbar import TopBar
 from ui.workspace import EditorWorkspace
 
@@ -78,7 +77,8 @@ def test_thumbnail_queue_loads_newly_visible_pages_after_scrolling(app, tmp_path
     panel.resize(315, 420)
     panel.show()
     app.processEvents()
-    panel.list.scrollToBottom()
+    bar = panel.list.horizontalScrollBar()
+    bar.setValue(bar.maximum())
     for _ in range(30):
         if 29 in panel._loaded_thumbnails:
             break
@@ -121,56 +121,54 @@ def test_pending_page_filters_and_next_navigation(app, tmp_path):
     panel.close()
 
 
-def test_sidebar_has_eight_real_destinations_and_active_gold_icon(app):
-    sidebar = Sidebar()
-    assert [button.tool_name for button in sidebar.buttons] == [
-        "Editar", "Páginas", "Capas", "Procesar", "Guión", "Texto", "Efectos", "SFX"]
-    assert sidebar.width() == 72
-    assert next(button for button in sidebar.buttons if button.tool_name == "Páginas").isChecked()
+def test_tool_bar_has_seven_real_destinations_and_shrinks_to_icons(app):
+    nav = ToolNav()
+    assert [button.tool_name for button in nav.buttons] == [
+        "Capas", "Editar", "Procesar", "Guión", "Texto", "Efectos", "SFX"]
     selected = []
-    sidebar.tool_changed.connect(selected.append)
-    next(button for button in sidebar.buttons if button.tool_name == "Capas").click()
+    nav.tool_changed.connect(selected.append)
+    nav.buttons[0].click()
     assert selected == ["Capas"]
-    sidebar.resize(88, 385)
-    sidebar.show()
+    assert [button.tool_name for button in nav.buttons if button.isChecked()] == ["Capas"]
+    wide = nav.sizeHint().width()
+    nav.set_icon_only(True)
+    assert nav.sizeHint().width() < wide / 1.5
+    assert all(button.accessibleName() and button.toolTip() for button in nav.buttons)
+    nav.close()
+
+
+def test_page_card_shortens_the_name_but_keeps_its_number(app, tmp_path):
+    name = "Guerrero del fuego y de las llamas eternas 017.png"
+    card = ImageListItem(Page(name, tmp_path / "page.png", 1099, 2465))
+    card.show()
     app.processEvents()
-    assert all(button.toolButtonStyle() == Qt.ToolButtonTextUnderIcon for button in sidebar.buttons)
-    assert sidebar.scroll.verticalScrollBar().maximum() > 0
-    sidebar.scroll.ensureWidgetVisible(sidebar.buttons[-1])
-    app.processEvents()
-    assert sidebar.scroll.verticalScrollBar().value() > 0
-    sidebar.close()
+    assert "…" in card.name.text() and card.name.text().endswith("017")
+    assert "1099 × 2465 px" in card.name.toolTip()
+    assert card.name.geometry().right() < card.more.geometry().left()
+    for badge in card.status_badges.values():
+        assert badge.isHidden() or badge.geometry().right() <= card.badges.width()
+    card.close()
 
 
-def test_narrow_page_row_elides_name_without_covering_thumbnail(app, tmp_path):
-    page = Page("01 - Guerrero del fuego y de las llamas eternas.png", tmp_path / "page.png", 1099, 2465)
-    row = ImageListItem(page)
-    row.setFixedSize(185, 88)
-    row.show()
-    app.processEvents()
-    assert row.name.text().endswith("…")
-    assert row.thumbnail.geometry().right() < row.name.geometry().left()
-    assert row.more.isHidden()
-    assert row.badges.isHidden()
-    row.close()
-
-
-def test_page_panel_fits_narrow_dock_after_grid_and_list_switch(app):
-    panel = ImagesPanel([Page("01 - Guerrero del fuego y las llamas eternas.png", None, 1099, 2465)], ImageManager())
-    panel.resize(220, 330)
+def test_page_strip_is_one_row_grid_wraps_and_low_window_shrinks_it(app):
+    pages = [Page(f"p{index:02}.png", None, 800, 1200) for index in range(24)]
+    panel = ImagesPanel(pages, ImageManager())
+    panel.resize(900, panel.height())
     panel.show()
     app.processEvents()
-    assert panel.width() == 220
+    tops = lambda: {panel.list.visualItemRect(panel.list.item(i)).top() for i in range(24)}
+    strip = panel.height()
+    assert len(tops()) == 1
+    assert panel.list.horizontalScrollBar().maximum() > 0
     panel.grid_button.click()
-    panel.list_button.click()
     app.processEvents()
-    row = panel.list.itemWidget(panel.list.item(0))
-    assert row.width() <= panel.list.viewport().width()
-    assert row.thumbnail.geometry().right() < row.name.geometry().left()
-    assert row.more.isHidden()
-    # The status letters stay, and whole, at the narrowest panel.
-    assert row.badges.isVisible()
-    assert row.badges.geometry().right() <= row.width()
+    assert len(tops()) > 1
+    assert panel.height() > strip
+    panel.list_button.click()
+    panel.set_short(True)
+    app.processEvents()
+    assert panel.height() < strip
+    assert len(tops()) == 1
     panel.close()
 
 
@@ -180,8 +178,7 @@ def test_layers_scroll_in_compact_workspace_without_row_overlap(app):
     workspace.resize(720, 440)
     workspace.adapt_to_width(720)
     workspace.show()
-    workspace.dock.setCurrentWidget(workspace.assets)
-    workspace.assets.setCurrentIndex(1)
+    workspace.show_panel(workspace.layers_scroll)
     app.processEvents()
     assert workspace.layers_scroll.verticalScrollBar().maximum() > 0
     assert layers.original_layer.geometry().bottom() < layers.clean_layer.geometry().top()
@@ -225,7 +222,7 @@ def test_empty_layers_offer_detection_and_menu_actions_keep_working(app):
     layers.close()
 
 
-def test_sidebar_tracks_the_open_document_tools_and_inspector(app, tmp_path, monkeypatch):
+def test_tool_bar_tracks_the_open_document_tools_and_inspector(app, tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     with (patch.object(MainWindow, "_offer_recovery"),
           patch.object(MainWindow, "_import_legacy_profiles_async"),
@@ -234,17 +231,17 @@ def test_sidebar_tracks_the_open_document_tools_and_inspector(app, tmp_path, mon
         window.resize(720, 540)
         window.show()
         app.processEvents()
-        active = lambda: next(button.tool_name for button in window.sidebar.buttons if button.isChecked())
+        active = lambda: next(button.tool_name for button in window.tool_nav.buttons if button.isChecked())
         assert active() == "Procesar"
         assert window.canvas_shell.panel_button.accessibleName()
         window.canvas_shell.panel_button.click()
         assert window.workspace.dock.isHidden()
-        window.sidebar._select("Editar")
+        window.tool_nav._select("Editar")
         assert not window.workspace.dock.isHidden()
         assert window.workspace.dock.currentWidget() is window.inspector_scroll
         assert active() == "Editar"
-        window.sidebar._select("Capas")
-        assert window.workspace.dock.currentWidget() is window.workspace.assets
+        window.tool_nav._select("Capas")
+        assert window.workspace.dock.currentWidget() is window.workspace.layers_scroll
         assert active() == "Capas"
         window.workspace.dock.setCurrentWidget(window.tool_panel)
         assert active() == "Procesar"

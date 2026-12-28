@@ -16,7 +16,7 @@ import numpy as np
 
 from PySide6.QtCore import QFile, QFileSystemWatcher, QPoint, QThreadPool, QTimer, Qt
 from PySide6.QtGui import QAction, QGuiApplication, QImage, QKeySequence
-from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QLineEdit, QPlainTextEdit, QTextEdit, QDialog, QHBoxLayout, QMainWindow, QMessageBox, QProgressDialog, QScrollArea, QSplitter, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QLineEdit, QPlainTextEdit, QTextEdit, QDialog, QMainWindow, QMessageBox, QProgressDialog, QScrollArea, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
 from core.cleaning_process_manager import CleaningProcessManager
 from core.app_updater import ReleaseUpdater, UpdateInfo, check_available_update
@@ -74,7 +74,7 @@ from ui.font_utils import configure_searchable_font_combo, register_profile_font
 from ui.inspector_panel import InspectorPanel
 from ui.layers_panel import LayersPanel
 from ui.project_selection_dialog import ProjectSelectionDialog
-from ui.sidebar import Sidebar
+from ui.tool_nav import ToolNav
 from ui.status_bar import StatusBar
 from ui.script_panel import ScriptPanel
 from ui.settings_dialog import SettingsDialog
@@ -450,11 +450,8 @@ class MainWindow(QMainWindow):
         self.task_progress = TaskProgress()
         self.task_progress.cancel_requested.connect(self._cancel_current_task)
         root_layout.addWidget(self.task_progress)
-        body = QHBoxLayout()
-        body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(0)
-        self.sidebar = Sidebar()
-        body.addWidget(self.sidebar)
+        self.tool_nav = ToolNav()
+        self.topbar.set_navigation(self.tool_nav)
         self.ai_panel = AIOptionsPanel()
         self.ai_panel.setMinimumWidth(280)
         self.ai_panel.set_configuration(self.settings.data)
@@ -506,23 +503,20 @@ class MainWindow(QMainWindow):
         self.canvas_shell.panel_toggle_requested.connect(
             lambda: workspace.set_dock_collapsed(not workspace.dock_collapsed)
         )
-        body.addWidget(workspace, 1)
-        root_layout.addLayout(body, 1)
+        root_layout.addWidget(workspace, 1)
         self.status = StatusBar()
         self.task_progress.active_changed.connect(self.status.set_busy)
         self.status.set_refresh_interval(self.resource_policy.status_interval_ms)
         root_layout.addWidget(self.status)
         self.setCentralWidget(root)
         self.workspace = workspace
-        self.sidebar.tool_changed.connect(self._sidebar_changed)
-        self.workspace.dock.currentChanged.connect(self._sync_sidebar_from_dock)
-        self.workspace.assets.currentChanged.connect(self._sync_sidebar_from_assets)
-        self.tool_panel.currentChanged.connect(self._sync_sidebar_from_dock)
+        self.tool_nav.tool_changed.connect(self._tool_changed)
+        self.workspace.dock.currentChanged.connect(self._sync_tool_from_dock)
+        self.tool_panel.currentChanged.connect(self._sync_tool_from_dock)
         # Another panel has its fixed action elsewhere: notices make room for it.
-        for signal in (self.workspace.dock.currentChanged, self.tool_panel.currentChanged,
-                       self.workspace.assets.currentChanged):
+        for signal in (self.workspace.dock.currentChanged, self.tool_panel.currentChanged):
             signal.connect(lambda *_: QTimer.singleShot(0, self, self._layout_toasts))
-        self.sidebar.set_current("Procesar")
+        self.tool_nav.set_tool("Procesar")
         self.ai_panel.action_requested.connect(self._handle_action)
         self.ai_panel.mode_changed.connect(self._ai_mode_changed)
         self.ai_panel.provider_changed.connect(self._save_provider_selection)
@@ -752,21 +746,15 @@ class MainWindow(QMainWindow):
         if hasattr(self, "canvas_shell"):
             self.canvas_shell.canvas.delete_selected_regions()
 
-    def _sidebar_changed(self, tool: str) -> None:
-        if tool in {"Páginas", "Capas"}:
-            self.workspace.set_focus_mode(False)
-            self.workspace.set_dock_collapsed(False)
-            self.workspace.assets.setCurrentIndex(0 if tool == "Páginas" else 1)
-            if self.workspace.compact:
-                self.workspace.dock.setCurrentWidget(self.workspace.assets)
-            self.sidebar.set_current(tool)
+    def _tool_changed(self, tool: str) -> None:
+        if tool == "Capas":
+            self.workspace.show_panel(self.workspace.layers_scroll)
+            self.tool_nav.set_tool(tool)
             return
         if tool == "Editar":
-            self.workspace.set_focus_mode(False)
-            self.workspace.set_dock_collapsed(False)
-            self.workspace.dock.setCurrentWidget(self.inspector_scroll)
+            self.workspace.show_panel(self.inspector_scroll)
             self.canvas_shell.canvas.clear_sfx_nodes()
-            self.sidebar.set_current(tool)
+            self.tool_nav.set_tool(tool)
             return
         self.workspace.show_tools()
         if hasattr(self, "canvas_shell") and tool != "SFX":
@@ -787,25 +775,21 @@ class MainWindow(QMainWindow):
         elif tool == "SFX":
             self.tool_panel.setCurrentWidget(self.sfx_panel)
             self._layer_selected(self.layers.current_index())
-        self.sidebar.set_current(tool)
+        self.tool_nav.set_tool(tool)
 
-    def _sync_sidebar_from_assets(self, _index: int) -> None:
-        if not self.workspace.compact or self.workspace.dock.currentWidget() is self.workspace.assets:
-            self.sidebar.set_current("Capas" if self.workspace.assets.currentIndex() else "Páginas")
-
-    def _sync_sidebar_from_dock(self, _index: int) -> None:
+    def _sync_tool_from_dock(self, _index: int) -> None:
         current = self.workspace.dock.currentWidget()
-        if current is self.workspace.assets:
-            self._sync_sidebar_from_assets(self.workspace.assets.currentIndex())
+        if current is self.workspace.layers_scroll:
+            self.tool_nav.set_tool("Capas")
         elif current is self.inspector_scroll:
             self.canvas_shell.canvas.clear_sfx_nodes()
-            self.sidebar.set_current("Editar")
+            self.tool_nav.set_tool("Editar")
         else:
             destination = {
                 self.script_panel: "Guión", self.text_panel: "Texto",
                 self.effects_panel: "Efectos", self.sfx_panel: "SFX",
             }.get(self.tool_panel.currentWidget(), "Procesar")
-            self.sidebar.set_current(destination)
+            self.tool_nav.set_tool(destination)
 
     def _handle_action(self, action: str) -> None:
         if action == "toggle_focus":
@@ -5400,7 +5384,7 @@ class MainWindow(QMainWindow):
             return
         selected = [item.region for item in self.canvas_shell.canvas._regions if item.isSelected()]
         if not selected:
-            self._toast("Selecciona una caja", "Haz clic en una caja del lienzo y elige Caja seleccionada.")
+            self._toast("Selecciona una caja", "Haz clic en una caja del lienzo y abre Editar.")
             return
         self._prepare_clean_mask(selected)
 
@@ -6504,24 +6488,23 @@ class MainWindow(QMainWindow):
         if not self._active_toasts:
             return
         # Never over the page (a wide toast hid the box being painted) nor over
-        # the tabs and the main action of the tools: at the foot of the page
-        # list, or above the fixed action when that list is not on screen.
-        assets, dock = self.workspace.assets, self.workspace.dock
-        beside_pages = not self.workspace.compact and assets.isVisible()
-        anchor = assets if beside_pages else dock if dock.isVisible() else self
-        origin = anchor.mapTo(self, QPoint(0, 0)) if anchor is not self else QPoint(0, 0)
-        width = max(180, min(300, anchor.width() - 16))
-        left = min(origin.x() + (anchor.width() - width) // 2, self.width() - width - 8) if anchor is not self else 8
-        bottom = origin.y() + anchor.height() - 8
-        footer = self.ai_panel.action_footer
-        if anchor is dock and footer.isVisible():
-            bottom = min(bottom, footer.mapTo(self, QPoint(0, 0)).y() - 8)
-        if anchor is self:
-            bottom -= self.status.height()
+        # the tools: in a row at the right end of the page strip. Without the
+        # strip, stacked in the lower left corner.
+        strip = self.images_panel
+        if strip.isVisible():
+            origin = strip.mapTo(self, QPoint(0, 0))
+            right, bottom = origin.x() + strip.width(), origin.y() + strip.height() - 8
+            width = max(220, min(300, (strip.width() - 24) // 2))
+            for toast in reversed(self._active_toasts):
+                toast.fit(width)
+                toast.place(right - width, max(8, bottom - toast.height()))
+                right -= width + 8
+            return
+        bottom = self.height() - self.status.height() - 8
         for toast in reversed(self._active_toasts):
-            toast.fit(width)
+            toast.fit(300)
             bottom -= toast.height()
-            toast.place(max(8, left), max(8, bottom))
+            toast.place(12, max(8, bottom))
             bottom -= 6
 
     def _remove_toast(self, toast: ToastNotification) -> None:
@@ -6540,9 +6523,7 @@ class MainWindow(QMainWindow):
                 self._remove_toast(current)
         toast = ToastNotification(title, detail, self, semantic_kind)
         self._active_toasts.append(toast)
-        # Without the page list they sit over the tools, so only the last one.
-        limit = 1 if self.workspace.compact else 2
-        while len(self._active_toasts) > limit:
+        while len(self._active_toasts) > 2:
             self._remove_toast(self._active_toasts[0])
         toast.adjustSize()
         toast.dismissed.connect(lambda current=toast: self._remove_toast(current))

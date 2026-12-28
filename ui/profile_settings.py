@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontDatabase
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
     QInputDialog, QLabel, QLineEdit, QListWidget, QMessageBox, QPlainTextEdit,
@@ -17,7 +17,7 @@ from ui.font_utils import (
     font_families, invalidate_font_cache, select_font_family,
 )
 from ui.theme import color
-from ui.widgets.icons import icon
+from ui.widgets.icons import icon, swatch_icon
 
 
 class ProfileSettingsWidget(QWidget):
@@ -875,9 +875,7 @@ class ProfileSettingsWidget(QWidget):
         color = QColor(self.font_color.text())
         if not color.isValid():
             color = QColor("#111111")
-        swatch = QPixmap(16, 16)
-        swatch.fill(color)
-        self.font_color_button.setIcon(QIcon(swatch))
+        self.font_color_button.setIcon(swatch_icon(color))
 
     def _style_option_changed(self, *_args) -> None:
         self._update_preview(self.family.currentText())

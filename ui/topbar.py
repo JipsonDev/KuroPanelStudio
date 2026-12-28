@@ -16,7 +16,7 @@ class TopBar(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("TopBar")
-        self.setFixedHeight(48)
+        self.setFixedHeight(60)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(20, 0, 12, 0)
         layout.setSpacing(4)
@@ -26,9 +26,10 @@ class TopBar(QFrame):
         logo.setFixedSize(32, 32)
         logo_path = Path(__file__).resolve().parents[1] / "assets/sample/kuro-logo.png"
         logo.setPixmap(QPixmap(str(logo_path)).scaled(28, 28, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                       if logo_path.exists() else icon("logo", color("gold"), 28).pixmap(QSize(28, 28)))
+                       if logo_path.exists() else icon("logo", color("accent"), 28).pixmap(QSize(28, 28)))
         layout.addWidget(logo)
         brand_box = QFrame()
+        self.brand_box = brand_box
         brand_layout = QVBoxLayout(brand_box)
         brand_layout.setContentsMargins(8, 0, 20, 0)
         brand_layout.setSpacing(1)
@@ -76,6 +77,9 @@ class TopBar(QFrame):
         self.export_button.setMenu(self.export_menu)
         layout.addWidget(self.export_button)
         layout.addStretch(1)
+        self._navigation_index = layout.count()
+        self.navigation = None
+        layout.addStretch(1)
         self.history_buttons = {}
         for icon_name, action, tip in (("undo", "undo", "Deshacer (Ctrl+Z)"), ("redo", "redo", "Rehacer (Ctrl+Y)")):
             button = ModernButton("", "HeaderNav", icon_name=icon_name)
@@ -112,8 +116,19 @@ class TopBar(QFrame):
     def set_focus_mode(self, enabled: bool) -> None:
         self.focus_button.setChecked(enabled)
 
+    def set_navigation(self, navigation: QWidget) -> None:
+        """Put the tools in the middle, between the document and the app actions."""
+        self.navigation = navigation
+        self.layout().insertWidget(self._navigation_index, navigation)
+
     def adapt_to_width(self, width: int) -> None:
         self.subtitle.hide()
-        self.brand.setText("KuroPanel" if width < 900 else "KuroPanel Studio")
-        self.focus_button.setText("")
-        self.save_button.setText("" if width < 900 else "Guardar")
+        self.brand.setText("KuroPanel Studio" if width >= 1500 else "KuroPanel")
+        # The tools keep their names the longest: the document actions are three
+        # well-known icons with a tooltip.
+        self.brand_box.setVisible(width >= 1060 or width < 980)
+        for button, text in ((self.open_button, "Abrir"), (self.save_button, "Guardar"), (self.export_button, "Exportar")):
+            button.setText(text if width >= 1260 else "")
+            button.setAccessibleName(text)
+        if self.navigation is not None:
+            self.navigation.set_icon_only(width < 980)

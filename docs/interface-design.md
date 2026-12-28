@@ -1,7 +1,7 @@
 # Diseño y estructura del editor
 
-El editor organiza el trabajo alrededor del lienzo. Usa superficies carbón,
-selección dorada y confirmaciones verdes; los colores, medidas y animaciones
+El editor organiza el trabajo alrededor del lienzo. Usa paneles
+blancos sobre gris, selección azul y confirmaciones verdes; los colores, medidas y animaciones
 están en [DESIGN.md](../DESIGN.md).
 Las capturas provienen de la ventana Qt real con una página de muestra original.
 
@@ -9,15 +9,13 @@ Las capturas provienen de la ventana Qt real con una página de muestra original
 
 ## Distribución
 
-- Una barra lateral de ocho destinos permite pasar entre Editar, Páginas,
-  Capas, Procesar, Guión, Texto, Efectos y SFX. **Páginas y Capas** comparten
-  un panel a la izquierda; la segunda fila de pestañas se eliminó porque
-  repetía esos accesos. **Editar** abre el Inspector; **Procesar** abre OCR,
-  Traducir y Limpiar. La selección lateral sigue la pestaña o herramienta activa.
-- Páginas ofrece miniaturas que se decodifican en segundo plano, vista de lista
-  o cuadrícula, búsqueda, filtro por rotulación y orden inverso. La selección
+- La barra de herramientas del centro de la cabecera tiene siete destinos: Capas,
+  Editar, Procesar, Guión, Texto, Efectos y SFX. Cada uno abre su panel a la
+  derecha. **Editar** abre el Inspector; **Procesar** abre OCR, Traducir y Limpiar.
+- Las páginas forman una tira bajo el lienzo, siempre visible. Las miniaturas se
+  decodifican en segundo plano. Se pueden ver en una fila o en varias, buscar,
+  filtrar por estado e invertir. La rueda del ratón recorre la tira. La selección
   conserva el índice real del capítulo al invertir el orden.
-- **Herramientas e Inspector** comparten pestañas a la derecha.
 - OCR, Traducir y Limpiar mantienen la misma jerarquía: estado, proveedor,
   alcance, acción principal y tarjetas de ajustes. Cada tarjeta alinea icono,
   título y descripción; los tres modos permanecen visibles arriba.
@@ -27,23 +25,18 @@ Las capturas provienen de la ventana Qt real con una página de muestra original
   plegables; los controles de revisión aparecen al preparar una máscara.
 - La limpieza distingue «Preparar limpieza» para revisar una página o globo de
   «Limpiar capítulo», que ejecuta el procesamiento del capítulo directamente.
-- Por debajo de 1180 píxeles de ancho, Páginas y Capas pasan a la pestaña
-  **Documento** del panel derecho. Se conservan los mismos widgets y su estado.
-- En esa distribución, el botón de panel del lienzo oculta o recupera el panel
-  derecho. Al seleccionar Páginas, Capas o Procesar desde la barra lateral, el
-  panel vuelve a abrirse. Esto permite revisar páginas pequeñas con un lienzo
-  más ancho sin activar el modo de enfoque completo.
-- En ventanas bajas la barra lateral conserva icono y nombre en cada destino;
-  se desplaza verticalmente para alcanzar los ocho sin superponerlos.
+- Por debajo de 1180 píxeles de ancho, el botón de panel del lienzo oculta o
+  recupera el panel derecho. Al elegir una herramienta, el panel vuelve a abrirse.
+- Al estrechar la ventana, las acciones de la cabecera pasan a icono con nombre
+  accesible y descripción emergente; por debajo de 980 píxeles, también las
+  herramientas. En ventanas bajas la tira de páginas muestra tarjetas más pequeñas.
 - Capas usa desplazamiento vertical en ventanas bajas. La opacidad individual
   ocupa una segunda línea dentro de cada capa y sigue siendo editable. La
   acción **Renombrar** permanece visible y **Más** agrupa duplicar, mostrar,
   bloquear, ordenar y eliminar con nombres claros. Sin cajas de texto, el panel
   ofrece **Detectar cajas** en cuanto hay una página abierta.
-- Los nombres largos de página se acortan visualmente, conservando el nombre
-  completo en la descripción emergente. Los estados secundarios se ocultan si
-  la fila no tiene ancho suficiente. El panel puede reducirse a 220 píxeles sin
-  que el pie o el filtro obliguen a recortar las miniaturas.
+- Los nombres largos de página se acortan por el centro para conservar el número;
+  el nombre completo y las dimensiones están en la descripción emergente.
 - Las tareas largas muestran una barra de progreso real con operación, porcentaje,
   página y etapa, tiempo y resultado o error. **Cancelar** detiene la tarea
   cuando esta comprueba la señal de cancelación; los resultados cancelados no
@@ -79,6 +72,7 @@ Las capturas provienen de la ventana Qt real con una página de muestra original
 | --- | --- |
 | `ui/workspace.py` | Distribución adaptable, paneles y modo de enfoque. |
 | `ui/welcome_panel.py` | Bienvenida, acciones de apertura y recepción de rutas. |
+| `ui/tool_nav.py` | Barra de herramientas de la cabecera. |
 | `ui/topbar.py` | Acciones principales y adaptación de la cabecera. |
 | `ui/main_window.py` | Conexión de las acciones con las operaciones del editor. |
 | `ui/canvas_view.py` | Lienzo y cambio entre bienvenida y página cargada. |
@@ -86,7 +80,7 @@ Las capturas provienen de la ventana Qt real con una página de muestra original
 | `ui/layers_panel.py` | Filas de capas y opacidad con distribución adaptable. |
 | `ui/ai_panel.py` | Herramientas OCR y de limpieza con ajustes plegables. |
 | `ui/task_progress.py` | Progreso de tareas y errores visibles. |
-| `assets/styles/dark_theme.qss` | Paleta, espaciado y estados visuales compartidos. |
+| `assets/styles/theme.qss` | Paleta, espaciado y estados visuales compartidos. |
 
 La hoja de estilos sustituye las sucesivas sobreescrituras de colores por reglas
 agrupadas para controles, paneles, capas, mensajes y bienvenida.

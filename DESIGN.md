@@ -1,30 +1,39 @@
 # KuroPanel Studio: interfaz de edición
 
-Esta mejora conserva el logo y el acento dorado de KuroPanel y simplifica el
-editor existente. El modo es **Operate**: leer el capítulo, detectar cajas,
-limpiar y rotular. El contenido del lienzo tiene prioridad sobre los controles.
+El modo es **Operate**: leer el capítulo, detectar cajas, limpiar y rotular. El
+contenido del lienzo tiene prioridad sobre los controles.
+
+## Estructura
+
+De arriba abajo: cabecera con el documento, las herramientas y la configuración;
+página y panel de la herramienta; tira de páginas; estado.
+
+- Las siete herramientas (Capas, Editar, Procesar, Guión, Texto, Efectos, SFX)
+  están en una barra en el centro de la cabecera y cambian el panel derecho.
+- Las páginas del capítulo quedan siempre a la vista bajo el lienzo. No son una
+  herramienta: no ocupan el panel ni hay que ir a buscarlas.
+- El lienzo y el panel son dos superficies redondeadas con 12 px entre ellas.
 
 ## Sistema visual
 
-Los colores viven en `ui/theme.py`. La hoja `assets/styles/dark_theme.qss` los
+Los colores viven en `ui/theme.py`. La hoja `assets/styles/theme.qss` los
 escribe como `@nombre` y los controles dibujados a mano usan `color("nombre")`.
 No se escriben colores sueltos en los paneles.
 
-- **Superficies**, de la más honda a la más alta: `bg0` lienzo y campos, `bg1`
-  cabecera, barra lateral y estado, `bg2` paneles, `bg3` botones, `bg4` menús y
-  avisos, `bg5` pulsado. La altura se expresa con el tono, no con cajas dentro
-  de cajas. Solo lo que flota lleva borde.
+- **Superficies**: `bg1` gris de la ventana, `bg2` paneles, tarjetas y menús
+  blancos, `canvas` el gris más oscuro donde se apoya la página, `bg0` campos,
+  `bg3` botones, `bg4` y `bg5` encima de ellos. Solo lo que flota lleva borde.
 - **Texto**: `text`, `text2`, `text3`, todos con contraste AA en cada superficie.
-- **Dorado `#E7BC64`**: una acción principal por panel, y la selección
-  (`selected` de fondo e icono dorado). La segunda acción en importancia usa
-  el papel `Accent`: botón neutro con el icono dorado.
+- **Azul `#1D56E8`** (`accent`): una acción principal por panel, y la selección
+  (`selected` de fondo). La segunda acción en importancia usa el papel
+  `Accent`: botón neutro con el icono azul.
 - **Estados**: `success`, `warning`, `error`, siempre con texto o icono.
 - Segoe UI 12 px, 11 px para lo secundario, 15 px para títulos de panel y
   22 px para el inicio y los diálogos. Etiquetas en minúscula, sin mayúsculas.
-- Radio de 4 px en insignias, 6 px en controles y 8 px en lo que flota.
-  Espaciado de 4/8/12/16 px.
-- Cabecera de 48 px, navegación lateral de 72 px, estado de 28 px. En ventana
-  compacta, Documento se integra en el panel.
+- Radio de 4 px en insignias, 8 px en controles, 10 px en tarjetas y 14 px en
+  paneles. Espaciado de 4/8/12/16 px.
+- Cabecera de 60 px y estado de 28 px. Al estrechar la ventana, primero pasan a
+  icono Abrir, Guardar y Exportar; por debajo de 980 px, también las herramientas.
 - Un valor corto va en la misma línea que su nombre (`field_row`).
 
 ## Movimiento
@@ -34,7 +43,7 @@ No se escriben colores sueltos en los paneles.
 | Qué | Duración | Para qué |
 | --- | --- | --- |
 | Pasar el ratón por un botón | 90 ms | se puede pulsar |
-| Indicador de la barra lateral | 160 ms | adónde fuiste |
+| Herramienta activa | 140 ms | adónde fuiste |
 | OCR, Traducir, Limpiar | 140 ms | qué paso está activo |
 | Interruptor | 120 ms | confirma el cambio |
 | Abrir una sección | 140 ms | de dónde sale el contenido |

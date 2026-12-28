@@ -352,7 +352,7 @@ class AIOptionsPanel(QScrollArea):
             else:
                 button.setText("Configurar OCR" if mode == "ocr" else "Configurar traducción")
                 glyph = "settings"
-            button.setIcon(icon(glyph, color("on_gold"), 18))
+            button.setIcon(icon(glyph, color("on_accent"), 18))
             button.setToolTip(reason if not ready else "")
             getattr(self, f"{mode}_scope").setEnabled(ready)
 

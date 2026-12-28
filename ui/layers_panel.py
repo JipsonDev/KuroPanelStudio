@@ -188,7 +188,7 @@ class ImageLayerItem(QFrame):
         self.eye.setIcon(icon("eye" if self.visible else "eye-off", color("text2"), 16))
         self.eye.setToolTip("Ocultar capa" if self.visible else "Mostrar capa")
         if hasattr(self, "lock_button"):
-            self.lock_button.setIcon(icon("lock" if self.locked else "unlock", color("gold" if self.locked else "text2"), 16))
+            self.lock_button.setIcon(icon("lock" if self.locked else "unlock", color("accent" if self.locked else "text2"), 16))
             self.lock_button.setToolTip("Desbloquear capa" if self.locked else "Bloquear capa")
         restyle(self)
 
@@ -319,7 +319,7 @@ class LayerItem(QFrame):
     def _refresh_buttons(self) -> None:
         self.eye.setIcon(icon("eye" if self.visible else "eye-off", color("text2"), 16))
         self.eye.setToolTip("Ocultar capa" if self.visible else "Mostrar capa")
-        self.lock_button.setIcon(icon("lock" if self.locked else "unlock", color("gold" if self.locked else "text2"), 16))
+        self.lock_button.setIcon(icon("lock" if self.locked else "unlock", color("accent" if self.locked else "text2"), 16))
         self.lock_button.setToolTip("Desbloquear geometría" if self.locked else "Bloquear geometría")
 
     def _toggle_visibility(self) -> None:

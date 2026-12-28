@@ -167,7 +167,7 @@ class TaskProgress(QFrame):
         if self.property("state") == state:
             return
         self.setProperty("state", state)
-        self.bar.set_tint({"error": "error", "warning": "warning", "done": "success"}.get(state, "gold"))
+        self.bar.set_tint({"error": "error", "warning": "warning", "done": "success"}.get(state, "accent"))
         style = self.style()
         for widget in (self, self.label, self.alert_icon, self.bar):
             style.unpolish(widget)

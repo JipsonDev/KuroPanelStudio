@@ -32,7 +32,7 @@ class ButtonFeedback:
 
     _hover = 0.0
     _ring = False
-    _radius = 6
+    _radius = 8
 
     def _set_hover(self, value: float) -> None:
         self._hover = value
@@ -71,25 +71,28 @@ class ButtonFeedback:
         painter.setRenderHint(QPainter.Antialiasing)
         area = QRectF(self.rect())
         if self._hover or pressed:
-            gold = self.objectName() == "Primary"
-            wash = QColor(0, 0, 0, 40) if pressed else QColor(255, 255, 255, int((44 if gold else 16) * self._hover))
+            # Lighter over a filled button, darker over a pale one.
+            filled = self.objectName() == "Primary" or (self.isCheckable() and self.objectName() == "NavButton" and self.isChecked())
+            wash = QColor(255, 255, 255, int(38 * self._hover)) if filled else QColor(27, 34, 48, int(16 * self._hover))
+            if pressed:
+                wash = QColor(27, 34, 48, 46)
             painter.setPen(Qt.NoPen)
             painter.setBrush(wash)
             painter.drawRoundedRect(area, self._radius, self._radius)
         if ring:
             painter.setBrush(Qt.NoBrush)
             if self.objectName() == "Primary":
-                painter.setPen(QPen(QColor(color("on_gold")), 2))
+                painter.setPen(QPen(QColor(color("on_accent")), 2))
                 painter.drawRoundedRect(area.adjusted(3, 3, -3, -3), self._radius - 2, self._radius - 2)
             else:
-                painter.setPen(QPen(QColor(color("gold")), 2))
+                painter.setPen(QPen(QColor(color("accent")), 2))
                 painter.drawRoundedRect(area.adjusted(1, 1, -1, -1), self._radius, self._radius)
         painter.end()
 
 
 class ModernButton(ButtonFeedback, QPushButton):
-    # Icon colour by role: dark on gold, gold on the quieter main action.
-    _ICON_COLORS = {"Primary": "on_gold", "Coral": "on_gold", "Accent": "gold"}
+    # Icon colour by role: white on blue, blue on the quieter main action.
+    _ICON_COLORS = {"Primary": "on_accent", "Coral": "on_accent", "Accent": "accent"}
 
     def __init__(self, text: str = "", role: str = "", parent: QWidget | None = None, icon_name: str | None = None) -> None:
         super().__init__(text, parent)
@@ -260,35 +263,41 @@ class DisclosureHeader(ButtonFeedback, QToolButton):
     """Header row of a collapsible section."""
 
 
-class SidebarButton(ButtonFeedback, QToolButton):
+class NavButton(ButtonFeedback, QToolButton):
+    """A destination of the tool bar: icon and name, or only the icon."""
+
     selected = Signal(str)
+    _radius = 9
 
     def __init__(self, icon_name: str, text: str) -> None:
         super().__init__()
         self.tool_name = text
         self.icon_name = icon_name
-        self.setObjectName("SidebarButton")
+        self.setObjectName("NavButton")
         self.setText(text)
-        self.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+        self.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.setCheckable(True)
         self.setAccessibleName(text)
-        self.setFixedSize(64, 56)
+        self.setFixedHeight(36)
         self.setToolTip(text)
-        self.setIcon(icon(icon_name, color("text2"), 20))
-        self.setIconSize(QSize(20, 20))
+        self.setIconSize(QSize(18, 18))
         self.setCursor(Qt.PointingHandCursor)
+        self.set_active(False)
         self.clicked.connect(lambda: self.selected.emit(self.tool_name))
 
     def set_active(self, active: bool) -> None:
         self.setChecked(active)
-        self.setObjectName("SidebarActive" if active else "SidebarButton")
-        self.setIcon(icon(self.icon_name, color("gold" if active else "text2"), 20))
-        self.style().unpolish(self)
-        self.style().polish(self)
+        self.setIcon(icon(self.icon_name, color("on_accent" if active else "text2"), 18))
+
+    def set_icon_only(self, icon_only: bool) -> None:
+        self.setToolButtonStyle(Qt.ToolButtonIconOnly if icon_only else Qt.ToolButtonTextBesideIcon)
 
 
 class SegmentedTrack(QWidget):
     """Track of a segmented control: a thumb slides under the chosen button."""
+
+    track, thumb = "bg4", "bg2"
+    radius, inset = 8, 3
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -324,10 +333,10 @@ class SegmentedTrack(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(color("bg0")))
-        painter.drawRoundedRect(QRectF(self.rect()), 7, 7)
-        painter.setBrush(QColor(color("bg5")))
-        painter.drawRoundedRect(self._thumb, 5, 5)
+        painter.setBrush(QColor(color(self.track)))
+        painter.drawRoundedRect(QRectF(self.rect()), self.radius, self.radius)
+        painter.setBrush(QColor(color(self.thumb)))
+        painter.drawRoundedRect(self._thumb, self.radius - self.inset, self.radius - self.inset)
 
 
 class Toggle(QWidget):
@@ -390,12 +399,12 @@ class Toggle(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
-        off, on = QColor(color("control")), QColor(color("gold"))
+        off, on = QColor(color("control")), QColor(color("accent"))
         step = self._position
         track = QColor.fromRgbF(*(
             low + (high - low) * step for low, high in zip(off.getRgbF()[:3], on.getRgbF()[:3])
         ))
-        knob = QColor(color("on_gold")) if step > 0.5 else QColor(color("text"))
+        knob = QColor(color("on_accent"))
         if not self.isEnabled():
             track.setAlpha(100)
             knob.setAlpha(150)
@@ -416,7 +425,7 @@ class SmoothProgressBar(QProgressBar):
         super().__init__(parent)
         self._shown = 0.0
         self._sweep = 0.0
-        self._tint = "gold"
+        self._tint = "accent"
         self.setTextVisible(False)
         self._loop = QTimer(self)
         self._loop.setInterval(33)

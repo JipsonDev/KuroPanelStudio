@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox, QColorDialog, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QScrollArea, QSlider, QSpinBox, QVBoxLayout, QWidget,
@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 
 from core.typography_manager import TypographyManager
 from ui.widgets.controls import ModernButton, SectionTitle, field_row
+from ui.widgets.icons import swatch_icon
 
 
 BUILTIN_EFFECT_PRESETS = {
@@ -202,7 +203,7 @@ class TextEffectsPanel(QScrollArea):
             "gradient_end": "Final", "glow_color": "Resplandor",
             "stroke2_color": "Trazo exterior", "shadow_color": "Sombra",
         }[key]
-        swatch = QPixmap(16, 16); swatch.fill(QColor(self._colors[key])); button.setIcon(QIcon(swatch))
+        button.setIcon(swatch_icon(self._colors[key]))
         button.setText(f"  {label}  {self._colors[key]}")
 
     def set_layer(self, index: int, style: dict, selected_count: int = 1) -> None:

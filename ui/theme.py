@@ -11,35 +11,36 @@ from pathlib import Path
 _ASSETS = Path(__file__).resolve().parent.parent / "assets"
 
 COLORS = {
-    # Surfaces, from the canvas up to what floats over the panels.
-    "bg0": "#121315",
-    "bg1": "#18191C",
-    "bg2": "#1E2023",
-    "bg3": "#26282C",
-    "bg4": "#2F3237",
-    "bg5": "#383B41",
-    "selected": "#332C1E",
+    # Grey room, white panels: the page sits on the darker grey of the canvas.
+    "canvas": "#DADFE8",
+    "bg0": "#F5F7FA",
+    "bg1": "#E9ECF1",
+    "bg2": "#FFFFFF",
+    "bg3": "#EDF0F5",
+    "bg4": "#E3E8F0",
+    "bg5": "#CDD4DF",
+    "selected": "#E4ECFF",
     # Lines: the divider is decorative, the control border has 3:1 contrast.
-    "divider": "#2C2F34",
-    "float_border": "#3A3E45",
-    "control": "#6E747F",
+    "divider": "#E1E5EC",
+    "float_border": "#CBD2DD",
+    "control": "#8791A3",
     # Text.
-    "text": "#F2F3F5",
-    "text2": "#B4B9C2",
-    "text3": "#969CA7",
-    "disabled": "#7A818D",
-    # Accent: one gold action per panel, and the selection.
-    "gold": "#E7BC64",
-    "gold_hover": "#F0CC82",
-    "gold_press": "#D3A74F",
-    "on_gold": "#17181A",
+    "text": "#1B2230",
+    "text2": "#4F5A6E",
+    "text3": "#566175",
+    "disabled": "#8F98A8",
+    # Accent: one blue action per panel, and the selection.
+    "accent": "#1D56E8",
+    "accent_hover": "#3B6FF2",
+    "accent_press": "#1746C4",
+    "on_accent": "#FFFFFF",
     # States.
-    "success": "#7CC79A",
-    "success_bg": "#1D3328",
-    "warning": "#F2A04B",
-    "error": "#FF8F7A",
-    "error_bg": "#3A2320",
-    "info": "#8FB8E0",
+    "success": "#0B7343",
+    "success_bg": "#DDF3E7",
+    "warning": "#9A4C00",
+    "error": "#B92C17",
+    "error_bg": "#FCE4DF",
+    "info": "#1D56E8",
 }
 
 
@@ -48,7 +49,7 @@ def color(name: str) -> str:
 
 
 def stylesheet() -> str:
-    source = (_ASSETS / "styles" / "dark_theme.qss").read_text(encoding="utf-8")
+    source = (_ASSETS / "styles" / "theme.qss").read_text(encoding="utf-8")
     # The path goes in last: an «@» in the install folder is not a colour. It is
     # absolute so the icons load whatever folder the program starts from.
     source = re.sub(r"@(?!icons\b)([a-z][a-z0-9_]*)", lambda match: COLORS[match[1]], source)

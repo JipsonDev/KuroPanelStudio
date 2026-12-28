@@ -41,7 +41,7 @@ editores de manga/manhua ni con los proveedores de modelos o APIs compatibles.
 [Interfaz simplificada, ubicación de comandos y YOLO por capítulo](docs/interface-and-chapter-yolo.md).
 
 La cabecera reúne las acciones de archivo y exportación. El lienzo conserva
-zoom, comparación y navegación; **Caja seleccionada** concentra la edición de
+zoom, comparación y navegación; **Editar** concentra la edición de
 texto. Los ajustes secundarios permanecen plegados para dejar más espacio al
 capítulo.
 
@@ -50,7 +50,7 @@ capítulo.
 | Abrir carpeta, proyecto editable o PSD/PSB | **Abrir**, en la cabecera |
 | Guardar el proyecto `.mseproj` | **Guardar** o `Ctrl+S` |
 | Detectar cajas, leer OCR, traducir y limpiar | **Procesar** |
-| Corregir el texto de una caja | **Editar → Caja seleccionada** |
+| Corregir el texto de una caja | **Editar** |
 | Exportar página, capítulo o tira continua | **Exportar**, en la cabecera |
 | Elegir PNG, JPG, WEBP o PSD para páginas | **Exportar → Formato de página** |
 | Configurar el logo y su reparto | **Menú de aplicación → Marca de agua** |

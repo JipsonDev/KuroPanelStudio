@@ -199,7 +199,6 @@ def test_reaching_enough_masks_is_announced_once(window):
 
 
 def test_a_ready_mask_does_not_take_the_keyboard_from_someone_typing(window):
-    window._sidebar_changed("Páginas")
     window.activateWindow()
     field = window.images_panel.findChild(QLineEdit)
     field.setFocus()

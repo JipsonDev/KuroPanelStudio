@@ -1,31 +1,33 @@
 """Workspace composition and responsive panel placement, independent of editing logic."""
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QScrollArea, QSplitter, QTabWidget
+from PySide6.QtWidgets import QScrollArea, QSplitter, QTabWidget, QVBoxLayout, QWidget
 
 
-class EditorWorkspace(QSplitter):
+class EditorWorkspace(QWidget):
+    """Canvas and tool panel side by side, with the page strip below both."""
+
     focus_changed = Signal(bool)
     dock_collapsed_changed = Signal(bool)
 
+    COMPACT_WIDTH = 1180
+    SHORT_HEIGHT = 600
+    DOCK_WIDTH = 340
+
     def __init__(self, pages, layers, canvas, tools, inspector, parent=None):
-        super().__init__(Qt.Horizontal, parent)
-        self.setObjectName("WorkspaceSplitter")
-        self.setChildrenCollapsible(False)
-        self.setHandleWidth(4)
-        self.assets = QTabWidget()
-        self.assets.setObjectName("AssetsTabs")
-        # The sidebar already switches these views; a second tab row only
-        # duplicates navigation and steals vertical space from the page list.
-        self.assets.tabBar().hide()
-        self.assets.setMinimumWidth(220)
-        self.assets.setMaximumWidth(300)
-        self.assets.addTab(pages, "Páginas")
+        super().__init__(parent)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(12, 0, 12, 0)
+        root.setSpacing(4)
+        self.splitter = QSplitter(Qt.Horizontal)
+        self.splitter.setObjectName("WorkspaceSplitter")
+        self.splitter.setChildrenCollapsible(False)
+        # The handle is the gap between the two rounded surfaces.
+        self.splitter.setHandleWidth(12)
         self.layers_scroll = QScrollArea()
         self.layers_scroll.setObjectName("LayersScroll")
         self.layers_scroll.setWidgetResizable(True)
         self.layers_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.layers_scroll.setWidget(layers)
-        self.assets.addTab(self.layers_scroll, "Capas")
         self.dock = QTabWidget()
         self.dock.setObjectName("WorkspaceDock")
         self.dock.setAttribute(Qt.WA_StyledBackground, True)
@@ -33,19 +35,21 @@ class EditorWorkspace(QSplitter):
         self.dock.setMaximumWidth(370)
         self.dock.addTab(tools, "Herramientas")
         self.dock.addTab(inspector, "Caja seleccionada")
+        self.dock.addTab(self.layers_scroll, "Capas")
+        # The tool bar at the top already names and switches these views.
+        self.dock.tabBar().hide()
         self.tools = tools
-        self.addWidget(self.assets)
-        self.addWidget(canvas)
-        self.addWidget(self.dock)
-        self.setStretchFactor(0, 0)
-        self.setStretchFactor(1, 1)
-        self.setStretchFactor(2, 0)
-        self.setSizes([260, 800, 330])
+        self.pages = pages
+        self.splitter.addWidget(canvas)
+        self.splitter.addWidget(self.dock)
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(1, 0)
+        root.addWidget(self.splitter, 1)
+        root.addWidget(pages)
         self.compact = False
         self.focus_mode = False
         self.dock_collapsed = False
-        self._compact_open_sizes = [760, 350]
-        self._saved_sizes = {}
+        self._open_sizes = None
         self._initial_split_applied = False
 
     def showEvent(self, event):
@@ -54,47 +58,45 @@ class EditorWorkspace(QSplitter):
             self._initial_split_applied = True
             QTimer.singleShot(0, self._apply_initial_split)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        # A low window keeps the page readable by giving up the status row.
+        if hasattr(self.pages, "set_short"):
+            self.pages.set_short(self.height() < self.SHORT_HEIGHT)
+
     def _apply_initial_split(self):
-        if not self.compact and self.width() > 1180:
-            self.setSizes([260, max(350, self.width() - 602), 330])
+        width = 300 if self.compact else self.DOCK_WIDTH
+        self.splitter.setSizes([max(300, self.splitter.width() - width - 12), width])
 
     def adapt_to_width(self, width):
-        compact = width < 1180
+        compact = width < self.COMPACT_WIDTH
         if compact == self.compact:
             return
-        if not self.focus_mode:
-            self._saved_sizes[self.compact] = (
-                self._compact_open_sizes if self.compact and self.dock_collapsed else self.sizes()
-            )
         self.compact = compact
-        if compact:
-            self.assets.setMaximumWidth(16777215)
-            self.dock.addTab(self.assets, "Documento")
-        else:
-            if self.dock_collapsed:
-                self.dock_collapsed = False
-                self.dock_collapsed_changed.emit(False)
-            self.dock.removeTab(self.dock.indexOf(self.assets))
-            self.insertWidget(0, self.assets)
-            self.assets.setMaximumWidth(300)
+        if not compact and self.dock_collapsed:
+            self.dock_collapsed = False
             self.dock.setVisible(not self.focus_mode)
-        if not compact:
-            self.assets.setVisible(not self.focus_mode)
-        if not self.focus_mode:
-            self.setSizes(self._saved_sizes.get(compact, [760, 350] if compact else [300, 760, 355]))
+            self.dock_collapsed_changed.emit(False)
+
+    def _store_sizes(self):
+        if self.dock.isVisible():
+            self._open_sizes = self.splitter.sizes()
+
+    def _restore_sizes(self):
+        if self._open_sizes:
+            self.splitter.setSizes(self._open_sizes)
 
     def set_focus_mode(self, enabled):
         enabled = bool(enabled)
         if enabled == self.focus_mode:
             return
         if enabled:
-            self._saved_sizes[self.compact] = self.sizes()
+            self._store_sizes()
         self.focus_mode = enabled
         self.dock.setVisible(not enabled and not self.dock_collapsed)
-        if not self.compact:
-            self.assets.setVisible(not enabled)
+        self.pages.setVisible(not enabled)
         if not enabled:
-            self.setSizes(self._saved_sizes.get(self.compact, [760, 350] if self.compact else [300, 760, 355]))
+            self._restore_sizes()
         self.focus_changed.emit(enabled)
 
     def set_dock_collapsed(self, collapsed: bool) -> None:
@@ -102,14 +104,17 @@ class EditorWorkspace(QSplitter):
         if not self.compact or collapsed == self.dock_collapsed:
             return
         if collapsed:
-            self._compact_open_sizes = self.sizes()
+            self._store_sizes()
         self.dock_collapsed = collapsed
         self.dock.setVisible(not collapsed and not self.focus_mode)
         if not collapsed and not self.focus_mode:
-            self.setSizes(self._compact_open_sizes)
+            self._restore_sizes()
         self.dock_collapsed_changed.emit(collapsed)
 
-    def show_tools(self):
+    def show_panel(self, panel):
         self.set_focus_mode(False)
         self.set_dock_collapsed(False)
-        self.dock.setCurrentWidget(self.tools)
+        self.dock.setCurrentWidget(panel)
+
+    def show_tools(self):
+        self.show_panel(self.tools)

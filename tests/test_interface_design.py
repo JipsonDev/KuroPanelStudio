@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from ui import motion
 from ui.ai_panel import AIOptionsPanel
-from ui.sidebar import Sidebar
+from ui.tool_nav import ToolNav
 from ui.theme import COLORS, stylesheet
 from ui.widgets.controls import (
     CollapsibleSection, ElidedText, ModernButton, SmoothProgressBar, StatusBadge, ToastNotification,
@@ -50,10 +50,10 @@ def test_stylesheet_has_every_token_and_icon():
 
 
 def test_text_is_readable_on_every_surface():
-    for surface in ("bg0", "bg1", "bg2", "bg3", "bg4", "selected"):
+    for surface in ("canvas", "bg0", "bg1", "bg2", "bg3", "bg4", "selected"):
         for text in ("text", "text2", "text3"):
             assert _contrast(COLORS[text], COLORS[surface]) >= 4.5, (text, surface)
-    assert _contrast(COLORS["on_gold"], COLORS["gold"]) >= 4.5
+    assert _contrast(COLORS["on_accent"], COLORS["accent"]) >= 4.5
     assert _contrast(COLORS["control"], COLORS["bg2"]) >= 3
 
 
@@ -106,14 +106,14 @@ def test_progress_reports_the_real_value_while_it_glides(app, moving):
     assert not bar._loop.isActive()
 
 
-def test_rail_and_mode_markers_follow_the_selection(app, still):
-    rail = Sidebar()
-    rail.show()
+def test_tool_and_mode_markers_follow_the_selection(app, still):
+    nav = ToolNav()
+    nav.show()
     app.processEvents()
-    rail.set_current("Texto")
-    button = next(item for item in rail.buttons if item.tool_name == "Texto")
-    assert button.geometry().top() <= rail.indicator.y() <= button.geometry().bottom()
-    rail.close()
+    nav.set_tool("Texto")
+    button = next(item for item in nav.buttons if item.tool_name == "Texto")
+    assert nav._thumb.toRect() == button.geometry()
+    nav.close()
     panel = AIOptionsPanel()
     panel.resize(330, 600)
     panel.show()

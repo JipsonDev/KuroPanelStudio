@@ -27,25 +27,16 @@ def workspace(app):
     layout.close()
 
 
-def test_compact_layout_keeps_document_and_edited_text(workspace, app):
-    assets = workspace.assets
-    assert assets.tabBar().isHidden()
-    assets.setCurrentIndex(1)
+def test_pages_stay_below_and_every_width_keeps_the_edited_text(workspace, app):
+    assert workspace.dock.tabBar().isHidden()
     for width in (1000, 1400, 800, 1300):
         workspace.adapt_to_width(width)
         app.processEvents()
-        assert workspace.assets is assets
-        assert assets.currentIndex() == 1
         assert workspace.tools.text() == "Conservar este texto"
-        assert workspace.count() == (2 if width < 1180 else 3)
-        assert workspace.dock.count() == (3 if width < 1180 else 2)
-        if width < 1180:
-            workspace.dock.setCurrentWidget(assets)
-            app.processEvents()
-            assert assets.isVisible()
-        else:
-            assert workspace.widget(0) is assets
-            assert assets.isVisible()
+        assert workspace.splitter.count() == 2
+        assert workspace.dock.count() == 3
+        assert workspace.pages.isVisible()
+        assert workspace.pages.geometry().top() >= workspace.splitter.geometry().bottom()
 
 
 def test_focus_can_cross_breakpoint_and_recover_tools(workspace, app):
@@ -53,36 +44,37 @@ def test_focus_can_cross_breakpoint_and_recover_tools(workspace, app):
     workspace.focus_changed.connect(states.append)
     workspace.set_focus_mode(True)
     assert workspace.dock.isHidden()
-    assert workspace.assets.isHidden()
+    assert workspace.pages.isHidden()
     workspace.adapt_to_width(800)
     workspace.adapt_to_width(1400)
     workspace.show_tools()
     app.processEvents()
     assert not workspace.dock.isHidden()
-    assert not workspace.assets.isHidden()
+    assert not workspace.pages.isHidden()
     assert workspace.dock.currentWidget() is workspace.tools
     assert states == [True, False]
 
 
 def test_focus_restores_splitter_proportions(workspace, app):
-    workspace.setSizes([255, 815, 318])
-    sizes = workspace.sizes()
+    workspace.splitter.setSizes([1058, 306])
+    sizes = workspace.splitter.sizes()
     workspace.set_focus_mode(True)
     app.processEvents()
     workspace.set_focus_mode(False)
     app.processEvents()
-    assert all(abs(a - b) <= 2 for a, b in zip(sizes, workspace.sizes()))
+    assert all(abs(a - b) <= 2 for a, b in zip(sizes, workspace.splitter.sizes()))
 
 
-def test_compact_document_dock_can_collapse_and_reopen(workspace, app):
+def test_compact_tool_panel_can_collapse_and_reopen(workspace, app):
     workspace.adapt_to_width(720)
-    workspace.resize(650, 500)
+    workspace.resize(690, 500)
     app.processEvents()
-    before = workspace.widget(0).width()
+    canvas = workspace.splitter.widget(0)
+    before = canvas.width()
     workspace.set_dock_collapsed(True)
     app.processEvents()
     assert workspace.dock.isHidden()
-    assert workspace.widget(0).width() > before
+    assert canvas.width() > before
     workspace.show_tools()
     app.processEvents()
     assert not workspace.dock.isHidden()

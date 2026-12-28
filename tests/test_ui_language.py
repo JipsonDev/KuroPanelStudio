@@ -165,8 +165,8 @@ def test_main_window_reads_saved_english_language(tmp_path, monkeypatch):
     window = MainWindow()
     try:
         assert window.topbar.subtitle.text() == "Manhua editing workspace"
-        assert window.sidebar.buttons[1].tool_name == "Páginas"
-        assert window.sidebar.buttons[1].text() == "Pages"
+        assert window.tool_nav.buttons[0].tool_name == "Capas"
+        assert window.tool_nav.buttons[0].text() == "Layers"
         assert window.images_panel.filter.itemText(3) == "Translation pending"
         assert window.images_panel.filter.itemData(3) == "Pendiente traducción"
         assert window.ai_panel.ocr_scope.itemText(1) == "Current page"
@@ -195,10 +195,10 @@ def test_settings_switches_language_live_and_saves_it(tmp_path, monkeypatch):
         dialog.accept()
 
     try:
-        for language, expected in (("en", "Pages"), ("es", "Páginas")):
+        for language, expected in (("en", "Layers"), ("es", "Capas")):
             QTimer.singleShot(0, lambda value=language: choose(value))
             window.open_settings()
-            assert window.sidebar.buttons[1].text() == expected
+            assert window.tool_nav.buttons[0].text() == expected
             assert window.settings.data["general"]["ui_language"] == language
             assert SettingsManager(window.settings.path).data["general"]["ui_language"] == language
             assert window.settings.data["translate"]["target_language"] == "ES"

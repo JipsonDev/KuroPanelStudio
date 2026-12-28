@@ -2,15 +2,16 @@
 
 ## Sin publicar
 
-- **Interfaz rediseñada.** Superficies más oscuras y planas para que destaque la página, un solo dorado por panel (la acción principal), controles y casillas nuevos y textos en minúscula en lugar de mayúsculas. Todo sigue en el mismo sitio y con los mismos atajos.
-- **Más sitio para trabajar**: cabecera, barra de progreso y barra de estado más bajas, y los valores numéricos de Texto, Efectos, SFX y Marca de agua van en una sola línea.
-- **El estado de cada página (D, O, L, T, R) se ve siempre** en la lista. Antes desaparecía con el ancho normal del panel.
-- **Microinteracciones**: el indicador de la barra lateral y el de OCR, Traducir y Limpiar se deslizan, las secciones se despliegan, el progreso avanza sin saltos y Guardar responde con una marca. Se desactivan si Windows tiene apagados los efectos de animación o con el perfil *Bajo consumo*.
+- **Interfaz nueva, clara y con otra estructura.** Las herramientas pasan a una barra arriba, las páginas del capítulo quedan siempre a la vista en una tira bajo el lienzo y el panel derecho muestra la herramienta elegida. Paneles blancos redondeados, azul para lo seleccionado y la acción principal. Los comandos y atajos hacen lo mismo que antes.
+- **Capas** está ahora en la barra de herramientas y se abre a la derecha.
+- **El estado de cada página (D, O, L, T, R) se ve siempre** en su tarjeta, y la miniatura llena la tarjeta también en páginas muy largas. La tira se puede ampliar a varias filas.
+- Los valores numéricos de Texto, Efectos, SFX y Marca de agua van en una sola línea.
+- **Microinteracciones**: la herramienta activa y OCR, Traducir y Limpiar se deslizan, las secciones se despliegan, el progreso avanza sin saltos y Guardar responde con una marca. Se desactivan si Windows tiene apagados los efectos de animación o con el perfil *Bajo consumo*.
 - Corregido: en Capas, el ojo y el candado podían quedar fuera del panel, y «Abrir» parecía seleccionado al iniciar.
 - **Reparar un borrado con menos clics.** La máscara roja se puede ampliar y recortar ahí mismo: *Añadir* (M), ya activo al abrirla, y *Quitar* (N). Con Alt haces lo contrario durante un trazo, Intro aplica, Esc cancela y Ctrl+Z deshace el último trazo. En el control de calidad, *Aceptar caja* pasa a la siguiente pendiente.
 - **Ctrl + clic selecciona varias cajas** en la página. Antes borraba la caja; para borrar usa Supr o el menú de la caja.
 - **La fuente del proyecto (diálogo, grito…) está arriba en Texto**, sin abrir ninguna sección.
-- **Los avisos ya no tapan OCR, Traducir y Limpiar**: salen al pie de la lista de páginas.
+- **Los avisos ya no tapan OCR, Traducir y Limpiar**: salen al final de la tira de páginas.
 - **Reentrenar la IA de borrado con tus máscaras.** Con 30 máscaras corregidas se activa el botón en *Limpiar → Motor de limpieza*. Se hace en tu equipo, solo se usa si mejora en cajas que no vio al aprender y se puede volver a la original.
 - **Aprende de tus correcciones de typeo.** Cuando corriges igual tres cajas parecidas (tipo de globo, fuente, tamaño, mayúsculas, color o contorno), **Texto** lo sugiere en las demás: *Aplicar*, *En el capítulo* o *Ignorar*. Con cinco que coincidan se aplica solo al traducir. Nunca cambia lo que elegiste a mano, y Ctrl+Z también retira lo aprendido.
 - **Aprende cuánto margen necesita el borrado.** Si añades máscara alrededor de las letras en varias cajas, las siguientes máscaras salen más anchas (hasta 6 px en globos lisos, sin tocar el contorno, y 3 px sobre dibujo).

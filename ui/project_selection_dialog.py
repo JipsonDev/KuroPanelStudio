@@ -137,7 +137,7 @@ class ProjectSelectionDialog(QDialog):
         all_entries = self._all_entries()
         all_item = QListWidgetItem(f"Todos los proyectos   {len(all_entries)}")
         all_item.setData(Qt.UserRole, ALL_TYPES)
-        all_item.setIcon(icon("grid", color("gold"), 15))
+        all_item.setIcon(icon("grid", color("accent"), 15))
         self.categories.addItem(all_item)
         for project_type in self.manager.project_types():
             count = len(self.manager.projects(project_type))

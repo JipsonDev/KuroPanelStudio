@@ -784,7 +784,7 @@ class CanvasView(QGraphicsView):
         self._brush_cursor.setVisible(False)
         self.scene.addItem(self._brush_cursor)
         self.setRenderHint(QPainter.SmoothPixmapTransform)
-        self.setBackgroundBrush(QColor(theme_color("bg0")))
+        self.setBackgroundBrush(QColor(theme_color("canvas")))
         self.setDragMode(QGraphicsView.NoDrag)
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
         self.setViewportUpdateMode(QGraphicsView.MinimalViewportUpdate)
@@ -4073,10 +4073,14 @@ class CanvasShell(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("CanvasShell")
+        self._narrow = False
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 6, 8, 8)
-        layout.setSpacing(6)
-        toolbar = QHBoxLayout()
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(8)
+        tools = QFrame()
+        tools.setObjectName("CanvasToolbar")
+        toolbar = QHBoxLayout(tools)
+        toolbar.setContentsMargins(4, 3, 4, 3)
         toolbar.setSpacing(2)
         self.canvas = CanvasView()
         for label, icon_name, tip, action in (("", "zoom-in", "Acercar", lambda: self.active_view().zoom_in()), ("", "zoom-out", "Alejar", lambda: self.active_view().zoom_out()), ("Ajustar", None, "Ajustar imagen", lambda: self.active_view().fit_image())):
@@ -4085,6 +4089,7 @@ class CanvasShell(QFrame):
             button.setToolTip(tip)
             button.setAccessibleName(tip)
             button.setFixedHeight(28)
+            if label: self.fit_button = button
             if action: button.clicked.connect(action)
             toolbar.addWidget(button)
         self.zoom_label = ModernButton("100%")
@@ -4120,7 +4125,6 @@ class CanvasShell(QFrame):
         self.export_strip_button.clicked.connect(self.export_strip_requested.emit)
         # Export scopes are grouped together in the document header.
         self.export_strip_button.hide()
-        toolbar.addStretch()
         self.panel_button = ModernButton("", icon_name="layers")
         self.panel_button.setObjectName("CanvasTool")
         self.panel_button.setFixedSize(34, 28)
@@ -4128,20 +4132,6 @@ class CanvasShell(QFrame):
         self.panel_button.setToolTip("Ocultar panel para ampliar el lienzo")
         self.panel_button.clicked.connect(self.panel_toggle_requested)
         self.panel_button.hide()
-        toolbar.addWidget(self.panel_button)
-        layout.addLayout(toolbar)
-        self.welcome = WelcomePanel()
-        self.welcome.path_dropped.connect(self.canvas.folder_dropped)
-        stage = QWidget()
-        self.stage_layout = QStackedLayout(stage)
-        self.stage_layout.setContentsMargins(0, 0, 0, 0)
-        self.stage_layout.addWidget(self.welcome)
-        self.stage_layout.addWidget(self.canvas)
-        self.canvas.page_available.connect(lambda ready: self.stage_layout.setCurrentWidget(
-            self.canvas if ready else self.welcome))
-        layout.addWidget(stage, 1)
-        footer = QHBoxLayout()
-        footer.addStretch()
         pager = QFrame()
         pager.setObjectName("PagerGroup")
         navigation = QHBoxLayout(pager)
@@ -4165,9 +4155,23 @@ class CanvasShell(QFrame):
         self.page_label.setAlignment(Qt.AlignCenter)
         navigation.addWidget(self.page_label)
         navigation.addWidget(self.next_button)
-        footer.addWidget(pager)
-        footer.addStretch()
-        layout.addLayout(footer)
+        # One row for tools and pager leaves the rest of the height to the page.
+        header = QHBoxLayout()
+        header.addWidget(tools)
+        header.addStretch()
+        header.addWidget(pager)
+        header.addWidget(self.panel_button)
+        layout.addLayout(header)
+        self.welcome = WelcomePanel()
+        self.welcome.path_dropped.connect(self.canvas.folder_dropped)
+        stage = QWidget()
+        self.stage_layout = QStackedLayout(stage)
+        self.stage_layout.setContentsMargins(0, 0, 0, 0)
+        self.stage_layout.addWidget(self.welcome)
+        self.stage_layout.addWidget(self.canvas)
+        self.canvas.page_available.connect(lambda ready: self.stage_layout.setCurrentWidget(
+            self.canvas if ready else self.welcome))
+        layout.addWidget(stage, 1)
         self.canvas.zoom_changed.connect(lambda value: self.zoom_label.setText(f"{value}%"))
 
     def active_view(self):
@@ -4179,6 +4183,17 @@ class CanvasShell(QFrame):
         self.strip_button.blockSignals(False)
         self.zoom_label.setText(f"{round(self.canvas.transform().m11() * 100)}%")
         self.strip_mode_changed.emit(enabled)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        # A narrow canvas swaps the two long names for icons instead of cutting them.
+        narrow = self.width() < 540
+        if narrow != self._narrow:
+            self._narrow = narrow
+            for button, text, glyph in ((self.fit_button, "Ajustar", "maximize"), (self.strip_button, "Tira continua", "strip")):
+                button.setText("" if narrow else text)
+                button.setAccessibleName(text)
+                button.setIcon(icon(glyph) if narrow else QIcon())
 
     def set_compact_controls(self, compact: bool) -> None:
         self.compare_button.setText("" if compact else "Comparar")

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QPixmap
+from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QFrame,
                                QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSpinBox,
                                QSizePolicy, QVBoxLayout, QWidget)
@@ -11,7 +11,8 @@ from ui.font_utils import (
     FontFamilyModel, commit_font_combo_text, configure_searchable_font_combo,
     select_font_family,
 )
-from ui.widgets.controls import CollapsibleSection, ModernButton, SectionTitle, field_row
+from ui.widgets.controls import CollapsibleSection, ModernButton, field_row
+from ui.widgets.icons import swatch_icon
 
 
 class TextOptionsPanel(QScrollArea):
@@ -481,7 +482,7 @@ class TextOptionsPanel(QScrollArea):
             return
         label = button.property("color_label")
         button.setText(f"{label}  {value}")
-        swatch = QPixmap(16, 16); swatch.fill(QColor(value)); button.setIcon(QIcon(swatch))
+        button.setIcon(swatch_icon(value))
         button.setStyleSheet("text-align:left;")
 
     def set_presets(self, presets: dict[str, dict]) -> None:

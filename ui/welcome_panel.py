@@ -8,7 +8,7 @@ from ui.widgets.controls import ModernButton
 
 
 class DropZone(QFrame):
-    """Dashed outline that turns gold while a folder is held over it."""
+    """Dashed outline that turns blue while a folder is held over it."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -25,7 +25,7 @@ class DropZone(QFrame):
         super().paintEvent(event)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        cold, hot = QColor(color("control")), QColor(color("gold"))
+        cold, hot = QColor(color("control")), QColor(color("accent"))
         line = QColor.fromRgbF(*(
             low + (high - low) * self._heat for low, high in zip(cold.getRgbF()[:3], hot.getRgbF()[:3])
         ))
