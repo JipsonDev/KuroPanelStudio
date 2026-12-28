@@ -174,7 +174,8 @@ def test_page_strip_is_one_row_grid_wraps_and_low_window_shrinks_it(app):
 
 def test_layers_scroll_in_compact_workspace_without_row_overlap(app):
     layers = LayersPanel()
-    workspace = EditorWorkspace(QLabel("Páginas"), layers, QWidget(), QLabel("Herramientas"), QWidget())
+    # The real page strip: its height is what leaves the layers short of room.
+    workspace = EditorWorkspace(ImagesPanel([], ImageManager()), layers, QWidget(), QLabel("Herramientas"), QWidget())
     workspace.resize(720, 440)
     workspace.adapt_to_width(720)
     workspace.show()
