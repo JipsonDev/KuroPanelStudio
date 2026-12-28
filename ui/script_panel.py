@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QTextCursor
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFrame, QHBoxLayout, QLabel,
@@ -10,8 +10,9 @@ from PySide6.QtWidgets import (
 )
 
 from core.workflow_status import page_workflow_status
-from ui.widgets.controls import CollapsibleSection, ElidedText, ModernButton, PanelHeading, Switch
-from ui.widgets.icons import icon
+from ui.widgets.controls import (
+    CollapsibleSection, ElidedText, EmptyFilter, LinkedRow, ModernButton, PanelHeading, Switch, restyle,
+)
 
 
 class AutoResizingTextEdit(QPlainTextEdit):
@@ -19,6 +20,8 @@ class AutoResizingTextEdit(QPlainTextEdit):
 
     editing_finished = Signal()
     tab_jump_requested = Signal(bool)  # forward (True) or backward (False)
+    focused = Signal()
+    cancelled = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -43,20 +46,30 @@ class AutoResizingTextEdit(QPlainTextEdit):
             self.tab_jump_requested.emit(True)
             event.accept()
             return
+        if event.key() == Qt.Key_Escape:
+            self.cancelled.emit()
         super().keyPressEvent(event)
+
+    def focusInEvent(self, event) -> None:
+        super().focusInEvent(event)
+        # Coming back to the window is not choosing this line.
+        if event.reason() not in (Qt.ActiveWindowFocusReason, Qt.PopupFocusReason):
+            self.focused.emit()
 
     def focusOutEvent(self, event) -> None:
         super().focusOutEvent(event)
         self.editing_finished.emit()
 
 
-class DialogueScriptCard(QFrame):
+class DialogueScriptCard(LinkedRow, QFrame):
     """Side-by-side card presenting original OCR text and editable translation."""
 
     selected = Signal(str)
     text_changed = Signal(str, str)
     tab_next_requested = Signal(str, bool)
     translate_requested = Signal(str)
+    source_edited = Signal(str, str)
+    hovered = Signal(str, bool)
 
     def __init__(self, region: dict, index: int, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -87,21 +100,37 @@ class DialogueScriptCard(QFrame):
 
         header_row.addStretch()
 
-        self.btn_focus = ModernButton("", "LayerEye", icon_name="mouse-pointer")
-        self.btn_focus.setToolTip("Centrar en el lienzo")
-        self.btn_focus.setFixedSize(26, 24)
-        self.btn_focus.clicked.connect(lambda: self.selected.emit(self.region_id))
-        header_row.addWidget(self.btn_focus)
+        self.btn_source = ModernButton("", "LayerEye", icon_name="edit")
+        self.btn_source.setToolTip("Corregir el texto original (OCR)")
+        self.btn_source.setAccessibleName("Corregir el texto original (OCR)")
+        self.btn_source.setFixedSize(26, 24)
+        self.btn_source.clicked.connect(self.edit_source)
+        header_row.addWidget(self.btn_source)
+
+        self.btn_translate = ModernButton("", "LayerEye", icon_name="languages")
+        self.btn_translate.setToolTip("Traducir solo esta caja")
+        self.btn_translate.setAccessibleName("Traducir solo esta caja")
+        self.btn_translate.setFixedSize(26, 24)
+        self.btn_translate.clicked.connect(lambda: self.translate_requested.emit(self.region_id))
+        header_row.addWidget(self.btn_translate)
 
         self.btn_copy = ModernButton("", "LayerEye", icon_name="copy")
         self.btn_copy.setToolTip("Copiar traducción")
+        self.btn_copy.setAccessibleName("Copiar traducción")
+        self.btn_copy.confirmed.connect(lambda: self._show_actions(self.underMouse()))
         self.btn_copy.setFixedSize(26, 24)
         self.btn_copy.clicked.connect(self._copy_translation)
         header_row.addWidget(self.btn_copy)
 
         layout.addLayout(header_row)
         # They wait for the pointer without moving the line.
-        for button in (self.btn_focus, self.btn_copy):
+        # The half of a balloon read in the next page has no text of its own.
+        self._actions = [self.btn_translate, self.btn_copy]
+        if region.get("seam_child"):
+            self.btn_source.hide()
+        else:
+            self._actions.insert(0, self.btn_source)
+        for button in self._actions:
             keep = button.sizePolicy()
             keep.setRetainSizeWhenHidden(True)
             button.setSizePolicy(keep)
@@ -109,13 +138,15 @@ class DialogueScriptCard(QFrame):
 
         # Original source text box (OCR reference)
         orig_text = str(region.get("text", "")).strip()
-        if orig_text:
-            self.orig_box = QLabel(orig_text)
-            self.orig_box.setProperty("kuro_i18n_ignore", True)
-            self.orig_box.setWordWrap(True)
-            self.orig_box.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            self.orig_box.setObjectName("ScriptOriginal")
-            layout.addWidget(self.orig_box)
+        self.orig_box = QLabel(orig_text)
+        self.orig_box.setProperty("kuro_i18n_ignore", True)
+        self.orig_box.setWordWrap(True)
+        self.orig_box.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.orig_box.setObjectName("ScriptOriginal")
+        self.orig_box.setVisible(bool(orig_text))
+        self.orig_box.installEventFilter(self)
+        layout.addWidget(self.orig_box)
+        self.source_editor: AutoResizingTextEdit | None = None
 
         # Editable target translation text
         trans_text = str(
@@ -124,6 +155,7 @@ class DialogueScriptCard(QFrame):
         self.editor = AutoResizingTextEdit()
         self.editor.setPlainText(trans_text)
         self.editor.textChanged.connect(self._on_text_changed)
+        self.editor.focused.connect(self._select)
         self.editor.tab_jump_requested.connect(lambda fwd: self.tab_next_requested.emit(self.region_id, fwd))
         # Its text lines up with the original above; its frame shows only in use.
         editor_row = QHBoxLayout()
@@ -132,20 +164,81 @@ class DialogueScriptCard(QFrame):
         editor_row.addWidget(self.editor)
         layout.addLayout(editor_row)
 
+    def _show_actions(self, shown: bool) -> None:
+        for button in self._actions:
+            button.setVisible(shown or button.is_confirming())
+        self.btn_copy.setEnabled(bool(self.editor.toPlainText().strip()))
+        self.btn_translate.setEnabled(bool(self.orig_box.text()))
+
     def enterEvent(self, event) -> None:
-        self.btn_focus.show()
-        self.btn_copy.show()
+        self._show_actions(True)
+        self.hovered.emit(self.region_id, True)
         super().enterEvent(event)
 
     def leaveEvent(self, event) -> None:
-        self.btn_focus.hide()
-        self.btn_copy.hide()
+        self._show_actions(False)
+        self.hovered.emit(self.region_id, False)
         super().leaveEvent(event)
+
+    def _select(self) -> None:
+        if not self.property("active"):
+            self.selected.emit(self.region_id)
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton:
+            self.selected.emit(self.region_id)
+        super().mousePressEvent(event)
+
+    def eventFilter(self, watched, event) -> bool:
+        if watched is self.orig_box and event.type() == QEvent.MouseButtonPress:
+            self._select()
+        elif watched is self.orig_box and event.type() == QEvent.MouseButtonDblClick:
+            self.edit_source()
+            return True
+        return super().eventFilter(watched, event)
+
+    def edit_source(self) -> None:
+        """Turn the original into a field until it is accepted or cancelled."""
+        if self.source_editor is not None or self.btn_source not in self._actions:
+            return
+        self._select()
+        editor = self.source_editor = AutoResizingTextEdit()
+        editor.setObjectName("ScriptSourceEditor")
+        editor.setPlaceholderText("Texto original")
+        editor.setToolTip("Ctrl+Intro guarda · Esc cancela")
+        editor.setPlainText(self.orig_box.text())
+        self.layout().insertWidget(self.layout().indexOf(self.orig_box), editor)
+        self.orig_box.hide()
+        editor.editing_finished.connect(lambda: self._end_source_edit(True))
+        editor.tab_jump_requested.connect(lambda _forward: self.editor.setFocus())
+        editor.cancelled.connect(lambda: self._end_source_edit(False))
+        editor.show()
+        editor.setFocus()
+        editor.selectAll()
+
+    def _end_source_edit(self, accept: bool) -> None:
+        editor, self.source_editor = self.source_editor, None
+        if editor is None:
+            return
+        value = editor.toPlainText().strip()
+        previous = self.orig_box.text()
+        editor.hide()
+        editor.deleteLater()
+        if accept and value != previous:
+            self.set_source(value)
+            self.source_edited.emit(self.region_id, value)
+        self.orig_box.setVisible(bool(self.orig_box.text()))
+
+    def set_source(self, text: str) -> None:
+        self.orig_box.setText(text)
+        self.orig_box.setVisible(bool(text) and self.source_editor is None)
+        self._source_key = (text, self._source_key[1])
 
     def _copy_translation(self) -> None:
         text = self.editor.toPlainText().strip()
         if text:
             QApplication.clipboard().setText(text)
+            self.btn_copy.confirm()
 
     def _on_text_changed(self) -> None:
         if not self._updating:
@@ -155,8 +248,7 @@ class DialogueScriptCard(QFrame):
         if self.property("active") == active:
             return
         self.setProperty("active", active)
-        self.style().unpolish(self)
-        self.style().polish(self)
+        restyle(self)
 
     def set_text(self, text: str) -> None:
         if self.editor.toPlainText().strip() != text.strip():
@@ -176,6 +268,10 @@ class ScriptPanel(QScrollArea):
 
     region_selected = Signal(str)
     text_edited = Signal(str, str)  # region_id, new_text
+    source_edited = Signal(str, str)  # region_id, corrected OCR text
+    region_hovered = Signal(str, bool)
+    translate_region_requested = Signal(str)
+    page_step_requested = Signal(bool)  # past the last (True) or the first dialogue
     translate_page_requested = Signal()
     replace_all_requested = Signal(str, str, bool, bool, str)  # find, replace, case, word, scope
     search_next_requested = Signal(str, bool, bool, str)
@@ -191,6 +287,7 @@ class ScriptPanel(QScrollArea):
         self._cards: dict[str, DialogueScriptCard] = {}
         self._pending_translation_texts: tuple[str, ...] | None = None
         self._active_region_id = ""
+        self._regions: list[dict] = []
 
         content = QFrame()
         content.setObjectName("AIPanel")
@@ -259,6 +356,7 @@ class ScriptPanel(QScrollArea):
         find_layout.addWidget(QLabel("Buscar"))
         self.find_input = QLineEdit()
         self.find_input.setPlaceholderText("Texto a buscar...")
+        self.find_input.returnPressed.connect(self._on_search_next)
         find_layout.addWidget(self.find_input)
 
         find_layout.addWidget(QLabel("Reemplazar por"))
@@ -315,6 +413,9 @@ class ScriptPanel(QScrollArea):
         self.cards_container = QVBoxLayout()
         self.cards_container.setSpacing(0)
         root.addLayout(self.cards_container)
+        self.no_matches = EmptyFilter("Ningún diálogo con ese texto")
+        self.no_matches.cleared.connect(self.filter_input.clear)
+        root.addWidget(self.no_matches)
         # The script goes first; what acts on all of it, after it.
         tools = QVBoxLayout()
         tools.setContentsMargins(16, 8, 16, 0)
@@ -368,7 +469,7 @@ class ScriptPanel(QScrollArea):
         """Update changed cards, preserving other editors' focus, cursor and undo."""
         previous = dict(self._cards)
         cards = {}
-        missing = 0
+        self._regions = list(regions)
         updates_enabled = self.widget().updatesEnabled()
         self.widget().setUpdatesEnabled(False)
         try:
@@ -386,7 +487,9 @@ class ScriptPanel(QScrollArea):
                     card.selected.connect(self.region_selected.emit)
                     card.text_changed.connect(self.text_edited.emit)
                     card.tab_next_requested.connect(self._handle_tab_jump)
-                    card.translate_requested.connect(self._handle_single_translate)
+                    card.translate_requested.connect(self.translate_region_requested)
+                    card.source_edited.connect(self.source_edited)
+                    card.hovered.connect(self.region_hovered)
                 else:
                     card.set_text(str(region.get("translation") or region.get("applied_text") or source_key[0]).strip())
                     card.badge.setText(f"{index + 1:02d}")
@@ -394,9 +497,6 @@ class ScriptPanel(QScrollArea):
                     self.cards_container.insertWidget(index, card)
                 cards[rid] = card
                 card.set_active(rid == self._active_region_id)
-                # The same rule as the pages: text copied from the OCR is not a translation.
-                missing += not page_workflow_status([region])["translated"] and not (
-                    region.get("seam_child") or region.get("repeated_caption"))
             for card in previous.values():
                 self.cards_container.removeWidget(card)
                 card.hide()
@@ -408,7 +508,17 @@ class ScriptPanel(QScrollArea):
 
         total = len(regions)
         self.filter_input.setVisible(total > 8 or bool(self.filter_input.text()))
-        self.stats_label.setText(f"{total} diálogos" + (f" · {missing} sin traducir" if missing else ""))
+        self.refresh_count()
+
+    def refresh_count(self) -> None:
+        # The same rule as the pages: text copied from the OCR is not a translation.
+        missing = sum(
+            not page_workflow_status([region])["translated"]
+            and not (region.get("seam_child") or region.get("repeated_caption"))
+            for region in self._regions
+        )
+        self.stats_label.setText(
+            f"{len(self._regions)} diálogos" + (f" · {missing} sin traducir" if missing else ""))
 
     def select_region(self, region_id: str) -> None:
         """Highlight and scroll to the active region's card."""
@@ -423,6 +533,13 @@ class ScriptPanel(QScrollArea):
         card = self._cards.get(str(region_id))
         if card is not None:
             card.set_text(text)
+        self.refresh_count()
+
+    def set_linked(self, region_id: str) -> None:
+        """Light up the line of the box under the pointer, without scrolling."""
+        for rid, card in self._cards.items():
+            if rid == region_id or card._link:
+                card.set_linked(rid == region_id)
 
     def _filter_cards(self, query: str) -> None:
         q = query.strip().lower()
@@ -430,9 +547,10 @@ class ScriptPanel(QScrollArea):
             if not q:
                 card.setVisible(True)
             else:
-                orig = card.orig_box.text().lower() if hasattr(card, "orig_box") else ""
+                orig = card.orig_box.text().lower()
                 trans = card.editor.toPlainText().lower()
                 card.setVisible(q in orig or q in trans)
+        self.no_matches.setVisible(bool(self._cards) and all(card.isHidden() for card in self._cards.values()))
 
     def _handle_tab_jump(self, current_id: str, forward: bool) -> None:
         ids = list(self._cards.keys())
@@ -444,19 +562,23 @@ class ScriptPanel(QScrollArea):
             next_card = self._cards[ids[next_idx]]
             next_card.focus_editor()
             self.region_selected.emit(next_card.region_id)
+        else:
+            self.page_step_requested.emit(forward)
 
-    def _handle_single_translate(self, region_id: str) -> None:
-        self.region_selected.emit(region_id)
+    def focus_region(self, region_id: str) -> None:
+        card = self._cards.get(str(region_id))
+        if card is not None:
+            card.focus_editor()
 
     def _copy_full_script(self) -> None:
         lines: list[str] = []
         for idx, (rid, card) in enumerate(self._cards.items(), 1):
-            orig = card.orig_box.text().strip() if hasattr(card, "orig_box") else ""
+            orig = card.orig_box.text().strip()
             trans = card.editor.toPlainText().strip()
             lines.append(f"[{idx:02d}] {orig}\n-> {trans}\n")
         if lines:
             QApplication.clipboard().setText("\n".join(lines))
-            self.stats_label.setText("Copiado")
+            self.btn_copy_all.confirm()
 
     def _on_search_next(self) -> None:
         query = self.find_input.text().strip()

@@ -2,6 +2,8 @@
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QFrame, QScrollArea, QVBoxLayout, QWidget
 
+from ui.widgets.controls import WheelGuard
+
 
 class StylePanel(QScrollArea):
     """«Texto» and «Efectos» are the two halves of the same panel.
@@ -33,6 +35,7 @@ class StylePanel(QScrollArea):
             self.parts[name] = content
         layout.addStretch()
         self.setWidget(page)
+        self._wheel_guard = WheelGuard(page)
 
     def show_part(self, name: str) -> None:
         content = self.parts[name]

@@ -12,7 +12,8 @@ from core.ocr_manager import OCR_DEFAULT_MODELS, OCR_PROVIDER_MODELS, OCR_PROVID
 from ui.motion import reveal
 from ui.theme import color
 from ui.widgets.controls import (
-    ElidedText, ModernButton, PanelHeading, SectionTitle, SegmentedTrack, StatusLine, Switch, restyle, turn_chevron,
+    ElidedText, ModernButton, PanelHeading, SectionTitle, SegmentedTrack, StatusLine, Switch,
+    ValueSlider, WheelGuard, restyle, turn_chevron,
 )
 from ui.widgets.icons import icon
 
@@ -212,6 +213,7 @@ class AIOptionsPanel(QScrollArea):
         self.setViewportMargins(0, 0, 0, self.action_footer.height())
         self.mode_buttons["ocr"].setChecked(True)
         root.addStretch()
+        self._wheel_guard = WheelGuard(self)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -1069,7 +1071,7 @@ class AIOptionsPanel(QScrollArea):
         layout.addWidget(label)
         row = QHBoxLayout()
         row.setSpacing(8)
-        slider = QSlider(Qt.Horizontal)
+        slider = ValueSlider(100)
         slider.setRange(0, 100)
         slider.setValue(100)
         value_label = QLabel("100%")

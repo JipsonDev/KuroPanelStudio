@@ -67,6 +67,16 @@ Las capturas provienen de la ventana Qt real con una página de muestra original
 
 ![Modo Limpiar](images/workspace-clean.png)
 
+## Una caja, el mismo sitio en todas partes
+
+Lienzo, Capas y Guión muestran las mismas cajas. Elegir una en cualquiera la
+elige en los otros dos, y pasar el ratón la ilumina sin elegirla ni mover la
+vista. Ir a una caja de otra página abre primero esa página.
+
+`ui/region_navigation.py` reúne esos recorridos. `core/region_merge.py` une
+cajas y `core/chapter_review.py` calcula qué falta por limpiar, traducir o
+ajustar antes de exportar; ninguno depende de Qt.
+
 ## Organización del código
 
 | Archivo | Responsabilidad |

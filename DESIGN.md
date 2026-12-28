@@ -69,6 +69,9 @@ No se escriben colores sueltos en los paneles.
 | Qué | Duración | Para qué |
 | --- | --- | --- |
 | Pasar el ratón por un botón | 90 ms | se puede pulsar |
+| Fila de la caja bajo el ratón | 90 ms | cuál es en Capas y Guión |
+| Tirador de un deslizador | 90 ms | se puede arrastrar |
+| Miniatura bajo el ratón | 90 ms | se puede abrir |
 | Herramienta activa | 140 ms | adónde fuiste |
 | OCR, Traducir, Limpiar | 140 ms | qué paso está activo |
 | Interruptor | 120 ms | confirma el cambio |
@@ -76,7 +79,8 @@ No se escriben colores sueltos en los paneles.
 | Entrada de un aviso | 160 ms | se nota sin destellos |
 | Barra de progreso | 200 ms | sin saltos |
 | Paso completado en una página | 240 ms | qué página terminó |
-| Guardar | marca durante 1,2 s | confirma Ctrl+S |
+| Guardar y copiar | marca durante 1,2 s | confirma la acción |
+| Punto de Guardar | 120 ms | hay cambios sin guardar |
 | Carpeta sobre el inicio | 100 ms | se puede soltar ahí |
 
 Nunca se anima el lienzo, el zoom, el cambio de página, las cajas, los

@@ -67,6 +67,8 @@ QPushButton#Primary:pressed { background: @accent_press; }
 QDialog QPushButton#Primary:focus { border: 2px solid @text; }
 QPushButton#Primary:disabled { background: @bg4; color: @disabled; }
 QPushButton#Accent { color: @accent_text; font-weight: 600; min-height: 22px; }
+QPushButton#ToastAction { background: transparent; border: 0; padding: 0; color: @accent_text; font-weight: 600; min-height: 22px; }
+ModernButton#ToastAction:hover { background: transparent; text-decoration: underline; }
 QDialogButtonBox QPushButton { min-width: 66px; }
 QPushButton#HeaderNav, QPushButton#CanvasTool, QPushButton#CanvasZoom, QPushButton#CanvasCompare,
 QPushButton#CanvasPager, QPushButton#Ghost, QPushButton#LayerEye, QPushButton#LayerTool,
@@ -206,11 +208,12 @@ QFrame#LearnedRow QPushButton#Primary { background: @accent; }
 QLabel#CardTitle { font-weight: 600; }
 /* A line of the script: flat, and the translation only looks like a field in use */
 QFrame#DialogueScriptCard { background: transparent; border: 0; border-left: 3px solid transparent; border-bottom: 1px solid @rule; }
-QFrame#DialogueScriptCard:hover { background: @bg1; }
+QFrame#DialogueScriptCard:hover { background: @bg3; }
 QFrame#DialogueScriptCard[active="true"] { background: @selected; border-left-color: @accent; }
 QPlainTextEdit#ScriptEditorText { background: transparent; border-color: transparent; padding: 3px 5px; }
 QPlainTextEdit#ScriptEditorText:hover { border-color: @line_field; background: @bg0; }
 QPlainTextEdit#ScriptEditorText:focus { border-color: @accent; background: @bg0; }
+QPlainTextEdit#ScriptSourceEditor { padding: 3px 5px; }
 QLabel#ScriptBadge { color: @text2; font-size: 11px; font-weight: 600; }
 QFrame#DialogueScriptCard[active="true"] QLabel#ScriptBadge { color: @accent_text; }
 QLabel#ScriptRole { color: @text2; font-size: 11px; }

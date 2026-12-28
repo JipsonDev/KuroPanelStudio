@@ -11,7 +11,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QHBoxLayout
 from core.image_manager import ImageManager
 from core.project_manager import Page
 from ui.theme import color
-from ui.widgets.controls import ModernButton, StatusBadge, restyle
+from ui.motion import animate
+from ui.widgets.controls import EmptyFilter, ModernButton, StatusBadge, restyle
 from ui.widgets.icons import icon
 
 
@@ -105,6 +106,35 @@ class ElidedLabel(QLabel):
             super().setText(value)
 
 
+class PageThumbnail(QLabel):
+    """The picture of a page: dimmed, lit under the pointer, outlined if current."""
+
+    _light = 0.0
+    current = False
+
+    def set_lit(self, lit: bool) -> None:
+        def draw(value: float) -> None:
+            self._light = value
+            self.update()
+        animate(self, "light", self._light, float(lit), 90, draw)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if not self.property("loaded"):
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        area = QRectF(self.rect())
+        if self.current:
+            painter.setPen(QPen(QColor(color("accent")), 2))
+            painter.drawRoundedRect(area.adjusted(1, 1, -1, -1), 4, 4)
+        else:
+            # Dimmed, so the page being edited stands out in the column.
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 70 - int(55 * self._light)))
+            painter.drawRoundedRect(area, 4, 4)
+
+
 class ImageListItem(QWidget):
     STATUS_FIELDS = (
         ("detected", "Cajas detectadas"),
@@ -121,8 +151,9 @@ class ImageListItem(QWidget):
     def __init__(self, page: Page) -> None:
         super().__init__()
         self.setObjectName("PageCard")
+        self.setCursor(Qt.PointingHandCursor)
         layout = QVBoxLayout(self); layout.setContentsMargins(4, 4, 4, 4); layout.setSpacing(4)
-        self.thumbnail = QLabel()
+        self.thumbnail = PageThumbnail()
         self.thumbnail.setObjectName("PageThumbnail")
         self.thumbnail.setAlignment(Qt.AlignCenter)
         self.thumbnail.setPixmap(icon("images", color("disabled"), 28).pixmap(QSize(28, 28)))
@@ -173,10 +204,12 @@ class ImageListItem(QWidget):
     def enterEvent(self, event) -> None:
         self.more.show()
         self.more.raise_()
+        self.thumbnail.set_lit(True)
         super().enterEvent(event)
 
     def leaveEvent(self, event) -> None:
         self.more.hide()
+        self.thumbnail.set_lit(False)
         super().leaveEvent(event)
 
     def set_short(self, short: bool) -> None:
@@ -195,8 +228,8 @@ class ImageListItem(QWidget):
             return
         self.setProperty("current", current)
         restyle(self)
-        if self._thumbnail_pixmap is not None:
-            self.set_thumbnail(self._thumbnail_pixmap)
+        self.thumbnail.current = current
+        self.thumbnail.update()
 
     def _show_steps(self) -> None:
         # Its room stays, so every name is at the same height.
@@ -225,14 +258,8 @@ class ImageListItem(QWidget):
         shape.addRoundedRect(area, 4, 4)
         painter.setClipPath(shape)
         painter.drawPixmap(QPointF((size.width() - filled.width() / scale) / 2, 0), filled)
-        painter.setClipping(False)
-        if self.property("current"):
-            painter.setPen(QPen(QColor(color("accent")), 2))
-            painter.drawRoundedRect(area.adjusted(1, 1, -1, -1), 4, 4)
-        else:
-            # Dimmed, so the page being edited stands out in the column.
-            painter.fillPath(shape, QColor(0, 0, 0, 70))
         painter.end()
+        self.thumbnail.setProperty("loaded", True)
         self.thumbnail.setPixmap(picture)
 
     def set_status(self, status: dict[str, bool | str]) -> None:
@@ -328,6 +355,8 @@ class ImagesPanel(QFrame):
         self.search.setAccessibleName("Buscar página")
         self.search.textChanged.connect(self._filter_edited)
         layout.addWidget(self.search)
+        self.no_matches = EmptyFilter("Ninguna página con este filtro")
+        self.no_matches.cleared.connect(self._clear_filters)
         self.list = ProjectImageList()
         self.list.setObjectName("PageCards")
         self.list.setFlow(QListView.TopToBottom)
@@ -351,6 +380,7 @@ class ImagesPanel(QFrame):
             bar.valueChanged.connect(lambda _: self._queue_thumbnails())
         self.list.viewport_resized.connect(self._queue_thumbnails)
         outer.addWidget(self.list, 1)
+        outer.addWidget(self.no_matches, 1)
         self._statuses: list[dict[str, bool | str]] = []
         self._display_to_source: list[int] = []
         self._loaded_thumbnails: set[int] = set()
@@ -463,6 +493,10 @@ class ImagesPanel(QFrame):
                 widget.set_status(status)
         self._apply_filter()
 
+    def _clear_filters(self) -> None:
+        self.search.clear()
+        self.filter.setCurrentIndex(0)
+
     def _filter_edited(self, *_args) -> None:
         self._apply_filter()
         item = self.list.currentItem()
@@ -498,6 +532,9 @@ class ImagesPanel(QFrame):
             if visible and (choice != "Todas" or not status.get("typeset", False)):
                 visible_indices.append(index)
         self._pending_indices = visible_indices
+        nothing = bool(self.pages) and all(self.list.item(row).isHidden() for row in range(self.list.count()))
+        self.no_matches.setVisible(nothing)
+        self.list.setVisible(not nothing)
         self.next_pending.setEnabled(bool(visible_indices))
         self._show_filters()
         self._queue_thumbnails()

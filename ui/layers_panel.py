@@ -3,12 +3,15 @@ from __future__ import annotations
 from PySide6.QtCore import QPoint, QItemSelectionModel, QSize, QTimer, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-    QListView, QListWidget, QListWidgetItem, QMenu, QScrollArea, QSizePolicy, QSlider, QVBoxLayout,
+    QListView, QListWidget, QListWidgetItem, QMenu, QScrollArea, QSizePolicy, QVBoxLayout,
     QWidget, QToolButton,
 )
 
 from ui.theme import color
-from ui.widgets.controls import CollapsibleSection, ElidedText, ModernButton, PanelHeading, SectionTitle, restyle
+from ui.widgets.controls import (
+    CollapsibleSection, ElidedText, EmptyFilter, LinkedRow, ModernButton, PanelHeading, SectionTitle, ValueSlider,
+    WheelGuard, restyle,
+)
 from ui.widgets.icons import icon
 
 
@@ -93,11 +96,11 @@ class ImageLayerItem(QFrame):
             self.subtitle.hide()
         layout.addLayout(details, 1)
 
-        self.opacity = QSlider(Qt.Horizontal)
+        self.opacity = ValueSlider(100)
         self.opacity.setRange(0, 100)
         self.opacity.setValue(100)
         self.opacity.setMinimumWidth(0)
-        self.opacity.setToolTip(f"Opacidad de {name.lower()}")
+        self.opacity.setAccessibleName(f"Opacidad de {name.lower()}")
         self.opacity.valueChanged.connect(self._opacity_changed)
         self.percent = QLabel("100%")
         self.percent.setObjectName("LayerOpacity")
@@ -196,10 +199,11 @@ class ImageLayerItem(QFrame):
         restyle(self)
 
 
-class LayerItem(QFrame):
+class LayerItem(LinkedRow, QFrame):
     activated = Signal(int, object)
     visibility_changed = Signal(int, bool)
     lock_changed = Signal(int, bool)
+    hovered = Signal(int, bool)
     HEIGHT = 36
 
     def __init__(self, index: int, region: dict) -> None:
@@ -326,6 +330,14 @@ class LayerItem(QFrame):
             self.activated.emit(self.index, event.modifiers())
         super().mousePressEvent(event)
 
+    def enterEvent(self, event) -> None:
+        super().enterEvent(event)
+        self.hovered.emit(self.index, True)
+
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        self.hovered.emit(self.index, False)
+
     def _refresh_buttons(self) -> None:
         self.eye.setIcon(icon("eye" if self.visible else "eye-off", color("text2"), 16))
         self.eye.setToolTip("Ocultar capa" if self.visible else "Mostrar capa")
@@ -362,6 +374,9 @@ class LayerItem(QFrame):
 class LayersPanel(QFrame):
     detect_requested = Signal()
     region_selected = Signal(int)
+    reveal_requested = Signal(int)
+    merge_requested = Signal(object)
+    row_hovered = Signal(int, bool)
     visibility_changed = Signal(int, bool)
     lock_changed = Signal(int, bool)
     opacity_changed = Signal(int, int)
@@ -444,7 +459,7 @@ class LayersPanel(QFrame):
         self.retouch_active_label.setMinimumWidth(0)
         self.retouch_active_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         retouch_controls.addWidget(self.retouch_active_label, 1)
-        self.retouch_opacity = QSlider(Qt.Horizontal)
+        self.retouch_opacity = ValueSlider(100)
         self.retouch_opacity.setRange(0, 100)
         self.retouch_opacity.setFixedWidth(62)
         self.retouch_opacity.valueChanged.connect(self._retouch_opacity_changed)
@@ -532,6 +547,7 @@ class LayersPanel(QFrame):
             ("duplicate", "Duplicar capa", self._duplicate_current),
             ("visibility", "Mostrar u ocultar", self._toggle_selected_visibility),
             ("lock", "Bloquear o desbloquear", self._toggle_selected_lock),
+            ("merge", "Unir cajas", self._merge_selected),
             ("up", "Subir capa", lambda: self._move_current(-1)),
             ("down", "Bajar capa", lambda: self._move_current(1)),
             ("delete", "Eliminar capa", self._delete_current),
@@ -567,6 +583,9 @@ class LayersPanel(QFrame):
             lambda _value: self._layer_realize_timer.start()
         )
         layout.addWidget(self.layers, 1)
+        self.no_matches = EmptyFilter("Ninguna capa con esa búsqueda")
+        self.no_matches.cleared.connect(self.search.clear)
+        layout.addWidget(self.no_matches, 1)
 
         self.empty_state = QFrame()
         self.empty_state.setObjectName("LayerEmptyState")
@@ -594,7 +613,7 @@ class LayersPanel(QFrame):
         opacity_label = QLabel("Opacidad")
         opacity_label.setObjectName("Caption")
         opacity_row.addWidget(opacity_label)
-        self.opacity = QSlider(Qt.Horizontal)
+        self.opacity = ValueSlider(100)
         self.opacity.setRange(0, 100)
         self.opacity.setValue(100)
         self.opacity.valueChanged.connect(self._opacity_changed)
@@ -618,6 +637,7 @@ class LayersPanel(QFrame):
 
         self.set_image_layers(False, False, {})
         self.set_source_layers([], {})
+        self._wheel_guard = WheelGuard(self)
 
     def set_image_layers(
         self, original_available: bool, clean_available: bool, state: dict | None = None,
@@ -867,6 +887,7 @@ class LayersPanel(QFrame):
         widget.activated.connect(self._activate_row)
         widget.visibility_changed.connect(self.visibility_changed)
         widget.lock_changed.connect(self.lock_changed)
+        widget.hovered.connect(self.row_hovered)
         widget.set_active(item.isSelected())
         item.setSizeHint(widget.sizeHint())
         self.layers.setItemWidget(item, widget)
@@ -923,6 +944,14 @@ class LayersPanel(QFrame):
                 item.setSelected(True)
         else:
             self.layers.setCurrentRow(index)
+            self.reveal_requested.emit(index)
+
+    def set_linked(self, index: int) -> None:
+        """Light up the row of the box under the pointer; the list stays where it is."""
+        for row in self._realized_layer_rows:
+            widget = self.layers.itemWidget(self.layers.item(row))
+            if isinstance(widget, LayerItem) and (row == index or widget._link):
+                widget.set_linked(row == index)
 
     def _selection_changed(self) -> None:
         selected = {
@@ -953,6 +982,9 @@ class LayersPanel(QFrame):
                 str(region.get("applied_text", "")),
             )).casefold()
             item.setHidden(bool(query and query not in haystack))
+        nothing = bool(query) and all(self.layers.item(row).isHidden() for row in range(self.layers.count()))
+        self.no_matches.setVisible(nothing and bool(self._regions))
+        self.layers.setVisible(bool(self._regions) and not nothing)
         if hasattr(self, "_layer_realize_timer"):
             self._layer_realize_timer.start()
 
@@ -992,7 +1024,11 @@ class LayersPanel(QFrame):
             ("delete", self.delete_button),
         ):
             self.more_actions[key].setEnabled(button.isEnabled())
+        self.more_actions["merge"].setEnabled(len(selected) > 1)
         self.more_button.setEnabled(any(action.isEnabled() for action in self.more_actions.values()))
+
+    def _merge_selected(self) -> None:
+        self.merge_requested.emit(self.selected_indices())
 
     def _rename_current(self) -> None:
         row = self.current_index()

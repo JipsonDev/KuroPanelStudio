@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.typography_manager import TypographyManager
-from ui.widgets.controls import CollapsibleSection, ModernButton, PanelHeading, SectionTitle, Switch, field_row, reveal
+from ui.widgets.controls import CollapsibleSection, ModernButton, PanelHeading, SectionTitle, Switch, ValueSlider, field_row, reveal
 from ui.widgets.icons import swatch_icon
 
 
@@ -63,7 +63,7 @@ class EffectSlider(QWidget):
         swatch.setFixedSize(26, 26)
         self.swatch = swatch
         row.addWidget(swatch)
-        self.slider = QSlider(Qt.Horizontal)
+        self.slider = ValueSlider(0)
         self.slider.setRange(0, value.maximum())
         self.slider.setMinimumWidth(60)
         self.slider.setAccessibleName(title)

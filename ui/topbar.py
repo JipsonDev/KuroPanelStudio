@@ -1,11 +1,11 @@
 """Primary document actions and an always-accessible application menu."""
 from pathlib import Path
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QActionGroup, QGuiApplication, QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget
 
 from ui.theme import color
-from ui.widgets.controls import ModernButton
+from ui.widgets.controls import ModernButton, SaveButton
 from ui.widgets.icons import icon
 
 
@@ -62,7 +62,7 @@ class TopBar(QFrame):
             open_menu.addAction(label).triggered.connect(lambda _, value=action: self.action_requested.emit(value))
         self.open_button.setMenu(open_menu)
         layout.addWidget(self.open_button)
-        self.save_button = ModernButton("Guardar", "HeaderNav", icon_name="save")
+        self.save_button = SaveButton("Guardar", "HeaderNav", icon_name="save")
         self.save_button.setToolTip("Guardar proyecto (Ctrl+S)")
         self.save_button.clicked.connect(lambda: self.action_requested.emit("save_project"))
         layout.addWidget(self.save_button)
@@ -131,9 +131,13 @@ class TopBar(QFrame):
 
     def confirm_save(self) -> None:
         """Answer Ctrl+S on the button itself: a check for a moment."""
-        self.save_button.setIcon(icon("check", color("success")))
-        QTimer.singleShot(1200, self.save_button, lambda: self.save_button.setIcon(
-            icon("save", color("text2"))))
+        self.save_button.confirm()
+
+    def set_dirty(self, dirty: bool) -> None:
+        self.save_button.set_dirty(dirty)
+        tip = "Guardar proyecto (Ctrl+S) · Hay cambios sin guardar" if dirty else "Guardar proyecto (Ctrl+S)"
+        self.save_button.setToolTip(tip)
+        self.save_button.setAccessibleDescription(tip)
 
     def set_start(self, start: bool) -> None:
         """Before a chapter is open there is nothing to edit, save or export."""

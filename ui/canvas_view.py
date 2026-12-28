@@ -7,7 +7,7 @@ from time import perf_counter
 
 import numpy as np
 
-from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer, Signal, Slot
+from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import (QActionGroup, QBrush, QColor, QFont, QFontMetricsF, QIcon, QImage, QLinearGradient,
                            QPainter, QPainterPath, QPen, QPixmap, QTextBlockFormat,
                            QTextCharFormat, QTextCursor, QTextOption, QTransform)
@@ -69,6 +69,7 @@ class InlineTextEditorItem(QGraphicsTextItem):
 
     commit_requested = Signal()
     cancel_requested = Signal()
+    step_requested = Signal(bool)  # forward
     undo_requested = Signal()
     redo_requested = Signal()
 
@@ -91,6 +92,15 @@ class InlineTextEditorItem(QGraphicsTextItem):
         clean_option.state &= ~QStyle.State_HasFocus
         clean_option.state &= ~QStyle.State_Selected
         super().paint(painter, clean_option, widget)
+
+    def sceneEvent(self, event) -> bool:
+        # Qt writes the tab by itself, before keyPressEvent could take it.
+        if event.type() == QEvent.KeyPress and event.key() in (Qt.Key_Tab, Qt.Key_Backtab) \
+                and not event.modifiers() & Qt.ControlModifier:
+            self.step_requested.emit(event.key() == Qt.Key_Tab and not event.modifiers() & Qt.ShiftModifier)
+            event.accept()
+            return True
+        return super().sceneEvent(event)
 
     def keyPressEvent(self, event) -> None:
         if event.modifiers() & Qt.ControlModifier and event.key() in (Qt.Key_Z, Qt.Key_Y):
@@ -285,6 +295,7 @@ class TextRegionItem(QGraphicsRectItem):
         self._initial_text_scale = 1.0
         self._selection_gesture = False
         self._hovered = False
+        self._linked = False  # its row is under the pointer in a panel
         self.setPen(QPen(QColor(self.BORDER_COLOR), 1.25))
         self.setBrush(Qt.NoBrush)
         self.setFlag(QGraphicsRectItem.ItemIsSelectable, True)
@@ -346,7 +357,19 @@ class TextRegionItem(QGraphicsRectItem):
             self.setCursor(Qt.SizeAllCursor)
 
     def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.RightButton and self.isSelected():
+            event.accept()  # the menu acts on everything selected
+            return
         if self.locked:
+            # It cannot be moved, but choosing it shows its row and its lock.
+            if event.button() == Qt.LeftButton:
+                if event.modifiers() & Qt.ControlModifier:
+                    self._toggle_in_selection()
+                else:
+                    for other in self.scene().selectedItems():
+                        if other is not self:
+                            other.setSelected(False)
+                    self.setSelected(True)
             event.accept()
             return
         if event.button() == Qt.LeftButton:
@@ -528,9 +551,15 @@ class TextRegionItem(QGraphicsRectItem):
             self._set_cursor(self._edges_at(event.pos()))
         super().hoverMoveEvent(event)
 
+    def _announce_hover(self, inside: bool) -> None:
+        views = self.scene().views() if self.scene() is not None else []
+        if views and hasattr(views[0], "region_hovered"):
+            views[0].region_hovered.emit(str(self.region.get("id", "")) if inside else "")
+
     def hoverEnterEvent(self, event) -> None:
         self._hovered = True
         self.update()
+        self._announce_hover(True)
         super().hoverEnterEvent(event)
 
     def contextMenuEvent(self, event) -> None:
@@ -563,6 +592,12 @@ class TextRegionItem(QGraphicsRectItem):
             if self._on_hyphenation_change is not None else None
         )
         menu.addSeparator()
+        views = self.scene().views() if self.scene() is not None else []
+        chosen = [item for item in self.scene().selectedItems() if isinstance(item, TextRegionItem)] if views else []
+        if len(chosen) > 1 and self in chosen:
+            merge = menu.addAction(translate_text("Unir cajas", language))
+            merge.triggered.connect(lambda: views[0].regions_merge_requested.emit(
+                [str(item.region.get("id", "")) for item in chosen]))
         del_action = menu.addAction(translate_text("Eliminar caja (Supr)", language))
         del_action.triggered.connect(lambda: self._on_deleted(self))
         menu.exec(event.screenPos())
@@ -570,6 +605,7 @@ class TextRegionItem(QGraphicsRectItem):
 
     def hoverLeaveEvent(self, event) -> None:
         self._hovered = False
+        self._announce_hover(False)
         self.unsetCursor()
         self.update()
         super().hoverLeaveEvent(event)
@@ -597,7 +633,7 @@ class TextRegionItem(QGraphicsRectItem):
             self._on_changed(change_kind)
 
     def paint(self, painter, option, widget=None) -> None:
-        selected = self.isSelected()
+        selected = self.isSelected() or self._linked
         accent = QColor(self.BORDER_COLOR)
         # A white line under the blue one: the box shows on any drawing.
         for tint, width in ((QColor(255, 255, 255, 190), 4 if selected else 3), (accent, 2 if selected else 1.25)):
@@ -608,7 +644,7 @@ class TextRegionItem(QGraphicsRectItem):
             painter.drawRect(self.rect())
         # Handles and number keep their size on the screen at any zoom.
         scale = 1.0 / max(0.05, QStyleOptionGraphicsItem.levelOfDetailFromTransform(painter.worldTransform()))
-        if selected or self._hovered:
+        if (self.isSelected() or self._hovered) and not self.locked:
             handle_pen = QPen(accent, 1.25)
             handle_pen.setCosmetic(True)
             painter.setPen(handle_pen)
@@ -625,7 +661,8 @@ class TextRegionItem(QGraphicsRectItem):
             painter.translate(self.rect().topLeft())
             painter.scale(size, size)
             above = self.mapToScene(self.rect().topLeft()).y() >= 16 * size
-            badge = QRectF(0, -16 if above else 0, 9 + 7 * len(number), 16)
+            text = QRectF(0, -16 if above else 0, 9 + 7 * len(number), 16)
+            badge = text.adjusted(0, 0, 11, 0) if self.locked else text
             painter.setPen(Qt.NoPen)
             painter.setBrush(accent if selected else QColor(theme_color("bg3")))
             painter.drawRect(badge)
@@ -634,7 +671,14 @@ class TextRegionItem(QGraphicsRectItem):
             font.setPixelSize(11)
             font.setWeight(QFont.DemiBold)
             painter.setFont(font)
-            painter.drawText(badge, Qt.AlignCenter, number)
+            painter.drawText(text, Qt.AlignCenter, number)
+            if self.locked:
+                # A small padlock: why this box does not move.
+                body = QRectF(text.right() - 1, text.top() + 7.5, 7, 5)
+                painter.setBrush(Qt.NoBrush)
+                painter.setPen(QPen(painter.pen().color(), 1.2))
+                painter.drawArc(body.adjusted(1.2, -4, -1.2, 0), 0, 180 * 16)
+                painter.fillRect(body, painter.pen().color())
             painter.restore()
 
 
@@ -684,6 +728,9 @@ class CanvasView(QGraphicsView):
     region_kind_requested = Signal(str, str)
     region_hyphenation_requested = Signal(str, bool)
     inline_text_committed = Signal(int, str)
+    inline_step_requested = Signal(str, int)  # region id, forward (1) or back (-1)
+    region_hovered = Signal(str)
+    regions_merge_requested = Signal(object)
     performance_measured = Signal(str, float)
     # Continuous strip: the active page stays fully editable while its
     # neighbours are shown above and below as composed previews.
@@ -2826,9 +2873,10 @@ class CanvasView(QGraphicsView):
             editor.document().setDefaultTextOption(option)
             editor.setTextWidth(max(1.0, width - margin * 2))
             editor.setPos(float(margin), float(margin))
-        editor.setToolTip("Editando en el lienzo · Ctrl+Enter guarda · Esc cancela")
+        editor.setToolTip("Editando en el lienzo · Tab pasa a la siguiente caja · Ctrl+Enter guarda · Esc cancela")
         editor.commit_requested.connect(lambda: self.finish_inline_text_edit(commit=True))
         editor.cancel_requested.connect(lambda: self.finish_inline_text_edit(commit=False))
+        editor.step_requested.connect(self.focusNextPrevChild)
         editor.undo_requested.connect(lambda: self._restore_inline_history(-1))
         editor.redo_requested.connect(lambda: self._restore_inline_history(1))
         editor.document().contentsChanged.connect(self._schedule_inline_reflow)
@@ -3832,6 +3880,24 @@ class CanvasView(QGraphicsView):
             event.accept()
         else:
             super().wheelEvent(event)
+
+    def focusNextPrevChild(self, forward: bool) -> bool:
+        """Tab while writing in a box goes on to the next one."""
+        if self._inline_editor is None:
+            return super().focusNextPrevChild(forward)
+        index = self._inline_editor_index
+        region_id = str(self._regions[index].region.get("id", "")) if 0 <= index < len(self._regions) else ""
+        self.finish_inline_text_edit(commit=True)
+        self.inline_step_requested.emit(region_id, 1 if forward else -1)
+        return True
+
+    def set_linked(self, region_id: str) -> None:
+        """Mark the box whose row is under the pointer; the view does not move."""
+        for item in self._regions:
+            linked = bool(region_id) and str(item.region.get("id", "")) == region_id
+            if item._linked != linked:
+                item._linked = linked
+                item.update()
 
     def keyPressEvent(self, event) -> None:
         """Canvas-local shortcuts avoid stealing keys while editing text."""

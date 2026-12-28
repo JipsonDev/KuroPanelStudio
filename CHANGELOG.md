@@ -2,6 +2,17 @@
 
 ## Sin publicar
 
+- **De una caja a otra sin buscarla.** Un clic en una línea de *Guión* o en *Capas* lleva a la caja, y al pasar el ratón se iluminan a la vez la caja y su fila. *Buscar siguiente* recorre todo el capítulo y abre la página que toque.
+- **Tab pasa a la siguiente caja** al escribir sobre la página, también a la página siguiente. Mayús + Tab vuelve.
+- **Lo hecho a mano no se repite.** *Traducir* no vuelve a enviar los textos que escribiste tú, y *Limpiar capítulo* solo limpia las cajas que faltan y conserva lo pintado con el pincel. Para repetir una página, usa *Página actual*.
+- **Unir cajas:** selecciona varias y elígelo en su menú o en el de *Capas*. Junta textos y traducciones en orden de lectura; Ctrl+Z las separa.
+- **Corregir el OCR en Guión** con el lápiz o doble clic sobre el original, y **traducir solo esa caja** con el botón de al lado.
+- **Antes de exportar el capítulo** avisa si quedan cajas sin traducir, páginas sin limpiar o textos que no caben, y te lleva a la primera. No avisa de pasos que no usaste en el capítulo.
+- El aviso de exportación terminada tiene **Abrir carpeta**.
+- **Guardar muestra un punto** cuando hay cambios sin guardar. Copiar responde con una marca en el propio botón.
+- **La rueda del ratón ya no cambia valores** al desplazarte por un panel. Los deslizadores van adonde haces clic y vuelven al valor inicial con doble clic.
+- Las cajas bloqueadas se pueden seleccionar y muestran un candado junto al número.
+- Una búsqueda o un filtro sin resultados lo dice y ofrece *Ver todo*.
 - **Interfaz nueva, oscura y con los paneles a la vista.** Las herramientas y las páginas del capítulo van en columnas a la izquierda, la página en el centro, y *Texto*, *Efectos* y *Capas* juntos a la derecha, sin cambiar de pestaña. Todo encaja borde con borde, en grises neutros, con coral para lo seleccionado y la acción principal. Los comandos y atajos hacen lo mismo que antes.
 - **Contorno, sombra y resplandor son tres deslizadores**: en cero, el efecto está apagado. Lo demás (segundo trazo, degradado, detalles, estilos) está en *Más efectos*.
 - **La alineación del texto se elige con tres botones** y tamaño y color van en la misma línea.

@@ -83,6 +83,7 @@ def test_paste_updates_canvas_and_page_immediately_without_replacing_glyph_item(
     original_item = canvas._text_items[0]
 
     class Window:
+        script_panel = SimpleNamespace(refresh_count=lambda: None)
         _schedule_text_render = MainWindow._schedule_text_render
         _render_active_text = MainWindow._render_active_text
         _pending_text_render_all = False

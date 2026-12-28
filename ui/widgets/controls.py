@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QEasingCurve, QEvent, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSizePolicy, QToolButton,
-    QVBoxLayout, QWidget,
+    QAbstractSpinBox, QCheckBox, QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton,
+    QSizePolicy, QSlider, QStyle, QStyleOptionSlider, QToolButton, QVBoxLayout, QWidget,
 )
 from ui.motion import animate, motion_enabled, reveal
 from ui.theme import color
@@ -120,6 +120,9 @@ class SpacedIcon:
 class ModernButton(SpacedIcon, ButtonFeedback, QPushButton):
     # Icon colour by role: white on blue, blue on the quieter main action.
     _ICON_COLORS = {"Primary": "on_accent", "Coral": "on_accent", "Accent": "accent_text"}
+    confirmed = Signal()
+    _confirming: QTimer | None = None
+    _own_glyph: QIcon | None = None
 
     def __init__(self, text: str = "", role: str = "", parent: QWidget | None = None, icon_name: str | None = None) -> None:
         super().__init__(text, parent)
@@ -128,6 +131,172 @@ class ModernButton(SpacedIcon, ButtonFeedback, QPushButton):
         self.setCursor(Qt.PointingHandCursor)
         if icon_name:
             self.setIcon(icon(icon_name, color(self._ICON_COLORS.get(role, "text2"))))
+
+
+    def confirm(self, milliseconds: int = 1200) -> None:
+        """Answer on the button itself: a check for a moment, then its own icon."""
+        if self._confirming is None:
+            self._confirming = QTimer(self)
+            self._confirming.setSingleShot(True)
+            self._confirming.timeout.connect(self._end_confirm)
+        if not self._confirming.isActive():
+            self._own_glyph = self._glyph
+        self.setIcon(icon("check", color("success")))
+        self._confirming.start(milliseconds)
+
+    def is_confirming(self) -> bool:
+        return self._confirming is not None and self._confirming.isActive()
+
+    def _end_confirm(self) -> None:
+        self.setIcon(self._own_glyph if self._own_glyph is not None else QIcon())
+        self.confirmed.emit()
+
+
+class SaveButton(ModernButton):
+    """«Guardar» with a dot while there are changes to save."""
+
+    _dot = 0.0
+
+    def set_dirty(self, dirty: bool) -> None:
+        def draw(value: float) -> None:
+            self._dot = value
+            self.update()
+        # It appears softly; saving takes it away at once.
+        animate(self, "dot", self._dot, float(dirty), 120 if dirty else 0, draw)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if self._dot <= 0 or self.is_confirming():
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        tint = QColor(color("warning"))
+        tint.setAlphaF(min(1.0, self._dot))
+        painter.setBrush(tint)
+        painter.drawEllipse(QRectF(self.width() - 9, 4, 6, 6))
+
+
+class WheelGuard(QObject):
+    """The wheel over a value scrolls the panel instead of changing the value."""
+
+    def __init__(self, root: QWidget) -> None:
+        super().__init__(root)
+        for kind in (QAbstractSpinBox, QComboBox, QSlider):
+            for field in root.findChildren(kind):
+                field.setFocusPolicy(Qt.StrongFocus)  # the wheel used to give it the focus too
+                field.installEventFilter(self)
+
+    def eventFilter(self, field, event) -> bool:
+        if event.type() == QEvent.Wheel and not (isinstance(field, QAbstractSpinBox) and field.hasFocus()):
+            event.ignore()  # so it goes on to the scroll area
+            return True
+        return False
+
+
+class LinkedRow:
+    """A row that lights up while its box is under the pointer on the page."""
+
+    _link = 0.0
+
+    def set_linked(self, linked: bool) -> None:
+        def draw(value: float) -> None:
+            self._link = value
+            self.update()
+        animate(self, "link", self._link, float(linked), 90, draw)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if self._link > 0:
+            painter = QPainter(self)
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(255, 255, 255, int(24 * self._link)))
+            painter.drawRoundedRect(QRectF(self.rect()), 6, 6)
+
+
+class ValueSlider(QSlider):
+    """Takes the value where it is clicked; a double click returns to neutral."""
+
+    _halo = 0.0
+
+    def __init__(self, neutral: int, parent: QWidget | None = None) -> None:
+        super().__init__(Qt.Horizontal, parent)
+        self.neutral = neutral
+        self.setMinimumHeight(22)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("Doble clic: volver al valor inicial")
+        self.sliderReleased.connect(lambda: None if self.underMouse() else self._glow(False))
+
+    def _rects(self) -> tuple[QRectF, QRectF]:
+        option = QStyleOptionSlider()
+        self.initStyleOption(option)
+        return tuple(QRectF(self.style().subControlRect(QStyle.CC_Slider, option, part, self))
+                     for part in (QStyle.SC_SliderGroove, QStyle.SC_SliderHandle))
+
+    def _glow(self, on: bool) -> None:
+        def draw(value: float) -> None:
+            self._halo = value
+            self.update()
+        animate(self, "halo", self._halo, float(on), 90, draw)
+
+    def enterEvent(self, event) -> None:
+        super().enterEvent(event)
+        if self.isEnabled():
+            self._glow(True)
+
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        if not self.isSliderDown():
+            self._glow(False)
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton:
+            groove, handle = self._rects()
+            if not handle.contains(event.position()):
+                self.setSliderPosition(QStyle.sliderValueFromPosition(
+                    self.minimum(), self.maximum(),
+                    int(event.position().x() - groove.x() - handle.width() / 2),
+                    int(groove.width() - handle.width())))
+        super().mousePressEvent(event)  # the handle is under the pointer now: Qt drags it
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton:
+            self.setSliderDown(False)
+            self.setValue(self.neutral)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if self._halo > 0 and self.isEnabled():
+            painter = QPainter(self)
+            painter.setRenderHint(QPainter.Antialiasing)
+            tint = QColor(color("accent"))
+            tint.setAlphaF(0.55 * self._halo)
+            painter.setPen(QPen(tint, 3))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawEllipse(self._rects()[1].center(), 8.0, 8.0)
+
+
+class EmptyFilter(QWidget):
+    """What a search or a filter without results shows instead of nothing."""
+
+    cleared = Signal()
+
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 24, 8, 8)
+        layout.setSpacing(8)
+        label = QLabel(text)
+        label.setObjectName("Muted")
+        label.setWordWrap(True)
+        label.setAlignment(Qt.AlignCenter)
+        layout.addWidget(label)
+        button = ModernButton("Ver todo", "Ghost")
+        button.clicked.connect(self.cleared)
+        layout.addWidget(button, 0, Qt.AlignHCenter)
+        layout.addStretch()
+        self.hide()
 
 
 class SectionTitle(QLabel):
@@ -630,10 +799,11 @@ class ToastNotification(QFrame):
     """Compact, stackable notification with an explicit semantic state."""
 
     dismissed = Signal()
+    action_triggered = Signal()
 
     _ICONS = {"success": "check", "error": "x", "warning": "alert", "info": "info"}
 
-    def __init__(self, title: str, detail: str, parent: QWidget, kind: str = "success") -> None:
+    def __init__(self, title: str, detail: str, parent: QWidget, kind: str = "success", action: str = "") -> None:
         super().__init__(parent)
         kind = kind if kind in self._ICONS else "info"
         self.setObjectName("Toast")
@@ -669,6 +839,11 @@ class ToastNotification(QFrame):
         detail_label.setWordWrap(True)
         detail_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         copy.addWidget(detail_label)
+        if action:
+            button = ModernButton(action, "ToastAction")
+            button.clicked.connect(self.action_triggered)
+            copy.addSpacing(4)
+            copy.addWidget(button, 0, Qt.AlignLeft)
         copy.addStretch()
         layout.addLayout(copy, 1)
 
