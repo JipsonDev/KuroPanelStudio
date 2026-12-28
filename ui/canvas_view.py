@@ -8,7 +8,7 @@ from time import perf_counter
 import numpy as np
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import (QActionGroup, QBrush, QColor, QFont, QFontMetricsF, QImage, QLinearGradient,
+from PySide6.QtGui import (QActionGroup, QBrush, QColor, QFont, QFontMetricsF, QIcon, QImage, QLinearGradient,
                            QPainter, QPainterPath, QPen, QPixmap, QTextBlockFormat,
                            QTextCharFormat, QTextCursor, QTextOption, QTransform)
 from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsPixmapItem, QGraphicsRectItem, QGraphicsScene,
