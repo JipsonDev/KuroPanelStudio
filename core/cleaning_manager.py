@@ -424,7 +424,9 @@ class CleaningManager:
         self._text_mask(sample)
         if self.ai_text_mask_active():
             try:
-                self._get_text_segmenter().probability(sample)
+                # DirectML only stays fast at the first size it sees: 384 px at
+                # half scale is the 192 px input of an ordinary balloon.
+                self._get_text_segmenter().probability(np.full((384, 384, 3), 255, np.uint8))
             except Exception as error:  # noqa: BLE001 - the first cleaning tries again
                 self.ai_text_mask_error = str(error)
         progress(84)

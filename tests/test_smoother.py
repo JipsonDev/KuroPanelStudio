@@ -171,3 +171,19 @@ def test_a_page_opens_although_its_balloons_cannot_be_classified(monkeypatch):
     assert set(_classify_boxes(image, boxes, lambda: False)) == set(boxes)
     monkeypatch.setattr("ui.main_window.classify_balloon", lambda *_: 1 / 0)
     assert _classify_boxes(image, boxes, lambda: False) == {}
+
+
+def test_the_text_network_warms_up_at_the_size_of_a_balloon(tmp_path, monkeypatch):
+    from core.ai_text_mask import ComicTextSegmenter
+    from core.cleaning_manager import CleaningManager
+
+    manager, sizes = CleaningManager(tmp_path), []
+    segmenter = ComicTextSegmenter.__new__(ComicTextSegmenter)
+    segmenter._scale, segmenter._fixed = .5, False
+    segmenter._run = lambda canvas: sizes.append(canvas.shape[:2]) or np.zeros(canvas.shape[:2], np.float32)
+    for name in ("_get_ocr_session", "_get_lama_session", "_get_migan_session", "_text_mask", "_inpaint"):
+        monkeypatch.setattr(manager, name, lambda *_: None)
+    monkeypatch.setattr(manager, "ai_text_mask_active", lambda: True)
+    monkeypatch.setattr(manager, "_get_text_segmenter", lambda: segmenter)
+    manager.warm_up()
+    assert sizes == [(192, 192)]
