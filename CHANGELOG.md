@@ -1,6 +1,6 @@
 # Historial de cambios
 
-## Sin publicar
+## 0.3.0 — interfaz oscura y un programa que aprende de tus correcciones
 
 - **Las cajas ya no se desordenan al soltarlas.** Mientras arrastras una esquina ves el resultado final, con contorno y sombra, y al soltar no cambia nada. Antes se recalculaba con otra regla: cambiaban los saltos de línea y la letra podía pasar de 25 a 15.
   - Una caja que ajustas a mano manda sobre el globo: más grande nunca da letra más pequeña.
