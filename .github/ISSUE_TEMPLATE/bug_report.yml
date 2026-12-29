@@ -13,7 +13,7 @@ body:
     attributes:
       label: Versión / Version
       description: Menú de aplicación → Acerca de, o la etiqueta de la Release.
-      placeholder: "0.3.0"
+      placeholder: "0.3.1"
     validations:
       required: true
 
