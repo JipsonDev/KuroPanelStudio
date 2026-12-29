@@ -30,6 +30,7 @@ import cv2
 import numpy as np
 
 from core.channel_ops import channels_norm
+from core.stroke_vote import StrokeVote, text_dashes, vote_strokes
 
 MODEL_FILENAME = "comictextdetector_seg.onnx"
 # Static INT8 copy for CPUs (scripts/export_text_segmenter.py --calibration).
@@ -62,6 +63,8 @@ OFF_LINE_MAX_FILL = 0.6
 # Maximum width (px) of an outline or glow that is grown around the letters.
 HALO_REACH = 14
 HALO_CONTRAST = 28.0
+# On paper the background is known, not guessed from far away.
+PAPER_HALO_CONTRAST = 18.0
 # Enclosed gaps inside a letter (the black core of an outlined SFX that the
 # network leaves out) are filled when they are at most this large.
 MAX_FILLED_HOLE = 15000
@@ -323,8 +326,11 @@ def _fill_small_holes(mask: np.ndarray) -> np.ndarray:
     return filled | mask
 
 
-def _grow_halo(rgb: np.ndarray, core: np.ndarray) -> np.ndarray:
+def _grow_halo(rgb: np.ndarray, core: np.ndarray, vote: StrokeVote | None = None) -> np.ndarray:
     """Grow over pixels that differ from the local background near letters.
+
+    On balloon paper (``vote``) the background is that paper and the strokes
+    voted as drawing are out of reach.
 
     The background is sampled on a ring just outside the reach, so a
     coloured contour or glow hugging the letters is added, while flat
@@ -334,17 +340,23 @@ def _grow_halo(rgb: np.ndarray, core: np.ndarray) -> np.ndarray:
         return core
     lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
     distance = cv2.distanceTransform((~core).astype(np.uint8), cv2.DIST_L2, 5)
-    ring = (distance > HALO_REACH) & (distance <= HALO_REACH + 6)
-    if np.count_nonzero(ring) < 20:
-        return core
-    kernel = (41, 41)
-    weight = cv2.blur(ring.astype(np.float32), kernel)
-    background = np.stack(
-        [cv2.blur(lab[..., channel] * ring, kernel) for channel in range(3)], axis=-1
-    ) / np.maximum(weight[..., None], 1e-3)
-    background[weight < 0.01] = np.median(lab[ring], axis=0)
+    if vote is not None and vote.paper is not None:
+        background, threshold = vote.paper, PAPER_HALO_CONTRAST
+    else:
+        threshold = HALO_CONTRAST
+        ring = (distance > HALO_REACH) & (distance <= HALO_REACH + 6)
+        if np.count_nonzero(ring) < 20:
+            return core
+        kernel = (41, 41)
+        weight = cv2.blur(ring.astype(np.float32), kernel)
+        background = np.stack(
+            [cv2.blur(lab[..., channel] * ring, kernel) for channel in range(3)], axis=-1
+        ) / np.maximum(weight[..., None], 1e-3)
+        background[weight < 0.01] = np.median(lab[ring], axis=0)
     contrast = channels_norm(lab - background)
-    candidate = (contrast > HALO_CONTRAST) & (distance <= HALO_REACH)
+    candidate = (contrast > threshold) & (distance <= HALO_REACH)
+    if vote is not None:
+        candidate &= ~vote.drawing
     grown = core.copy()
     kernel3 = np.ones((3, 3), np.uint8)
     for _ in range(HALO_REACH):
@@ -411,26 +423,42 @@ def build_ai_text_mask(
     selection: np.ndarray,
     final_dilation: int = 5,
     outlined_glyphs: bool = True,
+    vote: StrokeVote | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return ``(mask, letters)`` as uint8 0/255 arrays.
 
     ``letters`` holds the network's letters only; ``mask`` adds filled
     letter gaps, the outline/glow halo and a small anti-aliasing margin.
+    ``vote`` (see ``read_strokes``) avoids deciding the strokes twice.
     """
-    letters = _letters_in_selection(probability, selection)
+    if vote is None:
+        vote = read_strokes(rgb, probability, selection)
+    letters = vote.letters
     if not np.any(letters):
         empty = np.zeros(selection.shape, np.uint8)
         return empty, empty
     mask = _fill_small_holes(letters)
-    mask = _grow_halo(rgb, mask)
-    if outlined_glyphs:
+    mask = _grow_halo(rgb, mask, vote)
+    # On paper there is no white contour to look for: the white around the
+    # letters is the balloon, or the page beyond it.
+    if outlined_glyphs and vote.paper is None:
         mask = _complete_outlined_glyphs(rgb, letters, mask)
     mask = mask.astype(np.uint8) * 255
     if final_dilation > 1:
         mask = cv2.dilate(
             mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (final_dilation, final_dilation))
         )
+    mask[vote.drawing] = 0
     return mask, letters.astype(np.uint8) * 255
+
+
+def read_strokes(
+    rgb: np.ndarray, probability: np.ndarray, selection: np.ndarray, segmented: np.ndarray | None = None,
+) -> StrokeVote:
+    """The box's letters and the strokes around them that must not be erased."""
+    return vote_strokes(
+        rgb, _letters_in_selection(probability, selection), selection, segmented, probability > SEG_THRESHOLD,
+    )
 
 
 def balloon_interior(
@@ -696,65 +724,23 @@ def paper_around_letters(rgb, letters, fill_color, inner=14, outer=26, tolerance
     return float(np.mean(distance <= tolerance))
 
 
-def complete_dashes(rgb, mask, letters, fill_color, selection, contrast=60.0):
+def complete_dashes(rgb, mask, letters, fill_color, selection, contrast=60.0, drawing=None):
     """Add the dashes («——», a long vertical stroke) that end a line.
 
     The network marks only the start of a long dash, or none of it. A dash
     is a straight, thin ink stroke on the balloon paper that starts next to
-    the letters; a balloon outline is curved or runs off the crop.
+    the letters; a balloon outline is curved or runs off the crop, and
+    ``drawing`` holds the strokes already known to be one.
     """
     letters = np.asarray(letters) > 0
     if fill_color is None or not np.any(letters):
         return mask
-    count, _, stats, _ = cv2.connectedComponentsWithStats(letters.astype(np.uint8), 8)
-    big = stats[1:, cv2.CC_STAT_AREA] >= 20
-    if not np.any(big):
-        return mask
-    sizes = np.minimum(stats[1:, cv2.CC_STAT_HEIGHT], stats[1:, cv2.CC_STAT_WIDTH] * 2)[big]
-    glyph_size = float(np.percentile(sizes, 75))
     colour = np.asarray(fill_color, np.float32).reshape(1, 1, 3)
-    ink = (channels_norm(rgb.astype(np.float32) - colour) > contrast).astype(np.uint8)
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(ink, 8)
-    if count <= 1:
+    ink = channels_norm(rgb.astype(np.float32) - colour) > contrast
+    if drawing is not None:
+        ink &= ~drawing
+    added = text_dashes(ink, letters, selection)
+    if not np.any(added):
         return mask
-    near = cv2.dilate(
-        letters.astype(np.uint8),
-        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(0.6 * glyph_size) + 1,) * 2),
-    ) > 0
-    near_ids = np.unique(labels[near & (ink > 0)])
-    reach = cv2.dilate((selection > 0).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
-    height, width = ink.shape
-    result = mask.copy()
-    added = np.zeros(ink.shape, bool)
-    for label in near_ids:
-        if label == 0:
-            continue
-        x, y, w, h, area = stats[label]
-        on_edge = x == 0 or y == 0 or x + w >= width or y + h >= height
-        # A long stroke running off the crop is more likely a frame line.
-        if on_edge and max(w, h) > 4 * glyph_size:
-            continue
-        component = labels == label
-        if not np.any(component & reach):
-            continue
-        points = np.column_stack(np.nonzero(component))[:, ::-1].astype(np.float32)
-        (_, _), (side_a, side_b), _ = cv2.minAreaRect(points)
-        length, thickness = max(side_a, side_b), max(1.0, min(side_a, side_b))
-        # Dashes follow the writing: horizontal or vertical. The straight
-        # pieces of a zigzag outline run diagonally.
-        vx, vy = cv2.fitLine(points, cv2.DIST_L2, 0, 0.01, 0.01)[:2, 0]
-        angle = float(np.degrees(np.arctan2(abs(vy), abs(vx))))
-        if 20.0 < angle < 70.0:
-            continue
-        if length < 1.2 * glyph_size or length > 8 * glyph_size:
-            continue
-        if thickness > max(6.0, 0.3 * glyph_size) or area < 0.6 * length * thickness:
-            continue
-        # Most of a dash lies outside the letters the network found.
-        if np.count_nonzero(component & letters) > 0.5 * area:
-            continue
-        added |= component
-    if np.any(added):
-        grown = cv2.dilate(added.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
-        result = np.where(grown, 255, result).astype(mask.dtype)
-    return result
+    grown = cv2.dilate(added.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    return np.where(grown, 255, mask).astype(mask.dtype)

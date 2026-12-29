@@ -28,7 +28,7 @@ from core.mask_training import REPORT, USER_MODEL, USER_MODEL_INT8, installed_re
 from core.ai_text_mask import (
     SEGMENT_MARGIN, ComicTextSegmenter, build_ai_text_mask, coarse_scales, complete_dashes, fit_balloon_gradient,
     grow_mask, guard_flat_balloon, keep_components_near, paper_around_letters, protect_drawn_lines,
-    render_balloon_gradient,
+    read_strokes, render_balloon_gradient,
 )
 
 # Below this share of fill colour around the letters, a "flat balloon" is an
@@ -64,7 +64,7 @@ class CleaningManager:
     INPAINT_CONTEXT = 64
     LAMA_TILE_SIZE = 1024
     LAMA_TILE_CONTEXT = 64
-    MASK_PIPELINE_VERSION = 54
+    MASK_PIPELINE_VERSION = 55
 
     def __init__(self, models_root: Path) -> None:
         self.paths = ModelPaths(models_root)
@@ -3241,6 +3241,7 @@ class CleaningManager:
         # recovery on the generative path and completes/guards flat balloons.
         ai_probabilities: dict[int, np.ndarray] = {}
         ai_coarse_probabilities: dict[int, np.ndarray] = {}
+        ai_boxes: dict[int, tuple[int, int, int, int]] = {}
         segmenter = None
         if fresh_indices and self.ai_text_mask_active():
             try:
@@ -3254,7 +3255,6 @@ class CleaningManager:
             # Overlapping context crops (lines of one balloon, neighbours)
             # share one inference instead of segmenting the same pixels twice.
             ai_groups: list[tuple[list[int], list[int]]] = []
-            ai_boxes: dict[int, tuple[int, int, int, int]] = {}
             for index in fresh_indices:
                 # Validated contour masks already keep an inset from the
                 # balloon outline and cover whole glyphs (thought and spiky
@@ -3319,6 +3319,17 @@ class CleaningManager:
                         combined[sy1 - cy1:sy2 - cy1, sx1 - cx1:sx2 - cx1] = region
                         ai_coarse_probabilities[index] = combined
 
+        drawings: dict[int, np.ndarray] = {}
+
+        def strokes_of(index: int, context_rgb, probability, selection):
+            cx1, cy1, _, _ = context_boxes[index]
+            sx1, sy1, sx2, sy2 = ai_boxes[index]
+            segmented = np.zeros(selection.shape, bool)
+            segmented[sy1 - cy1:sy2 - cy1, sx1 - cx1:sx2 - cx1] = True
+            strokes = read_strokes(context_rgb, probability, selection, segmented)
+            drawings[index] = strokes.drawing
+            return strokes
+
         def build_fresh_entry(index: int) -> tuple[int, dict | None]:
             x1, y1, x2, y2 = target_boxes[index]
             if x2 <= x1 or y2 <= y1:
@@ -3332,15 +3343,16 @@ class CleaningManager:
             selection[y1 - cy1:y2 - cy1, x1 - cx1:x2 - cx1] = 255
             solid = solid_masks[index]
             ai_owned = False
+            # What the network and the shape of each stroke say is lettering,
+            # and the drawing (balloon outline) that no later step may erase.
+            strokes = None
             if solid is not None and index in ai_probabilities and not connected_masks[index]:
                 # An outlined sound effect over artwork has a white outline
                 # that passes for a white balloon. Real balloon letters sit
                 # on paper; there, the band around the letters is fill colour.
                 context_rgb = page[cy1:cy1 + selection.shape[0], cx1:cx1 + selection.shape[1]]
-                _, probe_letters = build_ai_text_mask(
-                    context_rgb, ai_probabilities[index], selection, outlined_glyphs=False,
-                )
-                paper = paper_around_letters(context_rgb, probe_letters, solid[1])
+                strokes = strokes_of(index, context_rgb, ai_probabilities[index], selection)
+                paper = paper_around_letters(context_rgb, strokes.letters, solid[1])
                 if paper is not None and paper < MIN_PAPER_AROUND_LETTERS:
                     solid = None
                     if detected_masks[index] is None:
@@ -3384,12 +3396,12 @@ class CleaningManager:
                 ]
                 ai_mask = None
                 if index in ai_probabilities:
+                    # Shrunken-copy probabilities find giant sound effects;
+                    # flat balloons never use them.
+                    probability = ai_coarse_probabilities.get(index, ai_probabilities[index])
+                    strokes = strokes_of(index, context_rgb, probability, selection)
                     ai_mask, ai_letters = build_ai_text_mask(
-                        context_rgb,
-                        # Shrunken-copy probabilities find giant sound
-                        # effects; flat balloons never use them.
-                        ai_coarse_probabilities.get(index, ai_probabilities[index]),
-                        selection,
+                        context_rgb, probability, selection, vote=strokes,
                     )
                     if not np.any(ai_mask):
                         ai_mask = None
@@ -3436,8 +3448,10 @@ class CleaningManager:
                     # that the halo may have reached; never fill those.
                     final_mask = spare_coloured_ornaments(context_rgb, final_mask, selection)
                     final_mask = protect_drawn_lines(context_rgb, final_mask, ai_letters, fill_color)
+                    final_mask[strokes.drawing] = 0
                     final_mask = complete_dashes(
                         context_rgb, final_mask, ai_letters, fill_color, selection,
+                        drawing=strokes.drawing,
                     )
                 else:
                     # Dark letters on a light panel that the network scored
@@ -3445,6 +3459,7 @@ class CleaningManager:
                     dark_text = self._recover_dark_text_on_light_panel(context_rgb, selection)
                     if np.any(dark_text):
                         final_mask = cv2.bitwise_or(final_mask, dark_text)
+                        final_mask[strokes.drawing] = 0
                 if not np.any(final_mask):
                     return index, None
                 mx, my, width, height = cv2.boundingRect(final_mask)
@@ -3498,9 +3513,11 @@ class CleaningManager:
                     # Add letters the colour heuristics missed, then keep the
                     # whole mask inside the balloon so the fill never paints
                     # over its outline.
+                    if strokes is None:
+                        strokes = strokes_of(index, context_rgb, ai_probabilities[index], selection)
                     ai_mask, ai_letters = build_ai_text_mask(
                         context_rgb, ai_probabilities[index], selection, final_dilation=3,
-                        outlined_glyphs=False,
+                        outlined_glyphs=False, vote=strokes,
                     )
                     if np.any(ai_letters):
                         # Colour heuristics can take pieces of a spiky or
@@ -3517,8 +3534,10 @@ class CleaningManager:
                             ),
                         )
                         final_mask = protect_drawn_lines(context_rgb, final_mask, ai_letters, fill_color)
+                        final_mask[strokes.drawing] = 0
                         final_mask = complete_dashes(
                             context_rgb, final_mask, ai_letters, fill_color, selection,
+                            drawing=strokes.drawing,
                         )
             if not np.any(final_mask):
                 return index, None
@@ -3550,8 +3569,11 @@ class CleaningManager:
             mask[top:top + height, left:left + width] = entry["mask"]
             selection = np.zeros_like(mask)
             selection[y1 - cy1:y2 - cy1, x1 - cx1:x2 - cx1] = 255
-            mask = grow_mask(page[cy1:cy2, cx1:cx2], mask, selection, pixels,
-                             entry["fill_color"] if flat else None)
+            grown = grow_mask(page[cy1:cy2, cx1:cx2], mask, selection, pixels,
+                              entry["fill_color"] if flat else None)
+            if index in drawings:
+                grown = np.where(drawings[index], mask, grown).astype(np.uint8)
+            mask = grown
             left, top, width, height = cv2.boundingRect(mask)
             return index, {
                 **entry, "x": cx1 + left, "y": cy1 + top,
