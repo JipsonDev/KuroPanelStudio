@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QGridLayout, QGr
                                QVBoxLayout, QWidget)
 
 from core.ocr_manager import OCR_DEFAULT_MODELS, OCR_PROVIDER_MODELS, OCR_PROVIDERS
-from ui.motion import reveal
+from ui.motion import animate, reveal
 from ui.theme import color
 from ui.widgets.controls import (
     ElidedText, ModernButton, PanelHeading, SectionTitle, SegmentedTrack, StatusLine, Switch,
@@ -20,6 +20,15 @@ from ui.widgets.icons import icon
 
 class ActionCardHeader(QFrame):
     clicked = Signal()
+    hovered = Signal(bool)
+
+    def enterEvent(self, event) -> None:
+        super().enterEvent(event)
+        self.hovered.emit(True)
+
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        self.hovered.emit(False)
 
     def mouseReleaseEvent(self, event) -> None:
         if event.button() == Qt.LeftButton:
@@ -64,7 +73,9 @@ class ActionCard(QFrame):
         self.value.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         summary_layout.addWidget(self.value, 1)
         self.chevron = QLabel()
-        self.chevron.setFixedSize(16, 16)
+        self.chevron.setFixedSize(19, 16)  # with room for the nudge
+        self.chevron.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.summary.hovered.connect(self._nudge)
         summary_layout.addWidget(self.chevron)
         container.addWidget(self.summary)
         self.body = QFrame()
@@ -84,6 +95,13 @@ class ActionCard(QFrame):
         self.header.blockSignals(False)
         turn_chevron(self, expanded, self.chevron.setPixmap)
         reveal(self, self.body, expanded)
+
+    def _nudge(self, on: bool) -> None:
+        """The same answer as every other section: its chevron steps aside."""
+        def draw(value: float) -> None:
+            self._shift = value
+            self.chevron.setContentsMargins(round(value), 0, 0, 0)
+        animate(self, "nudge", getattr(self, "_shift", 0.0), 3.0 if on else 0.0, 90, draw)
 
     def is_expanded(self) -> bool:
         return not self.body.isHidden()
@@ -405,6 +423,13 @@ class AIOptionsPanel(QScrollArea):
             scope.setVisible(ready or mode == "ocr")
             if mode in self._status_labels:
                 self._sync_status(mode)
+
+    def set_busy(self, busy: bool) -> None:
+        """One task at a time: what cannot start now does not look available."""
+        for button in (*self._primary_buttons.values(), self.detect_button, self.process_chapter_button):
+            if busy and button.hasFocus():
+                button.clearFocus()  # or it would jump to the next field
+            button.setEnabled(not busy)
 
     def is_ready(self, mode: str) -> bool:
         return self._ready.get(mode, True)

@@ -1,5 +1,17 @@
 # Historial de cambios
 
+## 0.3.3 — capítulos largos sin tirones y una interfaz más viva
+
+- **Editar, deshacer y cambiar de página ya no se frena en capítulos largos.** El historial copiaba el capítulo entero en cada cambio; ahora solo copia la página que cambió. Con 120 páginas y 3.000 cajas, cambiar de página pasa de 200 a unos 25 ms y el historial usa mucha menos memoria.
+- **Guardar y abrir proyectos es más rápido**: 6,0 s a 1,1 s al guardar 100 páginas limpias, 2,9 s a 1,1 s al abrirlas. El formato no cambia.
+- Un capítulo largo y las páginas con muchas cajas se abren sin congelar la ventana.
+- Detectar y preparar el borrado usan cerca de un tercio menos de procesador, con el mismo resultado.
+- La primera limpieza espera menos: el modelo que reconoce las letras se carga antes.
+- **Más respuestas pequeñas**: las listas viajan hasta la página o la caja elegida, las miniaturas aparecen con suavidad, los avisos se recolocan deslizándose y los botones Deshacer y Rehacer responden también con el teclado.
+- Las microinteracciones ya no se apagan solas en equipos con 8 GB de memoria o cuatro núcleos.
+- Menos avisos repetidos: la barra de una tarea terminada se va sola, y guardar o deshacer responden en su botón. Los errores se quedan hasta que los cierres.
+- Mientras algo se procesa, los botones que no pueden empezar se ven apagados, y los iconos desactivados ya no parecen encendidos.
+
 ## 0.3.2 — limpiar y detectar con la tarjeta gráfica
 
 - **El instalador usa tu tarjeta gráfica** (NVIDIA, AMD o Intel con DirectX 12). Antes solo usaba el procesador. En una RTX 4060, cada pasada de LaMa bajó de 21 s a 1 s, y detectar cajas, de 0,19 s a 0,015 s.

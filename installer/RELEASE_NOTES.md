@@ -2,6 +2,8 @@
 
 **Limpiar y detectar es mucho más rápido**: el instalador ya usa tu tarjeta gráfica (NVIDIA, AMD o Intel con DirectX 12). Antes solo usaba el procesador. Sin tarjeta compatible, sigue funcionando con el procesador.
 
+**Sin tirones en capítulos largos**: editar, deshacer, cambiar de página, guardar y abrir proyectos va mucho más rápido.
+
 Novedades de la 0.3:
 
 - **Interfaz nueva, oscura**: herramientas y páginas a la izquierda, la página en el centro, y Texto, Efectos y Capas juntos a la derecha.

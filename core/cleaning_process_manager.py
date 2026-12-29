@@ -101,7 +101,7 @@ class CleaningProcessManager:
         self.last_used = monotonic()
 
     def set_inpaint_model(self, model: str) -> None:
-        from core.cleaning_manager import inpaint_model_name
+        from core.model_paths import inpaint_model_name
         name = inpaint_model_name(model)
         if name not in {"migan", "lama", "auto"}:
             raise ValueError(f"Modelo de limpieza desconocido: {model}")

@@ -67,6 +67,7 @@ QPushButton#Primary:pressed { background: @accent_press; }
 QDialog QPushButton#Primary:focus { border: 2px solid @text; }
 QPushButton#Primary:disabled { background: @bg4; color: @disabled; }
 QPushButton#Accent { color: @accent_text; font-weight: 600; min-height: 22px; }
+QPushButton#Accent:disabled { color: @disabled; }
 QPushButton#ToastAction { background: transparent; border: 0; padding: 0; color: @accent_text; font-weight: 600; min-height: 22px; }
 ModernButton#ToastAction:hover { background: transparent; text-decoration: underline; }
 QDialogButtonBox QPushButton { min-width: 66px; }
@@ -123,7 +124,7 @@ QWidget#CollapsibleSection, QFrame#ActionCard { background: transparent; border:
 QPushButton#DisclosureHeader, QPushButton#DisclosureHeader:checked, QPushButton#DisclosureHeader:pressed { background: transparent; border: 0; border-radius: 6px; padding: 0; text-align: left; font-weight: 600; min-height: 36px; color: @text; }
 QFrame#DisclosureBody, QFrame#ActionCardBody { background: transparent; border: 0; }
 QFrame#ActionCardHeader { background: transparent; border: 0; }
-QPushButton#ActionCardButton, QPushButton#ActionCardButton:checked, QPushButton#ActionCardButton:hover { color: @text; background: transparent; border: 1px solid transparent; border-radius: 4px; font-weight: 600; text-align: left; padding: 0; min-height: 18px; }
+QPushButton#ActionCardButton, QPushButton#ActionCardButton:checked, QPushButton#ActionCardButton:hover { color: @text; background: transparent; border: 1px solid transparent; border-radius: 4px; font-weight: 600; text-align: left; padding: 0; margin-left: -1px; min-height: 18px; }
 QPushButton#ActionCardButton:focus { border-color: @accent; }
 QLabel#ActionCardValue { color: @text2; }
 

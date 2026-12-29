@@ -156,7 +156,7 @@ ES_TO_EN = {
     "Pendiente OCR": "OCR pending", "Pendiente traducción": "Translation pending",
     "Pendiente limpieza": "Cleaning pending", "Con error": "With errors",
     "Sin rotular": "Not typeset", "Rotuladas": "Typeset",
-    "Buscar página…": "Search pages…", "Buscar página": "Search pages",
+    "Buscar…": "Search…", "Buscar página…": "Search pages…", "Buscar página": "Search pages",
     "Filtrar páginas": "Filter pages",
     "Ver las páginas en varias filas": "Show pages in several rows",
     "Haz clic en una caja de la página.": "Click a box on the page.",

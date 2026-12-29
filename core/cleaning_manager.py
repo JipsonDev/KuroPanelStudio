@@ -16,7 +16,8 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image
 
-from core.model_paths import ModelPaths
+from core.channel_ops import channels_max, channels_min, channels_norm
+from core.model_paths import ModelPaths, inpaint_model_name
 from core.glyph_completion import (
     complete_anchored_glyph_fragments, complete_boundary_glyphs,
     complete_outlined_lettering, complete_soft_text_halos, cover_lettering_halo,
@@ -34,17 +35,13 @@ from core.ai_text_mask import (
 # outlined sound effect over artwork (only its outline is the fill colour).
 MIN_PAPER_AROUND_LETTERS = 0.75
 from core.performance_manager import (
-    adaptive_gpu_batch, cuda_memory_mb, normalize_device_mode, one_run_at_a_time,
+    RecentValue, adaptive_gpu_batch, cuda_memory_mb, normalize_device_mode, one_run_at_a_time,
     preload_onnx_cuda, register_cuda_dll_directories,
 )
 from core.psd_manager import load_source_image, state_signature
 
 
 
-def inpaint_model_name(model: str) -> str:
-    """Settings label («MI-GAN · file», «Automático · según el fondo») to engine name."""
-    name = str(model).lower().split(" · ", 1)[0].strip()
-    return {"mi-gan": "migan", "automático": "auto", "automatico": "auto"}.get(name, name)
 
 def _real_model_file(path: Path) -> bool:
     # An un-pulled Git LFS pointer is a ~130-byte text file.
@@ -71,6 +68,7 @@ class CleaningManager:
 
     def __init__(self, models_root: Path) -> None:
         self.paths = ModelPaths(models_root)
+        self._gpu_memory: RecentValue = RecentValue()  # renewed when a model loads or leaves
         self._ocr_session: ort.InferenceSession | None = None
         self._lama_session: ort.InferenceSession | None = None
         self._migan_session: ort.InferenceSession | None = None
@@ -216,6 +214,7 @@ class CleaningManager:
             self._lama_session = None
             self._migan_session = None
             self._text_segmenter = None
+            self._gpu_memory = RecentValue()
             self._warmed = False
             # Memory-pressure and idle-release requests should also release a
             # decoded 60k-pixel page. Mask plans remain compact and reusable.
@@ -281,6 +280,7 @@ class CleaningManager:
             return False
 
     def _create_session(self, model_path: Path) -> ort.InferenceSession:
+        self._gpu_memory = RecentValue()  # the reading was taken without this model
         options = ort.SessionOptions()
         options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
         options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
@@ -422,6 +422,13 @@ class CleaningManager:
         sample_mask = np.zeros((256, 256), dtype=np.uint8)
         sample_mask[96:160, 80:176] = 255
         self._text_mask(sample)
+        if self.ai_text_mask_active():
+            try:
+                # DirectML only stays fast at the first size it sees: 384 px at
+                # half scale is the 192 px input of an ordinary balloon.
+                self._get_text_segmenter().probability(np.full((384, 384, 3), 255, np.uint8))
+            except Exception as error:  # noqa: BLE001 - the first cleaning tries again
+                self.ai_text_mask_error = str(error)
         progress(84)
         if cancelled():
             return self.runtime_label
@@ -500,7 +507,7 @@ class CleaningManager:
             for provider in providers
         )
         if gpu:
-            memory = cuda_memory_mb()
+            memory = self._gpu_memory.get(cuda_memory_mb)
             lama_limit, lama_pixels = adaptive_gpu_batch(memory[0] if memory else None)
             batch_limit = max(4, min(16, lama_limit * 2))
             pixel_budget = max(3_600_000, lama_pixels * 2)
@@ -644,7 +651,7 @@ class CleaningManager:
         # The 80th percentile reliably represents white/light balloon fill;
         # on coloured balloons the median fallback below remains local.
         background = np.percentile(sample_lab, 80, axis=0)
-        distances = np.linalg.norm(lab - background, axis=2)
+        distances = channels_norm(lab - background)
         candidate = np.where((distances > 9.0) & selected, 255, 0).astype(np.uint8)
         candidate = cv2.morphologyEx(
             candidate,
@@ -884,7 +891,7 @@ class CleaningManager:
             with ThreadPoolExecutor(max_workers=workers) as executor:
                 return list(executor.map(lambda job: self._lama(*job), jobs))
 
-        memory = cuda_memory_mb()
+        memory = self._gpu_memory.get(cuda_memory_mb)
         batch_limit, pixel_budget = adaptive_gpu_batch(memory[0] if memory else None)
         results: list[np.ndarray | None] = [None] * len(jobs)
         buckets: dict[tuple[int, int], list[int]] = {}
@@ -1067,7 +1074,7 @@ class CleaningManager:
             if float(np.percentile(spread, 90)) > 4.0:
                 continue
 
-            difference = np.linalg.norm(local_lab - background, axis=2)
+            difference = channels_norm(local_lab - background)
             residual[y1:y2, x1:x2][(difference > 3.0) & (local_labels == label)] = 255
 
         if not np.any(residual):
@@ -1229,7 +1236,7 @@ class CleaningManager:
         # background, remove components entering from the selection boundary
         # first, and then retain only ink spatially supported by a seed. This
         # is intentionally not a fill of ``selection``.
-        distance_from_background = np.linalg.norm(lab - selection_bg, axis=2)
+        distance_from_background = channels_norm(lab - selection_bg)
         candidate_ink = np.where(distance_from_background > 9.0, 255, 0).astype(np.uint8)
         candidate_ink = cv2.bitwise_and(candidate_ink, selection)
         candidate_ink = cv2.morphologyEx(
@@ -1691,8 +1698,8 @@ class CleaningManager:
         if pixels.shape[0] < 96:
             return empty, None
 
-        channel_min = rgb.min(axis=2)
-        channel_span = rgb.max(axis=2).astype(np.int16) - channel_min.astype(np.int16)
+        channel_min = channels_min(rgb)
+        channel_span = channels_max(rgb).astype(np.int16) - channel_min.astype(np.int16)
         # Photoshop's script uses white with tolerance 6. A slightly wider
         # range keeps JPEG/antialiased white while still rejecting artwork.
         # Detect the balloon on the whole context crop. ``selection`` is the
@@ -1840,9 +1847,8 @@ class CleaningManager:
         if np.count_nonzero((interior > 0) & selected) < selection_area * 0.20:
             return empty, None
 
-        difference = np.linalg.norm(
-            rgb.astype(np.float32) - fill.reshape(1, 1, 3), axis=2
-        )
+        difference = channels_norm(
+            rgb.astype(np.float32) - fill.reshape(1, 1, 3))
         text = np.where(
             (interior > 0) & selected & (difference > 6.0), 255, 0
         ).astype(np.uint8)
@@ -2209,7 +2215,7 @@ class CleaningManager:
         line_envelope = cv2.bitwise_and(line_envelope, selection)
 
         fill = np.asarray(fill_color[:3], dtype=np.float32).reshape(1, 1, 3)
-        difference = np.linalg.norm(rgb.astype(np.float32) - fill, axis=2)
+        difference = channels_norm(rgb.astype(np.float32) - fill)
 
         # Reconstruct the verified flat interior from background-coloured
         # pixels. Closing removes glyph/ray holes; filling the chosen external
@@ -2473,7 +2479,7 @@ class CleaningManager:
             background_lab = cv2.cvtColor(
                 background_rgb.reshape(1, 1, 3), cv2.COLOR_RGB2LAB
             ).astype(np.float32)[0, 0]
-            distances = np.linalg.norm(lab - background_lab, axis=2)
+            distances = channels_norm(lab - background_lab)
             selected_distances = distances[selected]
             # Compression/antialiasing may perturb a flat fill by a few Lab
             # units. Text colours remain farther away, including reds.

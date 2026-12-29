@@ -29,6 +29,8 @@ import threading
 import cv2
 import numpy as np
 
+from core.channel_ops import channels_norm
+
 MODEL_FILENAME = "comictextdetector_seg.onnx"
 # Static INT8 copy for CPUs (scripts/export_text_segmenter.py --calibration).
 INT8_MODEL_FILENAME = "comictextdetector_seg_int8.onnx"
@@ -341,7 +343,7 @@ def _grow_halo(rgb: np.ndarray, core: np.ndarray) -> np.ndarray:
         [cv2.blur(lab[..., channel] * ring, kernel) for channel in range(3)], axis=-1
     ) / np.maximum(weight[..., None], 1e-3)
     background[weight < 0.01] = np.median(lab[ring], axis=0)
-    contrast = np.linalg.norm(lab - background, axis=2)
+    contrast = channels_norm(lab - background)
     candidate = (contrast > HALO_CONTRAST) & (distance <= HALO_REACH)
     grown = core.copy()
     kernel3 = np.ones((3, 3), np.uint8)
@@ -445,7 +447,7 @@ def balloon_interior(
     if fill_color is None or not np.any(letters):
         return None
     colour = np.asarray(fill_color, np.float32).reshape(1, 1, 3)
-    distance = np.linalg.norm(rgb.astype(np.float32) - colour, axis=2)
+    distance = channels_norm(rgb.astype(np.float32) - colour)
     paper = (distance <= tolerance).astype(np.uint8)
     letters_bool = letters > 0
     count, labels = cv2.connectedComponents(paper, connectivity=4)
@@ -642,7 +644,7 @@ def protect_drawn_lines(
     if fill_color is None or not np.any(mask) or not np.any(letters):
         return mask
     colour = np.asarray(fill_color, np.float32).reshape(1, 1, 3)
-    ink = (np.linalg.norm(rgb.astype(np.float32) - colour, axis=2) > contrast).astype(np.uint8)
+    ink = (channels_norm(rgb.astype(np.float32) - colour) > contrast).astype(np.uint8)
     lettering = (letters > 0).astype(np.uint8)
     count, _, stats, _ = cv2.connectedComponentsWithStats(lettering, 8)
     if count <= 1:
@@ -711,7 +713,7 @@ def complete_dashes(rgb, mask, letters, fill_color, selection, contrast=60.0):
     sizes = np.minimum(stats[1:, cv2.CC_STAT_HEIGHT], stats[1:, cv2.CC_STAT_WIDTH] * 2)[big]
     glyph_size = float(np.percentile(sizes, 75))
     colour = np.asarray(fill_color, np.float32).reshape(1, 1, 3)
-    ink = (np.linalg.norm(rgb.astype(np.float32) - colour, axis=2) > contrast).astype(np.uint8)
+    ink = (channels_norm(rgb.astype(np.float32) - colour) > contrast).astype(np.uint8)
     count, labels, stats, _ = cv2.connectedComponentsWithStats(ink, 8)
     if count <= 1:
         return mask

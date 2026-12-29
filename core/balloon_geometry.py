@@ -4,6 +4,8 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+from core.channel_ops import channels_max
+
 
 def closed_balloon_text_candidates(rgb: np.ndarray) -> list[tuple[int, ...]]:
     """Find flat closed balloons with plausible ink for a detailed YOLO pass.
@@ -35,10 +37,10 @@ def closed_balloon_text_candidates(rgb: np.ndarray) -> list[tuple[int, ...]]:
         local = source[y:y+h, x:x+w]
         samples = local[component > 0].astype(np.float32)
         background = np.median(samples, axis=0)
-        if np.percentile(np.max(np.abs(samples - background), axis=1), 90) > 10:
+        if np.percentile(channels_max(np.abs(samples - background)), 90) > 10:
             continue
         inset = cv2.erode(interior, np.ones((7, 7), np.uint8)) > 0
-        difference = np.max(np.abs(local.astype(np.float32) - background), axis=2)
+        difference = channels_max(np.abs(local.astype(np.float32) - background))
         ink = np.where(inset & (difference > 24), 255, 0).astype(np.uint8)
         n, ink_labels, ink_stats, _ = cv2.connectedComponentsWithStats(ink, 8)
         glyphs = np.zeros_like(ink)
@@ -92,7 +94,10 @@ def enclosed_balloon_mask(
         return None
     reference_area = np.count_nonzero(selected) if selected is not None else height * width
     best, best_score = None, 0
-    for label in range(1, count):
+    # Specks between the strokes of a drawing are most of the components.
+    for label in np.flatnonzero(stats[:, cv2.CC_STAT_AREA] >= max(48, reference_area * .12)):
+        if label == 0:
+            continue
         x, y, w, h, area = (int(v) for v in stats[label])
         touching = (x == 0, y == 0, x + w == width, y + h == height)
         cut_by_page = False
@@ -101,7 +106,9 @@ def enclosed_balloon_mask(
                     or not page_sides[touching.index(True)] or area > height * width * .6):
                 continue
             cut_by_page = True
-        if area < max(48, reference_area * .12):
+        # Its filled shape stays inside its bounds: most areas of the drawing
+        # are discarded here, before tracing them.
+        if selected is not None and np.count_nonzero(selected[y:y + h, x:x + w]) < reference_area * .9:
             continue
         component = np.where(labels[y:y + h, x:x + w] == label, 255, 0).astype(np.uint8)
         contours, _ = cv2.findContours(component, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)

@@ -27,3 +27,9 @@ class ModelPaths:
         if not path.exists():
             raise FileNotFoundError(f"No se encontró el modelo requerido: {path.name}")
         return path
+
+
+def inpaint_model_name(model: str) -> str:
+    """Settings label («MI-GAN · file», «Automático · según el fondo») to engine name."""
+    name = str(model).lower().split(" · ", 1)[0].strip()
+    return {"mi-gan": "migan", "automático": "auto", "automatico": "auto"}.get(name, name)

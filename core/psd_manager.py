@@ -91,7 +91,7 @@ def load_source_image(path: Path, states: dict[str, dict] | None = None) -> Imag
     if is_psd(path):
         return render_psd(path, states)
     with Image.open(path) as opened:
-        return opened.convert("RGB").copy()
+        return opened.convert("RGB")
 
 
 def state_signature(states: dict[str, dict] | None) -> tuple:

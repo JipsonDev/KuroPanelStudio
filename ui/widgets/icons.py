@@ -91,9 +91,16 @@ def icon(name: str, color: str = color_token("text2"), size: int = 16) -> QIcon:
     cheaper than constructing a QSvgRenderer for every row.
     """
     path = PATHS.get(name, PATHS["info"])
+    result = QIcon()
+    # Qt lightens a disabled icon on a dark palette: it looked more available.
+    for mode, tint in ((QIcon.Normal, color), (QIcon.Disabled, color_token("disabled"))):
+        _add_glyph(result, path, tint, size, mode)
+    return result
+
+
+def _add_glyph(result: QIcon, path: str, color: str, size: int, mode: QIcon.Mode) -> None:
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="{1.35 * 24 / max(size, 14):.2f}" stroke-linecap="round" stroke-linejoin="round">{path}</svg>'
     renderer = QSvgRenderer(QByteArray(svg.encode()))
-    result = QIcon()
     for scale in SCALES:
         pixels = round(size * scale)
         pixmap = QPixmap(pixels, pixels)
@@ -102,21 +109,21 @@ def icon(name: str, color: str = color_token("text2"), size: int = 16) -> QIcon:
         renderer.render(painter)
         painter.end()
         pixmap.setDevicePixelRatio(scale)
-        result.addPixmap(pixmap)
-    return result
+        result.addPixmap(pixmap, mode)
 
 
 def spaced(source: QIcon, height: int, gap: int = 4) -> QIcon:
     """The same icon with room at its right: Qt leaves only 4 px before the text."""
     result = QIcon()
-    for scale in SCALES:
-        pixmap = QPixmap(round((height + gap) * scale), round(height * scale))
-        pixmap.setDevicePixelRatio(scale)
-        pixmap.fill(Qt.transparent)
-        painter = QPainter(pixmap)
-        painter.drawPixmap(0, 0, source.pixmap(QSize(height, height), scale))
-        painter.end()
-        result.addPixmap(pixmap)
+    for mode in (QIcon.Normal, QIcon.Disabled):
+        for scale in SCALES:
+            pixmap = QPixmap(round((height + gap) * scale), round(height * scale))
+            pixmap.setDevicePixelRatio(scale)
+            pixmap.fill(Qt.transparent)
+            painter = QPainter(pixmap)
+            painter.drawPixmap(0, 0, source.pixmap(QSize(height, height), scale, mode))
+            painter.end()
+            result.addPixmap(pixmap, mode)
     return result
 
 

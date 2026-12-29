@@ -8,6 +8,8 @@ from typing import Callable
 import cv2
 import numpy as np
 
+from core.channel_ops import channels_norm
+
 from core.linguistic_composer import linguistic_wrap
 from core.balloon_geometry import enclosed_balloon_mask
 
@@ -151,7 +153,7 @@ def detect_balloon_interior(rgb: np.ndarray, padding: int = 8) -> np.ndarray:
     radius_y, radius_x = max(2, height // 12), max(2, width // 12)
     centre = lab[max(0, cy - radius_y):min(height, cy + radius_y + 1), max(0, cx - radius_x):min(width, cx + radius_x + 1)]
     reference = np.median(centre.reshape(-1, 3), axis=0)
-    distance = np.linalg.norm(lab - reference, axis=2)
+    distance = channels_norm(lab - reference)
     central_distance = distance[max(0, cy - radius_y):min(height, cy + radius_y + 1), max(0, cx - radius_x):min(width, cx + radius_x + 1)]
     tolerance = max(11.0, min(42.0, float(np.percentile(central_distance, 90)) + 12.0))
     candidate = np.where(distance <= tolerance, 255, 0).astype(np.uint8)

@@ -11,7 +11,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-import requests
+from core.ocr_manager import requests
 
 from core.ocr_manager import _rejects_thinking_option, thinking_options
 

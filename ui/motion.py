@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import os
 import sys
+from contextlib import contextmanager
 from typing import Callable
 
 from PySide6.QtCore import QEasingCurve, QObject, QVariantAnimation
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QScrollBar, QWidget
 
 UNLIMITED = 16777215  # QWIDGETSIZE_MAX
 _low_resources = False
@@ -85,6 +86,26 @@ def stop(owner: QObject, key: str) -> None:
     if animation is not None:
         animation.stop()
         animation.deleteLater()
+
+
+@contextmanager
+def gliding(bar: QScrollBar):
+    """Whatever scrolls inside travels there; the wheel or a drag takes over."""
+    stop(bar, "glide")
+    start = bar.value()
+    yield
+    target = bar.value()
+    if target == start or not bar.isVisible() or not motion_enabled():
+        return
+    if not hasattr(bar, "_glide_at"):
+        # Any other value is somebody else scrolling, Qt itself included.
+        bar.valueChanged.connect(lambda value: value != bar._glide_at and stop(bar, "glide"))
+
+    def travel(value: float) -> None:
+        bar._glide_at = round(value)
+        bar.setValue(bar._glide_at)
+
+    animate(bar, "glide", start, target, 180, travel)
 
 
 def reveal(owner: QObject, body: QWidget, expanded: bool) -> None:

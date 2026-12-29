@@ -9,6 +9,7 @@ import sys
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from time import monotonic, perf_counter
 from pathlib import Path
 
@@ -16,7 +17,7 @@ import numpy as np
 
 from PySide6.QtCore import QFile, QFileSystemWatcher, QPoint, QThreadPool, QTimer, Qt
 from PySide6.QtGui import QAction, QGuiApplication, QImage, QKeySequence
-from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QLineEdit, QPlainTextEdit, QTextEdit, QDialog, QMainWindow, QMessageBox, QProgressDialog, QScrollArea, QSplitter, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QFrame, QLineEdit, QPlainTextEdit, QTextEdit, QDialog, QMainWindow, QMessageBox, QProgressDialog, QScrollArea, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
 from core.cleaning_process_manager import CleaningProcessManager
 from core.app_updater import ReleaseUpdater, UpdateInfo, check_available_update
@@ -31,7 +32,7 @@ from core.credential_store import CredentialStore
 from core.detection_manager import DetectionManager
 from core.chapter_detection import mark_repeated_captions, detect_chapter
 from core.font_profile_manager import FontProfileManager
-from core.history_manager import HistoryManager
+from core.history_manager import HistoryManager, copy_state
 from core.image_manager import ImageManager
 from core.failure_messages import describe_failure
 from core.ocr_manager import OCR_PROVIDERS, OCRManager
@@ -67,7 +68,7 @@ from core.workflow_status import page_workflow_status
 from core.watermark_manager import normalized_watermark, watermark_bytes, prepare_watermark, watermark_positions
 from core.chapter_watermarks import chapter_watermark_settings
 from ui.ai_panel import AIOptionsPanel
-from ui.canvas_view import CanvasShell
+from ui.canvas_view import CanvasShell, CanvasView
 from ui.cleaning_quality_dialog import CleaningQualityDialog
 from ui.effects_panel import BUILTIN_EFFECT_PRESETS, TextEffectsPanel
 from ui.images_panel import ImagesPanel
@@ -91,6 +92,40 @@ from ui.watermark_dialog import WatermarkDialog
 from ui.motion import set_low_resources
 from ui.theme import load_fonts, stylesheet
 from ui.widgets.controls import PanelVeil, ToastNotification, WheelGuard
+
+
+@lru_cache(maxsize=4096)
+def _resolved(path) -> Path:
+    """Resolving asks the disk; the watcher repeats it for every page."""
+    return Path(path).resolve()
+
+
+def _boxes_to_classify(regions: list[dict]) -> list[tuple[int, int, int, int]]:
+    return [tuple(int(region.get(name, 0)) for name in ("x", "y", "width", "height"))
+            for region in regions if not region.get("balloon_kind_manual")
+            and region.get("balloon_kind_source") != "detected"]
+
+
+def _classify_boxes(image, boxes, cancelled) -> dict:
+    """What _apply_dialogue_defaults needs from the pixels; runs in a worker.
+
+    Boxes left out are classified by the window: the page opens either way.
+    """
+    if image is None or not boxes or cancelled():
+        return {}
+    known = {}
+
+    def classify(box) -> None:
+        if not cancelled():
+            known[box] = (classify_balloon(rgb, box), paper_tone(rgb, box))
+
+    try:
+        rgb = CanvasView._qimage_rgb_array(image)
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            list(executor.map(classify, boxes))
+    except Exception:  # noqa: BLE001 - it only saves work for the window
+        logging.getLogger(__name__).exception("No se pudieron clasificar los globos de la página")
+    return known
 
 
 class MainWindow(RegionNavigation, QMainWindow):
@@ -122,7 +157,8 @@ class MainWindow(RegionNavigation, QMainWindow):
             int(performance_settings.get("image_cache_mb", 384)),
         )
         configure_native_threads(self.resource_policy)
-        set_low_resources(self.resource_policy.name == "low")
+        # A few small repaints fit any computer: only a chosen saving stops them.
+        set_low_resources(performance_settings.get("resource_profile") == "low")
         self.images = ImageManager(memory_limit_mb=self.resource_policy.image_cache_mb)
         if not settings_path.exists():
             self.settings.save()
@@ -503,6 +539,8 @@ class MainWindow(RegionNavigation, QMainWindow):
         root_layout.addWidget(workspace, 1)
         self.status = StatusBar()
         self.task_progress.active_changed.connect(self.status.set_busy)
+        self.task_progress.active_changed.connect(self.ai_panel.set_busy)
+        self.task_progress.active_changed.connect(self.layers.set_busy)
         self.status.set_refresh_interval(self.resource_policy.status_interval_ms)
         # It keeps measuring; the menu of the app shows it when someone asks.
         self.status.setParent(root)
@@ -2156,11 +2194,10 @@ class MainWindow(RegionNavigation, QMainWindow):
 
     def _ensure_psd_watch_paths(self) -> None:
         """Re-add files after Photoshop replaces them atomically on save."""
-        watched_files = {Path(value).resolve() for value in self._psd_watcher.files()}
+        watched_files = {_resolved(value) for value in self._psd_watcher.files()}
         missing = [
-            str(Path(page.path).resolve()) for page in self._watched_source_pages()
-            if page.path and Path(page.path).is_file()
-            and Path(page.path).resolve() not in watched_files
+            str(path) for path in (_resolved(page.path) for page in self._watched_source_pages())
+            if path not in watched_files and path.is_file()
         ]
         if missing:
             self._psd_watcher.addPaths(missing)
@@ -2190,13 +2227,13 @@ class MainWindow(RegionNavigation, QMainWindow):
         self._ensure_psd_watch_paths()
         pages = self._watched_source_pages()
         active_path = (
-            Path(self.project.active_page.path).resolve()
+            _resolved(self.project.active_page.path)
             if self.project.pages and self.project.active_page.path
             else None
         )
         changed: list[Path] = []
         for page in pages:
-            path = Path(page.path).resolve()
+            path = _resolved(page.path)
             signature = file_signature(path)
             if signature is None:
                 continue
@@ -2409,7 +2446,8 @@ class MainWindow(RegionNavigation, QMainWindow):
             region.pop("font_role", None)
         region["balloon_font_from_kind"] = True
 
-    def _apply_dialogue_defaults(self, regions: list[dict], key: str | None = None) -> list[dict]:
+    def _apply_dialogue_defaults(self, regions: list[dict], key: str | None = None,
+                                 known: dict | None = None) -> list[dict]:
         """Classify visible new boxes; keep manual font and category choices."""
         if not regions:
             return regions
@@ -2423,17 +2461,23 @@ class MainWindow(RegionNavigation, QMainWindow):
         )
         pending = [region for region in regions if not region.get("balloon_kind_manual")
                    and region.get("balloon_kind_source") != "detected"]
-        rgb = canvas._qimage_rgb_array(image) if may_detect and pending else None
+        known = known or {}
+        if not may_detect or not pending:
+            rgb = None
+        elif all(box in known for box in _boxes_to_classify(pending)):
+            rgb = known
+        else:
+            rgb, known = canvas._qimage_rgb_array(image), {}
         for region in regions:
             if region.get("balloon_kind_manual"):
                 continue
             previous = str(region.get("balloon_kind", ""))
             if rgb is not None and region.get("balloon_kind_source") != "detected":
                 box = tuple(int(region.get(name, 0)) for name in ("x", "y", "width", "height"))
-                detected = classify_balloon(rgb, box)
+                detected, tone = known[box] if known else (classify_balloon(rgb, box), paper_tone(rgb, box))
                 region["balloon_kind"] = detected or "dialogue"
                 region["balloon_kind_detected"] = region["balloon_kind"]
-                region["paper_tone"] = paper_tone(rgb, box)
+                region["paper_tone"] = tone
                 region["balloon_kind_source"] = "detected"
             elif previous not in BALLOON_KINDS:
                 region["balloon_kind"] = "dialogue"
@@ -3344,7 +3388,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             values.get("resource_profile", "auto"), int(values.get("image_cache_mb", 384)),
         )
         configure_native_threads(self.resource_policy)
-        set_low_resources(self.resource_policy.name == "low")
+        set_low_resources(values.get("resource_profile") == "low")
         device_mode = str(values.get("device_mode", "auto"))
         self.detector.set_resource_policy(self.resource_policy)
         self.detector.set_device_mode(device_mode)
@@ -3749,7 +3793,7 @@ class MainWindow(RegionNavigation, QMainWindow):
                 self._set_page(index)
                 if not strip_page_changed:
                     self.canvas_shell.canvas.restore_view_state(view_state)
-                self._sync_script_panel()
+                self._sync_open_script()
         finally:
             self._restoring_state = False
         self._learning_timer.start()
@@ -3771,7 +3815,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             self._toast("Deshacer", "No hay cambios anteriores.")
             return
         self._restore_snapshot(snapshot)
-        self._toast("Deshacer", "Se restauró el cambio anterior.")
+        self.topbar.history_buttons["undo"].pulse()
 
     def redo(self) -> None:
         if self.current_task is not None:
@@ -3785,7 +3829,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             self._toast("Rehacer", "No hay cambios posteriores.")
             return
         self._restore_snapshot(snapshot)
-        self._toast("Rehacer", "Se volvió a aplicar el cambio.")
+        self.topbar.history_buttons["redo"].pulse()
 
     def _task_completed(self, result, title: str, message: str, finished) -> None:
         if self.task_progress._owner == "foreground" and self.task_progress._cancel_pending:
@@ -4064,10 +4108,15 @@ class MainWindow(RegionNavigation, QMainWindow):
 
         source_states = copy.deepcopy(self._source_layer_states(key))
         cached_image = self.images.cached_active_image(page.path, source_states)
+        boxes = _boxes_to_classify(self.page_regions.get(key, []))
+        kinds: dict = {}
+
         def load_page(_progress, cancelled):
             if cancelled():
                 return None
-            return self.images.active_image(page.path, source_states)
+            image = self.images.active_image(page.path, source_states)
+            kinds.update(_classify_boxes(image, boxes, cancelled))
+            return image
 
         task = ModelTask(load_page)
         self._image_task = task
@@ -4099,7 +4148,7 @@ class MainWindow(RegionNavigation, QMainWindow):
                 ):
                     return
                 self.regions = self.page_regions.get(key, [])
-                self._apply_dialogue_defaults(self.regions, key=key)
+                self._apply_dialogue_defaults(self.regions, key=key, known=kinds)
                 self._render_page_layers(key, page_changed=not preserve_view)
                 if final_view_state is not None:
                     self.canvas_shell.canvas.restore_view_state(final_view_state)
@@ -4129,7 +4178,7 @@ class MainWindow(RegionNavigation, QMainWindow):
 
         task.signals.completed.connect(image_ready)
         task.signals.failed.connect(lambda message: self._page_image_failed(token, message))
-        if cached_image is not None:
+        if cached_image is not None and not boxes:
             # Returning to a recently viewed page no longer waits for a worker
             # round trip or a second conversion from disk.
             self._image_task = None
@@ -4404,7 +4453,8 @@ class MainWindow(RegionNavigation, QMainWindow):
         self._refresh_font_profiles()
         psd_pages = [page for page in self.project.pages if page.source_layers]
         psd_detail = f" · {sum(len(page.source_layers) for page in psd_pages)} capas PSD" if psd_pages else ""
-        self._toast("Capítulo cargado", f"{len(self.project.pages)} imágenes disponibles{psd_detail}.")
+        if psd_detail:  # the pages column already shows how many there are
+            self._toast("Capítulo cargado", f"{len(self.project.pages)} imágenes disponibles{psd_detail}.")
 
     def run_detection(self) -> None:
         if not self.project.pages or self.project.active_page.path is None:
@@ -6298,12 +6348,14 @@ class MainWindow(RegionNavigation, QMainWindow):
         except Exception as error:
             self._toast("No se pudo guardar", str(error))
             return
+        first = self.project_file is None
         self.project_file = destination
         self._dirty = False
         self.recovery.clear_recovery()
         self.setWindowTitle(f"KuroPanel Studio — {destination.stem}")
         self.topbar.confirm_save()
-        self._toast("Proyecto guardado", f"Cajas, textos, estilos y limpiezas: {destination.name}")
+        if first:  # afterwards the check on Guardar is enough
+            self._toast("Proyecto guardado", f"Cajas, textos, estilos y limpiezas: {destination.name}")
 
     def open_project(self) -> None:
         if not self._may_replace_work("abrir otro proyecto"):
@@ -6391,16 +6443,16 @@ class MainWindow(RegionNavigation, QMainWindow):
         active_index = self.project.active_index
         active_type = self.active_font_type
         active_profile = self.active_font_profile
-        regions = copy.deepcopy(snapshot["page_regions"])
+        regions = copy_state(snapshot["page_regions"])
         clean_results = {
             key: {**result, "patches": [dict(patch) for patch in result.get("patches", [])]}
             for key, result in snapshot["clean_results"].items()
         }
-        texts = copy.deepcopy(snapshot["page_texts"])
-        styles = copy.deepcopy(snapshot["page_styles"])
-        presets = copy.deepcopy(snapshot["style_presets"])
-        effect_presets = copy.deepcopy(snapshot["effect_presets"])
-        watermark_settings = copy.deepcopy(snapshot["watermark_settings"])
+        texts = copy_state(snapshot["page_texts"])
+        styles = copy_state(snapshot["page_styles"])
+        presets = copy_state(snapshot["style_presets"])
+        effect_presets = copy_state(snapshot["effect_presets"])
+        watermark_settings = copy_state(snapshot["watermark_settings"])
         destination = self.recovery.autosave_path
         task = ModelTask(lambda progress, cancelled: save_project_bundle(
             destination, pages, active_index, regions, clean_results, texts, styles, presets,
@@ -6528,6 +6580,9 @@ class MainWindow(RegionNavigation, QMainWindow):
             free = canvas.mapTo(self, page.topLeft()).x() - 20
         width = max(180, min(320, free))
         bottom = self.height() - 12
+        pill = self.canvas_shell.header.findChild(QFrame, "CanvasPill")
+        if pill.isVisible() and pill.mapTo(self, pill.rect().topLeft()).x() < 12 + width + 8:
+            bottom = pill.mapTo(self, pill.rect().topLeft()).y() - 8
         for toast in reversed(self._active_toasts):
             toast.fit(width)
             bottom -= toast.height()
