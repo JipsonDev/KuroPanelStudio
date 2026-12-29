@@ -1,5 +1,9 @@
 # KuroPanel Studio @VERSION@
 
+**Corrige un fallo de la 0.3.0**, que no dejaba abrir capítulos al arrastrar imágenes, con *Abrir* ni desde un PSD.
+
+Novedades de la 0.3:
+
 - **Interfaz nueva, oscura**: herramientas y páginas a la izquierda, la página en el centro, y Texto, Efectos y Capas juntos a la derecha.
 - **Las cajas ya no se desordenan al soltarlas**: mientras arrastras una esquina ves el resultado final. Hay tiradores en los lados y puedes mover varias cajas a la vez.
 - **Aprende de tus correcciones** de traducción, typeo y borrado. Lo aprendido se guarda en tu equipo y se puede borrar en Configuración. Al traducir, las correcciones parecidas se incluyen en la petición al traductor.

@@ -4305,7 +4305,6 @@ class MainWindow(RegionNavigation, QMainWindow):
             self._folder_task.cancel()
         self._folder_load_token += 1
         token = self._folder_load_token
-        self.images_panel.folder.setText(f"Leyendo: {folder.name}…")
         self.status.set_page("Cargando capítulo…", 0, 0, "—")
         def scan(progress, cancelled):
             if selected_paths is None:
