@@ -25,6 +25,10 @@ ES_TO_EN = {
     "Olvidar lo aprendido de este proyecto": "Forget what this project taught",
     "Eliminar última": "Delete last",
     "Eliminar todas": "Delete all", "Eliminar todas las cajas…": "Delete all boxes…",
+    "El traductor ve tus correcciones parecidas: qué escribiste y qué descartaste. El aspecto solo cambia en "
+    "cajas que no hayas editado a mano y con al menos cinco correcciones que coincidan.":
+        "The translator sees your similar corrections: what you wrote and what you rejected. The look only changes in "
+        "boxes you have not edited by hand and with at least five corrections that agree.",
     "Copiar textos": "Copy texts", "Guión de la página": "Script of the page",
     "Original de la página": "Original text of the page", "Traducción de la página": "Translation of the page",
     "Original del capítulo": "Original text of the chapter",
@@ -295,8 +299,8 @@ ES_TO_EN = {
         "Drag to move · Ctrl + click or Delete to remove",
     "Arrastra para mover · Esquinas para redimensionar · Ctrl + clic para borrar":
         "Drag to move · Corners to resize · Ctrl + click to remove",
-    "Arrastra para mover · Esquinas para redimensionar · Ctrl + arrastrar esquina para escalar texto · Ctrl + clic para seleccionar varias · Supr para borrar":
-        "Drag to move · Corners to resize · Ctrl + drag a corner to scale text · Ctrl + click to select several · Delete to remove",
+    "Arrastra para mover · Esquinas y lados para redimensionar · Ctrl + arrastrar esquina para escalar texto · Ctrl + clic para seleccionar varias · Supr para borrar":
+        "Drag to move · Corners and sides to resize · Ctrl + drag a corner to scale text · Ctrl + click to select several · Delete to remove",
     "Lo rojo se va a borrar.":
         "Red areas will be erased.",
     "Añadir": "Add",
@@ -1122,6 +1126,14 @@ PATTERNS = (
      r"Detected: \1 GB RAM · \2 physical cores · recommended profile \3."),
     (r"^(\d+) máscara\(s\) corregidas de (\d+) necesarias\.$", r"\1 corrected masks of \2 needed."),
     (r"^(\d+) máscara\(s\) corregidas\.$", r"\1 corrected masks."),
+    (r"^Has corregido: traducciones (\d+) · cajas (\d+) · máscaras (\d+)\. Margen de borrado aprendido: (.*)\. "
+     r"Se guarda en este equipo\. Al traducir, las traducciones corregidas que más se parecen van "
+     r"en la misma petición, como ejemplo\.$",
+     r"You have corrected: translations \1 · boxes \2 · masks \3. Learned erasing margin: \4. "
+     r"It is kept on this computer. When translating, the most similar corrected translations go "
+     r"in the same request, as examples."),
+    (r"^Traducido siguiendo (\d+) correcciones tuyas$", r"Translated following \1 of your corrections"),
+    (r"^●  Traducido siguiendo (\d+) correcciones tuyas$", r"●  Translated following \1 of your corrections"),
     (r"^Usando la IA ajustada con (\d+) máscaras \((.*)\)\. (\d+) máscara\(s\) corregidas\.$",
      r"Using the AI adjusted with \1 masks (\2). \3 corrected masks."),
     (r"^Máscara (?:manual lista|editada) · ([\d.,]+) píxeles$", r"Mask edited · \1 pixels"),

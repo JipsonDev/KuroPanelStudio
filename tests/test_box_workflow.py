@@ -302,3 +302,187 @@ def test_a_filter_without_pages_says_so_and_can_be_cleared(window):
     assert images.no_matches.isVisible() and not images.list.isVisible()
     images.no_matches.cleared.emit()
     assert images.list.isVisible() and not images.no_matches.isVisible()
+
+
+def _lines(item):
+    found, block = [], item.document().begin()
+    while block.isValid():
+        layout = block.layout()
+        for number in range(layout.lineCount()):
+            line = layout.lineAt(number)
+            found.append(block.text()[line.textStart():line.textStart() + line.textLength()].strip())
+        block = block.next()
+    return found
+
+
+def _drag(canvas, start, end, modifiers=None):
+    """Drag on the page and return what was shown before and after letting go."""
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtGui import QMouseEvent
+    modifiers = modifiers or Qt.NoModifier
+    view = canvas.viewport()
+    QTest.mousePress(view, Qt.LeftButton, modifiers, canvas.mapFromScene(QPointF(*start)))
+    for step in range(1, 6):
+        point = QPointF(canvas.mapFromScene(QPointF(*(a + (b - a) * step / 5 for a, b in zip(start, end)))))
+        QApplication.sendEvent(view, QMouseEvent(
+            QEvent.MouseMove, point, QPointF(view.mapToGlobal(point.toPoint())), Qt.NoButton, Qt.LeftButton, modifiers))
+    def shown():
+        item = canvas._text_items[0]
+        area = item.mapRectToScene(item.boundingRect())
+        return _lines(item), [round(value) for value in (area.x(), area.y(), area.width(), area.height())]
+    dragging = shown()
+    QTest.mouseRelease(view, Qt.LeftButton, modifiers, canvas.mapFromScene(QPointF(*end)))
+    QApplication.processEvents()
+    return dragging, shown()
+
+
+def _balloon_page(window):
+    from PySide6.QtGui import QColor, QImage, QPainter
+    image = QImage(700, 500, QImage.Format_RGB888)
+    image.fill(QColor("#775533"))
+    painter = QPainter(image)
+    painter.setBrush(QColor("white"))
+    painter.drawEllipse(150, 100, 360, 220)
+    painter.end()
+    canvas = window.canvas_shell.canvas
+    canvas.set_image(image)
+    canvas.resetTransform()
+    region = {
+        "id": "g", "x": 200, "y": 150, "width": 260, "height": 120, "text": "Who?",
+        "translation": "¿Quién ha cruzado la puerta?", "applied_text": "¿Quién ha cruzado la puerta?",
+        "typeset_completed": True, "ocr_checked": True, "style": {},
+    }
+    window._show_regions([region])
+    window._schedule_text_render(immediate=True, indices=[0])
+    QApplication.processEvents()
+    return canvas
+
+
+def test_letting_a_corner_go_keeps_what_was_seen(window):
+    canvas = _balloon_page(window)
+    dragging, dropped = _drag(canvas, (460, 270), (480, 290))
+    assert dragging == dropped
+    before = canvas._text_items[0].font().pointSize()
+    dragging, dropped = _drag(canvas, (480, 290), (520, 330))
+    assert dragging == dropped
+    # A bigger box never gives smaller letters.
+    assert canvas._text_items[0].font().pointSize() >= before
+    dragging, dropped = _drag(canvas, (200, 150), (250, 180))
+    assert dragging == dropped
+    region = canvas._regions[0].region
+    # The opposite corner has not moved.
+    assert abs(region["x"] + region["width"] - 520) <= 2 and abs(region["y"] + region["height"] - 330) <= 2
+    assert not window.regions[0].get("ocr_stale")
+
+
+def test_ctrl_corner_keeps_the_lines(window):
+    canvas = _balloon_page(window)
+    lines, size = _lines(canvas._text_items[0]), canvas._text_items[0].font().pointSize()
+    dragging, dropped = _drag(canvas, (460, 270), (560, 316), Qt.ControlModifier)
+    assert dropped[0] == lines and canvas._text_items[0].font().pointSize() > size
+    assert all(abs(a - b) <= 6 for a, b in zip(dragging[1], dropped[1]))
+
+
+def test_moving_the_first_box_does_not_renumber_the_others():
+    from core.typography_manager import TypographyManager
+    def order(first_y):
+        boxes = [("a", 10, first_y), ("b", 300, 200), ("c", 20, 215)]
+        return [box["id"] for box in TypographyManager.ordered(
+            [{"id": name, "x": x, "y": y, "width": 100, "height": 60} for name, x, y in boxes])]
+    assert {tuple(order(y)) for y in range(0, 60, 3)} == {("a", "c", "b")}
+
+
+def test_a_side_is_dragged_alone_once_the_box_is_chosen(window):
+    canvas = _balloon_page(window)
+    canvas.select_regions([0], 0)
+    _drag(canvas, (460, 210), (500, 230))
+    region = canvas._regions[0].region
+    assert (region["y"], region["height"]) == (150, 120)
+    assert region["x"] == 200 and abs(region["width"] - 300) <= 2
+
+
+def test_a_notice_waits_while_it_is_read_and_then_leaves(window, monkeypatch):
+    window._toast("Copiado", "Texto listo.")
+    toast = window._active_toasts[-1]
+    toast._left = 60
+    monkeypatch.setattr(toast, "underMouse", lambda: True)
+    toast._tick()
+    assert toast._left == 60
+    monkeypatch.setattr(toast, "underMouse", lambda: False)
+    toast._tick(), toast._tick()
+    assert toast not in window._active_toasts
+
+
+def test_the_translator_learns_what_to_write_and_what_not_to(window, monkeypatch):
+    monkeypatch.setattr(window.credentials, "get", lambda _provider: "key")
+    monkeypatch.setattr(window.translator, "validate", lambda *_args: None)
+    window.ai_panel.translate_configuration = lambda: ("Gemini", "gemini-x")
+    asked = []
+
+    def translate(texts, provider, model, key, source, target, glossary, prompt, context, *_rest):
+        asked.append((prompt, context))
+        return {"translations": [f"máquina {number}" for number, _text in enumerate(texts)], "terms": []}
+
+    monkeypatch.setattr(window.translator, "translate_with_context", translate)
+    key = window._active_key()
+    window.regions = [box("a", text="Brother, wait for me"), box("b", y=400, text="Brother, wait here")]
+    window._store_active_regions(window.regions)
+    window._show_regions(window.regions)
+    window.layers.set_selected_indices([0], 0)
+    window.run_translation("one")
+    wait_for(lambda: window.regions[0].get("translation") == "máquina 0")
+    assert "Correcciones que hizo" not in asked[-1][0]
+
+    set_final_text(window.regions[0], "Hyung, espérame")
+    window._store_active_regions(window.regions)
+    wait_for(lambda: window.current_task is None)
+    window.run_translation("page")
+    wait_for(lambda: window.regions[1].get("translation") == "máquina 0")
+    prompt, context = asked[-1]
+    assert 'NO "máquina 0", SÍ "Hyung, espérame"' in prompt
+    assert "Brother, wait for me → Hyung, espérame" in context
+    assert window.regions[0]["translation"] == "Hyung, espérame"
+
+    # Undone by the user: it teaches nothing any more.
+    project = window._learning_project()
+    assert window.learning.translation_count(project) == 1
+    set_final_text(window.page_regions[key][0], "máquina 0")
+    window._learn_typesetting()
+    assert window.learning.translation_count(project) == 0
+
+
+def test_forgotten_translations_are_not_learned_back(tmp_path):
+    from core.correction_memory import CorrectionMemory
+    memory = CorrectionMemory(tmp_path / "c.json")
+    region = {"translation_completed": True, "translation": "Hyung",
+              "machine_translation": {"source": "형", "text": "Hermano"}}
+    memory.learn_translation("p", "1", region)
+    assert memory.translation_lessons("p", ["형!"]) == [{"source": "형", "wrong": "Hermano", "right": "Hyung"}]
+    assert memory.translation_lessons("p", ["형!"], {"1"}) == []
+    memory.save()
+    assert CorrectionMemory(tmp_path / "c.json").translation_count("p") == 1
+    memory.forget("p")
+    memory.learn_translation("p", "1", region)
+    assert memory.translation_count("p") == 0
+    memory.learn_translation("p", "1", {**region, "translation": "Hermanote"})
+    assert memory.translation_count("p") == 1
+
+
+def test_several_chosen_boxes_move_together(window):
+    canvas = _balloon_page(window)
+    first = window.regions[0]
+    second = {**first, "id": "h", "x": 40, "y": 360, "width": 200, "height": 100}
+    locked = {**second, "id": "i", "x": 420, "locked": True}
+    window._show_regions([first, second, locked])
+    window._schedule_text_render(immediate=True, indices=[0, 1, 2])
+    canvas.select_regions([0, 1, 2], 0)
+    texts = [item.pos() for item in canvas._text_items]
+    _drag(canvas, (330, 210), (360, 235))
+    moved = [(region["x"], region["y"]) for region in window.regions]
+    dx, dy = moved[0][0] - 200, moved[0][1] - 150
+    assert dx > 20 and dy > 15
+    assert moved[1] == (40 + dx, 360 + dy) and moved[2] == (420, 360)
+    assert canvas._text_items[1].pos() - texts[1] == QPointF(dx, dy)
+    assert selected(window) == [0, 1, 2]
+    click(window, 0)
+    assert selected(window) == [0]

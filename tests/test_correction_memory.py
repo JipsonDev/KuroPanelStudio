@@ -294,7 +294,7 @@ def test_settings_show_and_forget_what_was_learned(window):
     dialog = SettingsDialog(window.settings.data, window.credentials, window.font_profiles, False, window,
                             learning=window.learning)
     profile = dialog.profile_settings
-    assert "3 caja(s)" in profile.learned_summary.text()
+    assert "cajas 3" in profile.learned_summary.text()
     from PySide6.QtWidgets import QMessageBox
 
     def answer(role):

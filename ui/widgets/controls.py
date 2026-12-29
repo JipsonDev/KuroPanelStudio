@@ -869,6 +869,7 @@ class ToastNotification(QFrame):
 
     dismissed = Signal()
     action_triggered = Signal()
+    expired = Signal()
 
     _ICONS = {"success": "check", "error": "x", "warning": "alert", "info": "info"}
 
@@ -880,24 +881,29 @@ class ToastNotification(QFrame):
         self.message_key = (str(title), str(detail), str(kind))
         self._home = (0, 0)
         self._offset = 0
+        self._tint = QColor(color(kind))
+        self._time = self._left = 0
+        self._clock = QTimer(self)
+        self._clock.setInterval(50)
+        self._clock.timeout.connect(self._tick)
         self.setFixedWidth(max(260, min(340, parent.width() - 36)))
         layout = QHBoxLayout(self)
         layout.setContentsMargins(12, 0, 8, 0)
-        layout.setSpacing(10)
+        layout.setSpacing(12)
 
+        # The state is a colour chip: read before the words.
         icon_label = QLabel()
         icon_label.setObjectName("ToastIcon")
-        icon_label.setFixedSize(18, 18)
-        icon_label.setAlignment(Qt.AlignCenter)
-        icon_label.setPixmap(icon(self._ICONS[kind], color(kind), 18).pixmap(18, 18))
+        icon_label.setFixedSize(30, 30)
+        icon_label.setPixmap(self._chip(icon(self._ICONS[kind], color(kind), 18)))
         icon_box = QVBoxLayout()
-        icon_box.setContentsMargins(0, 11, 0, 0)
+        icon_box.setContentsMargins(0, 12, 0, 12)
         icon_box.addWidget(icon_label)
         icon_box.addStretch()
         layout.addLayout(icon_box)
 
         copy = QVBoxLayout()
-        copy.setContentsMargins(0, 10, 0, 11)
+        copy.setContentsMargins(0, 11, 0, 14)
         copy.setSpacing(2)
         title_label = QLabel(title)
         title_label.setObjectName("ToastTitle")
@@ -930,6 +936,48 @@ class ToastNotification(QFrame):
         close_box.addWidget(close_button)
         close_box.addStretch()
         layout.addLayout(close_box)
+
+    def _chip(self, glyph: QIcon) -> QPixmap:
+        ratio = self.devicePixelRatioF()
+        chip = QPixmap(round(30 * ratio), round(30 * ratio))
+        chip.setDevicePixelRatio(ratio)
+        chip.fill(Qt.transparent)
+        painter = QPainter(chip)
+        painter.setRenderHint(QPainter.Antialiasing)
+        shade = QColor(self._tint)
+        shade.setAlpha(45)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(shade)
+        painter.drawRoundedRect(QRectF(0, 0, 30, 30), 9, 9)
+        glyph.paint(painter, 6, 6, 18, 18)
+        painter.end()
+        return chip
+
+    def count_down(self, milliseconds: int) -> None:
+        """Leave by itself after that time, which waits while it is being read."""
+        self._time = self._left = max(1, int(milliseconds))
+        self._clock.start()
+
+    def _tick(self) -> None:
+        if self.underMouse():
+            return
+        self._left -= self._clock.interval()
+        if self._left <= 0:
+            self._clock.stop()
+            self.expired.emit()
+        self.update(0, self.height() - 5, self.width(), 5)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if not self._time:
+            return
+        # What is left before it goes, along the bottom.
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(self._tint)
+        width = (self.width() - 24) * max(0, self._left) / self._time
+        painter.drawRoundedRect(QRectF(12, self.height() - 5, width, 2), 1, 1)
 
     def fit(self, width: int) -> None:
         """As tall as its text at that width; adjustSize left empty room below."""

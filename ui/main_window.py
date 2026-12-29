@@ -25,6 +25,7 @@ from core.balloon_classifier import BALLOON_KINDS, KIND_LOOK_KEYS, KIND_LOOKS, c
 from core.correction_memory import (
     ROLE_GROUPS, STYLE_GROUPS, CorrectionMemory, changed_groups, example_id, mark_manual, needed_growth, paper_tone,
     save_training_sample, union_on_canvas, without_chapter_size,
+    lessons_prompt,
 )
 from core.credential_store import CredentialStore
 from core.detection_manager import DetectionManager
@@ -59,7 +60,7 @@ from core.text_transfer import (
     format_chapter_sections, format_numbered_entries,
     parse_chapter_sections, parse_numbered_entries,
 )
-from core.translation_manager import TranslationManager
+from core.translation_manager import DEFAULT_TRANSLATION_PROMPT, TranslationManager
 from core.typography_manager import DEFAULT_STYLE, EFFECT_STYLE_KEYS, TypographyManager
 from core.workers import ModelTask
 from core.workflow_status import page_workflow_status
@@ -2624,7 +2625,33 @@ class MainWindow(RegionNavigation, QMainWindow):
                 self.learning.learn_region(
                     project, example_id(key, region.get("id", "")), region, page.width, kept=exported,
                 )
+                self.learning.learn_translation(project, example_id(key, region.get("id", "")), region)
         self.learning.save()
+
+    def _with_lessons(self, key: str, regions: list[dict], prompt: str, context: str) -> tuple[str, str, int]:
+        """Show the translator what the user corrected before, in the same request."""
+        if not self.learning.automatic:
+            return prompt, context, 0
+        lessons = self.learning.translation_lessons(
+            self._learning_project(),
+            [str(region.get("text", "")) for region in regions],
+            # Asking again for one box is asking for something else.
+            {example_id(key, region.get("id", "")) for region in regions},
+        )
+        if not lessons:
+            return prompt, context, 0
+        # Qwen-MT learns from pairs instead of instructions.
+        pairs = "\n".join(f"{item['source']} → {item['right']}" for item in lessons)
+        return ((prompt or DEFAULT_TRANSLATION_PROMPT) + lessons_prompt(lessons),
+                f"{pairs}\n{context}" if context else pairs, len(lessons))
+
+    @staticmethod
+    def _take_translation(region: dict, value: str) -> None:
+        region["translation"] = value
+        region["applied_text"] = value
+        region["translation_completed"] = True
+        # To learn from what the user changes in it.
+        region["machine_translation"] = {"source": str(region.get("text", "")), "text": value}
 
     def _hand_made_groups(self, key: str, region: dict) -> set[str]:
         """Looks no default explains: made by hand before choices were recorded."""
@@ -5011,13 +5038,17 @@ class MainWindow(RegionNavigation, QMainWindow):
             self._toast("No se pudo traducir", str(error), kind="error")
             return
         texts = [str(region["text"]) for region in ordered]
-        context = self._recent_translation_context(limit=5000)
+        self._learn_typesetting()
+        prompt, context, lessons = self._with_lessons(
+            self._active_key() or "", ordered, translation_profile.get("prompt", ""),
+            self._recent_translation_context(limit=5000),
+        )
 
         def translate(progress, cancelled):
             result = self.translator.translate_with_context(
                 texts, provider, model, api_key,
                 configuration.get("source_language", "ZH"), configuration.get("target_language", "ES"),
-                translation_profile.get("glossary", []), translation_profile.get("prompt", ""),
+                translation_profile.get("glossary", []), prompt,
                 context, progress, cancelled,
             )
             return {
@@ -5028,6 +5059,7 @@ class MainWindow(RegionNavigation, QMainWindow):
                 "terms": result.get("terms", []),
                 "profile_type": profile_type,
                 "profile_name": profile_name,
+                "lessons": lessons,
             }
 
         self._start_task(translate, "Traducción", "Las traducciones quedaron editables por capa.", self._show_translations)
@@ -5072,10 +5104,13 @@ class MainWindow(RegionNavigation, QMainWindow):
             else {"glossary": configuration.get("glossary", ""), "prompt": configuration.get("prompt", "")}
         )
         initial_context = self._recent_translation_context(limit=5000)
+        self._learn_typesetting()
+        project_prompt = translation_profile.get("prompt", "")
 
         def translate_chapter(progress, cancelled):
             translated_pages: dict[str, list[tuple[object, str]]] = {}
             learned_terms: list[dict] = []
+            lessons = 0
             context_blocks = [initial_context] if initial_context else []
             for page_index, page in enumerate(pages):
                 if cancelled():
@@ -5093,12 +5128,16 @@ class MainWindow(RegionNavigation, QMainWindow):
                 offset, span = page_index * 100 / len(pages), 100 / len(pages)
                 page_stage = f"Página {page_index + 1} de {len(pages)} · traducción"
                 progress(int(offset), page_stage, key)
+                # Each page takes the corrections that look like its own texts.
+                prompt, context, used = self._with_lessons(
+                    key, ordered, project_prompt, "\n".join(context_blocks)[-5000:])
+                lessons = max(lessons, used)
                 try:
                     result = self.translator.translate_with_context(
                         texts, provider, model, api_key,
                         configuration.get("source_language", "ZH"), configuration.get("target_language", "ES"),
-                        translation_profile.get("glossary", []), translation_profile.get("prompt", ""),
-                        "\n".join(context_blocks)[-5000:],
+                        translation_profile.get("glossary", []), prompt,
+                        context,
                         lambda value, base=offset, amount=span, label=page_stage, current=key: progress(
                             int(base + value * amount / 100), label, current,
                         ),
@@ -5121,6 +5160,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             return {
                 "pages": translated_pages, "terms": learned_terms,
                 "profile_type": profile_type, "profile_name": profile_name,
+                "lessons": lessons,
             }
 
         self._start_task(
@@ -5135,9 +5175,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             values = dict(translated)
             for region in self.page_regions.get(key, []):
                 if region.get("id") in values:
-                    region["translation"] = values[region["id"]]
-                    region["applied_text"] = values[region["id"]]
-                    region["translation_completed"] = True
+                    self._take_translation(region, values[region["id"]])
             self._enable_adaptive_typesetting(self.page_regions.get(key, []))
             self._apply_learned_style({key: [
                 region for region in self.page_regions.get(key, []) if region.get("id") in values
@@ -5153,6 +5191,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             self.regions = self.page_regions[self._active_key()]
             self._render_page_layers(self._active_key())
         self._record_history()
+        self._note_lessons(payload.get("lessons", 0))
         if payload.get("stopped"):
             name, detail, pending = payload["stopped"]
             failure = describe_failure("translation", detail)
@@ -5190,12 +5229,11 @@ class MainWindow(RegionNavigation, QMainWindow):
             profile_name = str(payload.get("profile_name", ""))
         else:
             translated, new_terms, profile_type, profile_name = payload, [], "", ""
+        self._note_lessons(payload.get("lessons", 0) if isinstance(payload, dict) else 0)
         values = dict(translated)
         for region in self.regions:
             if region.get("id") in values:
-                region["translation"] = values[region["id"]]
-                region["applied_text"] = values[region["id"]]
-                region["translation_completed"] = True
+                self._take_translation(region, values[region["id"]])
         self._enable_adaptive_typesetting(self.regions)
         self._apply_learned_style({self._active_key(): [
             region for region in self.regions if region.get("id") in values
@@ -5213,6 +5251,11 @@ class MainWindow(RegionNavigation, QMainWindow):
                 "Glosario actualizado",
                 f"{len(new_terms)} término(s) revisados · {len(combined)} guardados en {profile_name}.",
             )
+
+    def _note_lessons(self, count: int) -> None:
+        if count:
+            self.ai_panel.set_status(
+                "translation", f"Traducido siguiendo {count} correcciones tuyas", self.ai_panel.STATUS_OK)
 
     def _note_repeated_captions(self, count: int) -> None:
         if count:
@@ -5269,6 +5312,8 @@ class MainWindow(RegionNavigation, QMainWindow):
             # is removed. Preserve surviving layers by stable ID, never row.
             selected_ids = [value for value in previous_selected_ids if value in surviving_ids]
         selected_id = selected_ids[-1] if selected_ids else ""
+        if previous_current_id in selected_ids:
+            selected_id = previous_current_id
         previous_order = [str(region.get("id", "")) for region in self.regions]
         new_order = [str(region.get("id", "")) for region in regions]
         new_regions = [
@@ -5288,6 +5333,12 @@ class MainWindow(RegionNavigation, QMainWindow):
         self.layers.set_regions(
             regions, selected_id or None, keep_empty_selection=active_deleted or not bool(selected_id)
         )
+        if len(selected_ids) > 1:
+            # Moving several boxes leaves them chosen, to go on moving them.
+            chosen = [index for index, region in enumerate(regions) if str(region.get("id", "")) in selected_ids]
+            current = next((index for index in chosen if str(regions[index].get("id", "")) == selected_id), chosen[0])
+            self.layers.set_selected_indices(chosen, current)
+            self.canvas_shell.canvas.select_regions(chosen, current)
         if active_deleted:
             self._clear_text_region_selection()
             QTimer.singleShot(0, self._clear_text_region_selection)
@@ -5339,6 +5390,8 @@ class MainWindow(RegionNavigation, QMainWindow):
             old = previous_by_id.get(str(region.get("id", "")))
             if old is None or not (region.get("ocr_checked") or str(region.get("text", "")).strip()):
                 continue
+            if region.get("typeset_completed") and str(region.get("applied_text", "")).strip():
+                continue  # it is being placed: what it says was read already
             if any(int(old.get(key, 0)) != int(region.get(key, 0)) for key in geometry):
                 region["ocr_stale"] = True
                 changed += 1
@@ -6462,13 +6515,13 @@ class MainWindow(RegionNavigation, QMainWindow):
         if canvas.isVisible():
             page = canvas.mapFromScene(canvas.page_scene_rect()).boundingRect()
             free = canvas.mapTo(self, page.topLeft()).x() - 20
-        width = max(180, min(300, free))
+        width = max(180, min(320, free))
         bottom = self.height() - 12
         for toast in reversed(self._active_toasts):
             toast.fit(width)
             bottom -= toast.height()
             toast.place(12, max(8, bottom))
-            bottom -= 6
+            bottom -= 8
 
     def _remove_toast(self, toast: ToastNotification) -> None:
         if toast not in self._active_toasts:
@@ -6499,14 +6552,5 @@ class MainWindow(RegionNavigation, QMainWindow):
         # Long enough to read: an error used to vanish in about five seconds
         # and a two-sentence hint in under three.
         duration = {"error": 9000, "warning": 6000, "info": 5000}.get(semantic_kind, 3200)
-        self._expire_toast(toast, max(duration, 9000) if action else duration)
-
-    def _expire_toast(self, toast: ToastNotification, milliseconds: int) -> None:
-        def expire() -> None:
-            if toast not in self._active_toasts:
-                return
-            if toast.underMouse():  # being read or about to be pressed
-                self._expire_toast(toast, 1500)
-            else:
-                self._remove_toast(toast)
-        QTimer.singleShot(milliseconds, self, expire)
+        toast.expired.connect(lambda current=toast: self._remove_toast(current))
+        toast.count_down(max(duration, 9000) if action else duration)

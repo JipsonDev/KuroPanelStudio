@@ -34,6 +34,7 @@ def merge_regions(ordered: list[dict]) -> dict:
     merged["translation_completed"] = complete
     merged["typeset_completed"] = bool(complete and merged.get("style"))
     merged["typeset_box_manual"] = False
+    merged.pop("machine_translation", None)
     # Everything inside was read already: nothing to pay again.
     read = all(not region.get("ocr_stale") and str(region.get("text") or "").strip() for region in ordered)
     merged.update(ocr_checked=read, ocr_completed=read, ocr_stale=not read)

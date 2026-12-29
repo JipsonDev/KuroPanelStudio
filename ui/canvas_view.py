@@ -23,7 +23,7 @@ from core.stroke_engine import StrokeEngine
 from core.retouch_layers import normalized_layer_states, patch_layer
 from core.balloon_typesetter import (
     balloon_search_rect, effective_balloon_padding, fit_balanced_text,
-    page_edge_sides, text_layout_geometry, usable_mask_bounds,
+    _safe_rectangle, page_edge_sides, text_layout_geometry, usable_mask_bounds,
 )
 from core.typography_manager import TypographyManager
 from core.sfx_layout import automatic_sfx_lines
@@ -275,7 +275,8 @@ class TextRegionItem(QGraphicsRectItem):
     MINIMUM_SIZE = 12.0
 
     def __init__(self, region: dict, on_changed, on_deleted, on_preview=None,
-                 on_moved=None, on_kind_change=None, on_hyphenation_change=None) -> None:
+                 on_moved=None, on_kind_change=None, on_hyphenation_change=None,
+                 on_scaled=None) -> None:
         super().__init__(region["x"], region["y"], region["width"], region["height"])
         self.region = region
         self.locked = bool(region.get("locked", False))
@@ -283,6 +284,7 @@ class TextRegionItem(QGraphicsRectItem):
         self._on_deleted = on_deleted
         self._on_preview = on_preview
         self._on_moved = on_moved
+        self._on_scaled = on_scaled
         self._on_kind_change = on_kind_change
         self._on_hyphenation_change = on_hyphenation_change
         self._gesture_start_geometry: tuple[int, int, int, int] | None = None
@@ -293,8 +295,10 @@ class TextRegionItem(QGraphicsRectItem):
         self._scale_font_gesture = False
         self._initial_text_scene_origin: QPointF | None = None
         self._initial_text_scale = 1.0
+        self._initial_layout: dict | None = None  # lines at the start of a resize
         self._selection_gesture = False
         self._hovered = False
+        self.overflowing = bool(region.get("text_overflow"))
         self._linked = False  # its row is under the pointer in a panel
         self.setPen(QPen(QColor(self.BORDER_COLOR), 1.25))
         self.setBrush(Qt.NoBrush)
@@ -305,7 +309,7 @@ class TextRegionItem(QGraphicsRectItem):
         self.setVisible(bool(region.get("visible", True)))
         # The label and handles must stay visible above OCR text overlays.
         self.setZValue(3)
-        self.setToolTip("Arrastra para mover · Esquinas para redimensionar · Ctrl + arrastrar esquina para escalar texto · Ctrl + clic para seleccionar varias · Supr para borrar")
+        self.setToolTip("Arrastra para mover · Esquinas y lados para redimensionar · Ctrl + arrastrar esquina para escalar texto · Ctrl + clic para seleccionar varias · Supr para borrar")
 
     def _zoom(self) -> float:
         views = self.scene().views() if self.scene() is not None else []
@@ -336,10 +340,30 @@ class TextRegionItem(QGraphicsRectItem):
             return True, False, False, True
         if right and bottom:
             return False, True, False, True
+        if self.isSelected():
+            # One side at a time, by the pill in its middle. Only when chosen:
+            # the first press on a box is to take it, wherever it lands.
+            along = 12.0 / self._zoom()
+            thick = min(7.0 / self._zoom(), rect.width() / 6, rect.height() / 6)
+            centre = rect.center()
+            if self._has_side_handles(rect.height()) and abs(point.y() - centre.y()) <= along:
+                if abs(point.x() - rect.left()) <= thick:
+                    return True, False, False, False
+                if abs(point.x() - rect.right()) <= thick:
+                    return False, True, False, False
+            if self._has_side_handles(rect.width()) and abs(point.x() - centre.x()) <= along:
+                if abs(point.y() - rect.top()) <= thick:
+                    return False, False, True, False
+                if abs(point.y() - rect.bottom()) <= thick:
+                    return False, False, False, True
         return False, False, False, False
 
+    def _has_side_handles(self, side: float) -> bool:
+        """A short side has no room for a handle between those of its corners."""
+        return side * self._zoom() >= 56
+
     def boundingRect(self) -> QRectF:
-        margin = 22.0  # half a handle at the smallest zoom, see paint()
+        margin = 26.0  # half a handle at the smallest zoom, see paint()
         above = max(margin, self.rect().height() / 3)  # the number tab
         return super().boundingRect().adjusted(-margin, -above, margin, margin)
 
@@ -410,9 +434,11 @@ class TextRegionItem(QGraphicsRectItem):
             )
             self._resize_edges = edges
             self._set_cursor(edges)
-            self._scale_font_gesture = bool(event.modifiers() & Qt.ControlModifier)
+            self._scale_font_gesture = bool(event.modifiers() & Qt.ControlModifier) and sum(edges) == 2
             self._gesture_scaled = False
             self._gesture_moved = False
+            if scene is not None and scene.views() and hasattr(scene.views()[0], "balloon_layout_of"):
+                self._initial_layout = scene.views()[0].balloon_layout_of(self)
             event.accept()
             return
 
@@ -421,11 +447,14 @@ class TextRegionItem(QGraphicsRectItem):
             event.accept()
             return
 
-        scene = self.scene()
-        if scene is not None:
-            for selected_item in scene.selectedItems():
-                if selected_item is not self:
-                    selected_item.setSelected(False)
+        if event.button() == Qt.LeftButton and self.isSelected() and self._companions():
+            # Several chosen: dragging one takes them all. A plain click leaves
+            # only this one, on release.
+            for item in self._companions():
+                item._gesture_start_geometry = tuple(int(item.region.get(name, 0)) for name in (
+                    "x", "y", "width", "height"))
+        else:
+            self._select_alone()
         self.setSelected(True)
         self._gesture_size = (
             int(round(self.region.get("width", self.rect().width()))),
@@ -434,6 +463,17 @@ class TextRegionItem(QGraphicsRectItem):
         self._resize_edges = None
         self._gesture_moved = False
         super().mousePressEvent(event)
+
+    def _companions(self) -> list["TextRegionItem"]:
+        """The other boxes that move with this one."""
+        scene = self.scene()
+        return [item for item in scene.selectedItems()
+                if isinstance(item, TextRegionItem) and item is not self and not item.locked] if scene else []
+
+    def _select_alone(self) -> None:
+        for item in self.scene().selectedItems() if self.scene() is not None else []:
+            if item is not self:
+                item.setSelected(False)
 
     def _toggle_in_selection(self) -> None:
         """Ctrl + click: add this box to the selection, or take it out."""
@@ -454,7 +494,7 @@ class TextRegionItem(QGraphicsRectItem):
         if self._resize_edges and any(self._resize_edges):
             left, right, top, bottom = self._resize_edges
             point = event.pos()
-            scale_with_ctrl = bool(
+            scale_with_ctrl = sum(self._resize_edges) == 2 and bool(
                 (event.modifiers() & Qt.ControlModifier) or self._scale_font_gesture or self._gesture_scaled
             )
             if scale_with_ctrl:
@@ -500,6 +540,9 @@ class TextRegionItem(QGraphicsRectItem):
         super().mouseMoveEvent(event)
         self._gesture_moved = self._gesture_moved or self.pos() != previous_position
         self._commit_geometry(notify=False)
+        if self.pos() != previous_position:
+            for item in self._companions():  # Qt has moved them already
+                item._commit_geometry(notify=False)
 
     def mouseReleaseEvent(self, event) -> None:
         if self._selection_gesture:
@@ -526,12 +569,16 @@ class TextRegionItem(QGraphicsRectItem):
                 "x", "y", "width", "height",
             )) != start
             if changed:
+                if change_kind == "scale" and self._on_scaled is not None:
+                    self._on_scaled(self)
                 self._on_changed(change_kind)
+            self._initial_layout = None
             self._gesture_size = None
             self._gesture_start_geometry = None
             self.setCursor(Qt.SizeAllCursor)
             event.accept()
             return
+        companions = self._companions() if change_kind == "move" else []
         super().mouseReleaseEvent(event)
         self._commit_geometry(change_kind=change_kind, notify=False)
         changed = start is not None and tuple(int(self.region.get(name, 0)) for name in (
@@ -540,7 +587,14 @@ class TextRegionItem(QGraphicsRectItem):
         if changed:
             if change_kind == "move" and self._on_moved is not None:
                 self._on_moved(self, start[0], start[1])
+                for item in companions:
+                    before, item._gesture_start_geometry = item._gesture_start_geometry, None
+                    if before is not None:
+                        item.setSelected(True)
+                        self._on_moved(item, before[0], before[1])
             self._on_changed(change_kind)
+        elif companions and event.button() == Qt.LeftButton:
+            self._select_alone()
         self._gesture_size = None
         self._gesture_start_geometry = None
 
@@ -616,8 +670,13 @@ class TextRegionItem(QGraphicsRectItem):
         previous_width = int(self.region.get("width", self.rect().width()))
         previous_height = int(self.region.get("height", self.rect().height()))
         scene_rect = self.mapRectToScene(self.rect())
-        current_x, current_y = int(scene_rect.x()), int(scene_rect.y())
-        current_width, current_height = int(scene_rect.width()), int(scene_rect.height())
+        # Edges, not sizes: the corner that is not dragged must not tremble.
+        current_x, current_y = round(scene_rect.left()), round(scene_rect.top())
+        if change_kind in {"resize", "scale"}:
+            current_width = max(1, round(scene_rect.right()) - current_x)
+            current_height = max(1, round(scene_rect.bottom()) - current_y)
+        else:
+            current_width, current_height = round(scene_rect.width()), round(scene_rect.height())
         self.region.update({
             "x": current_x, "y": current_y,
             "width": current_width, "height": current_height,
@@ -635,46 +694,71 @@ class TextRegionItem(QGraphicsRectItem):
     def paint(self, painter, option, widget=None) -> None:
         selected = self.isSelected() or self._linked
         accent = QColor(self.BORDER_COLOR)
-        # A white line under the blue one: the box shows on any drawing.
-        for tint, width in ((QColor(255, 255, 255, 190), 4 if selected else 3), (accent, 2 if selected else 1.25)):
+        # Everything keeps its size on the screen at any zoom.
+        scale = 1.0 / max(0.05, QStyleOptionGraphicsItem.levelOfDetailFromTransform(painter.worldTransform()))
+        rect = self.rect()
+        corner = min(5.0 * scale, rect.width() / 6, rect.height() / 6)
+        painter.setRenderHint(QPainter.Antialiasing)
+        glow = QColor(accent)
+        glow.setAlpha(75)
+        if self._hovered and not selected:
+            wash = QColor(accent)
+            wash.setAlpha(26)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(wash)
+            painter.drawRoundedRect(rect, corner, corner)
+        # A light line under the coral one: the box shows on any drawing.
+        lines = [(glow, 8), (QColor(255, 255, 255, 220), 4), (accent, 2)] if selected else [
+            (QColor(255, 255, 255, 150), 3), (accent, 1.75 if self._hovered else 1.25)]
+        painter.setBrush(Qt.NoBrush)
+        for tint, width in lines:
             pen = QPen(tint, width)
             pen.setCosmetic(True)
             painter.setPen(pen)
-            painter.setBrush(Qt.NoBrush)
-            painter.drawRect(self.rect())
-        # Handles and number keep their size on the screen at any zoom.
-        scale = 1.0 / max(0.05, QStyleOptionGraphicsItem.levelOfDetailFromTransform(painter.worldTransform()))
+            painter.drawRoundedRect(rect, corner, corner)
         if (self.isSelected() or self._hovered) and not self.locked:
-            handle_pen = QPen(accent, 1.25)
+            handle_pen = QPen(accent, 1.75)
             handle_pen.setCosmetic(True)
             painter.setPen(handle_pen)
             painter.setBrush(QColor("#FFFFFF"))
-            side = min(8.0 * scale, 40.0, self.rect().width() / 2, self.rect().height() / 2)
-            for point in (self.rect().topLeft(), self.rect().topRight(), self.rect().bottomLeft(), self.rect().bottomRight()):
-                painter.drawRect(QRectF(point.x() - side / 2, point.y() - side / 2, side, side))
+            side = min(10.0 * scale, 40.0, rect.width() / 2, rect.height() / 2)
+            for point in (rect.topLeft(), rect.topRight(), rect.bottomLeft(), rect.bottomRight()):
+                painter.drawEllipse(point, side / 2, side / 2)
+            if self.isSelected():
+                centre, long, thin = rect.center(), 16.0 * scale, 6.0 * scale
+                pills = []
+                if self._has_side_handles(rect.width()):
+                    pills += [QRectF(centre.x() - long / 2, y - thin / 2, long, thin) for y in (rect.top(), rect.bottom())]
+                if self._has_side_handles(rect.height()):
+                    pills += [QRectF(x - thin / 2, centre.y() - long / 2, thin, long) for x in (rect.left(), rect.right())]
+                for pill in pills:
+                    painter.drawRoundedRect(pill, thin / 2, thin / 2)
         number = str(self.region.get("number", ""))
         if number:
-            # A tab on top of the box, never higher than a third of it: inside, it
+            # A tab over the box, never higher than a third of it: inside, it
             # covered the first letters. Only at the edge of the page it goes in.
-            size = min(1.0 * scale, self.rect().height() / 48, self.rect().width() / 48)
+            # Amber with a mark: the text does not fit.
+            overflow = self.overflowing and bool(str(self.region.get("applied_text") or "").strip())
+            label = f"{number} !" if overflow else number
+            size = min(1.0 * scale, rect.height() / 57, rect.width() / 48)
             painter.save()
-            painter.translate(self.rect().topLeft())
+            painter.translate(rect.topLeft())
             painter.scale(size, size)
-            above = self.mapToScene(self.rect().topLeft()).y() >= 16 * size
-            text = QRectF(0, -16 if above else 0, 9 + 7 * len(number), 16)
+            above = self.mapToScene(rect.topLeft()).y() >= 23 * size
+            text = QRectF(0 if above else 4, -23 if above else 5, max(17, 10 + 7 * len(label)), 17)
             badge = text.adjusted(0, 0, 11, 0) if self.locked else text
             painter.setPen(Qt.NoPen)
-            painter.setBrush(accent if selected else QColor(theme_color("bg3")))
-            painter.drawRect(badge)
-            painter.setPen(QColor(theme_color("on_accent" if selected else "text")))
+            painter.setBrush(QColor(theme_color("warning")) if overflow else accent if selected else QColor(theme_color("bg3")))
+            painter.drawRoundedRect(badge, 8.5, 8.5)
+            painter.setPen(QColor(theme_color("on_accent" if selected or overflow else "text")))
             font = QFont(UI_FONT)
             font.setPixelSize(11)
             font.setWeight(QFont.DemiBold)
             painter.setFont(font)
-            painter.drawText(text, Qt.AlignCenter, number)
+            painter.drawText(text, Qt.AlignCenter, label)
             if self.locked:
                 # A small padlock: why this box does not move.
-                body = QRectF(text.right() - 1, text.top() + 7.5, 7, 5)
+                body = QRectF(text.right() - 1, text.top() + 8, 7, 5)
                 painter.setBrush(Qt.NoBrush)
                 painter.setPen(QPen(painter.pen().color(), 1.2))
                 painter.drawArc(body.adjusted(1.2, -4, -1.2, 0), 0, 180 * 16)
@@ -865,6 +949,7 @@ class CanvasView(QGraphicsView):
         self.setViewportUpdateMode(QGraphicsView.MinimalViewportUpdate)
         self.setFrameShape(QFrame.NoFrame)
         self.setAcceptDrops(True)
+        self.text_layout_status_changed.connect(self._mark_overflow)
         self.verticalScrollBar().valueChanged.connect(self._schedule_visible_text_render)
         self.horizontalScrollBar().valueChanged.connect(self._schedule_visible_text_render)
         self._strip_enabled = False
@@ -1026,6 +1111,13 @@ class CanvasView(QGraphicsView):
             for item in selected:
                 item.setSelected(True)
         return QPixmap.fromImage(image)
+
+    def _mark_overflow(self, states: list) -> None:
+        """The number of a box says when its text does not fit."""
+        for item, overflow in zip(self._regions, states):
+            if item.overflowing != bool(overflow):
+                item.overflowing = bool(overflow)
+                item.update()
 
     def _strip_layout(self, active: int) -> dict[int, QRectF]:
         pages = self._strip_pages
@@ -1642,7 +1734,8 @@ class CanvasView(QGraphicsView):
             for index, region in enumerate(regions):
                 item = TextRegionItem(region, self._emit_regions, self._delete_region_item,
                                       self._preview_region_geometry, self._finalize_region_move,
-                                      self._request_region_kind, self._request_region_hyphenation)
+                                      self._request_region_kind, self._request_region_hyphenation,
+                              self._finalize_region_scale)
                 self._set_region_interaction(item, self._brush_mode is None and not self._comparison_enabled)
                 self.scene.addItem(item)
                 self._regions.append(item)
@@ -2314,7 +2407,8 @@ class CanvasView(QGraphicsView):
         }
         item = TextRegionItem(region, self._emit_regions, self._delete_region_item,
                               self._preview_region_geometry, self._finalize_region_move,
-                              self._request_region_kind, self._request_region_hyphenation)
+                              self._request_region_kind, self._request_region_hyphenation,
+                              self._finalize_region_scale)
         self.scene.addItem(item)
         self._regions.append(item)
         return item
@@ -2411,16 +2505,59 @@ class CanvasView(QGraphicsView):
                     style["font_size"] = visible_size
             if not adaptive_balloon:
                 style["auto_fit"] = False
-        current_size = (int(region["width"]), int(region["height"]))
-        previous_size = old_item.data(0)
-        if (change_kind == "resize" or previous_size != current_size) and isinstance(old_item, QGraphicsTextItem):
-            # Reflow even for balloon-fitted dialogue. During a drag the user's
-            # rectangle is the live constraint; the precise balloon mask is
-            # recomputed once on release, never on every mouse movement.
-            self._preview_text_reflow(index, old_item, region)
-            old_item.setData(0, current_size)
-            old_item.setData(6, True)
+        if change_kind == "resize" or old_item.data(0) != (int(region["width"]), int(region["height"])):
+            if change_kind == "resize":
+                region["typeset_box_manual"] = True
+            # The same composition that stays on release, effects included:
+            # whatever is seen while dragging is the result.
+            text = self._text_values[index] if index < len(self._text_values) else region.get("applied_text", "")
+            self.scene.removeItem(old_item)
+            self._text_items[index] = self._make_text_item(str(text), region)
+            region_item.overflowing = bool(region.get("text_overflow"))
+            return
         self._position_text_item(old_item, region)
+
+    def _cased_text(self, index: int, style: dict) -> str:
+        text = str(self._text_values[index])
+        if style.get("text_case") == "upper":
+            return text.upper()
+        return text.lower() if style.get("text_case") == "lower" else text
+
+    def balloon_layout_of(self, region_item: TextRegionItem) -> dict | None:
+        """The lines a box shows now, to scale them with it."""
+        index = self._regions.index(region_item) if region_item in self._regions else -1
+        if not 0 <= index < len(self._text_values):
+            return None
+        style = TypographyManager.normalized(region_item.region.get("style", {}))
+        return valid_balloon_snapshot(region_item.region, self._cased_text(index, style), style)
+
+    def _finalize_region_scale(self, region_item: TextRegionItem) -> None:
+        """Ctrl + corner enlarges the text as it is: same lines, bigger letters."""
+        layout = region_item._initial_layout
+        if layout is None or region_item not in self._regions:
+            return
+        region = region_item.region
+        style = region["style"] = TypographyManager.normalized(region.get("style", {}))
+        before = region_item._initial_scene_rect
+        # The size is a whole number: the lines follow it, not the exact box.
+        factor = float(style["font_size"]) / max(1.0, float(layout["font_size"]))
+        stretch = (float(region["width"]) / max(1.0, before.width()), float(region["height"]) / max(1.0, before.height()))
+        rect = layout.get("layout_rect", (before.x(), before.y(), before.width(), before.height()))
+        width = float(rect[2]) * factor
+        center = float(region["x"]) + (float(rect[0]) + float(rect[2]) / 2 - before.x()) * stretch[0]
+        region["balloon_layout_snapshot"] = {
+            **layout,
+            "font_size": int(style["font_size"]),
+            "line_height": float(layout["line_height"]) * factor,
+            "center_y": float(layout["center_y"]) * stretch[1],
+            "intervals": [(float(left) * factor, float(right) * factor) for left, right in layout["intervals"]],
+            "layout_rect": [
+                center - width / 2, float(region["y"]) + (float(rect[1]) - before.y()) * stretch[1],
+                width, float(rect[3]) * factor,
+            ],
+            "signature": balloon_layout_signature(region, self._cased_text(
+                self._regions.index(region_item), style), style),
+        }
 
     def _finalize_region_move(self, region_item: TextRegionItem, old_x: int, old_y: int) -> None:
         try:
@@ -2431,85 +2568,7 @@ class CanvasView(QGraphicsView):
         style = TypographyManager.normalized(region.get("style", {}))
         if not style.get("balloon_fit") or index >= len(self._text_values):
             return
-        text = str(self._text_values[index])
-        if style.get("text_case") == "upper":
-            text = text.upper()
-        elif style.get("text_case") == "lower":
-            text = text.lower()
-        translate_balloon_snapshot(region, text, style, old_x, old_y)
-
-    def _preview_text_reflow(
-        self, index: int, item: QGraphicsTextItem, region: dict,
-    ) -> None:
-        if item.data(5) == "sfx":
-            return
-        style = TypographyManager.normalized(region.get("style", {}))
-        text = str(
-            self._text_values[index]
-            if 0 <= index < len(self._text_values)
-            else region.get("applied_text", region.get("text", ""))
-        )
-        if style.get("text_case") == "upper":
-            text = text.upper()
-        elif style.get("text_case") == "lower":
-            text = text.lower()
-        if style.get("vertical_text"):
-            text = "\n".join(text.replace("\n", ""))
-
-        if style.get("balloon_fit", False):
-            outline = int(style.get("stroke_width", 0)) + (
-                int(style.get("stroke2_width", 0)) if style.get("stroke2_enabled", False) else 0
-            )
-            margin = effective_balloon_padding(
-                int(region["width"]), int(region["height"]),
-                int(style.get("balloon_padding", 10)), outline,
-            )
-        else:
-            margin = max(0, int(style.get("text_margin", style.get("margin", 8))))
-        available_width = max(1.0, float(region["width"]) - margin * 2)
-        available_height = max(1.0, float(region["height"]) - margin * 2)
-        # Keep automatic fitting active for balloons. Their drag preview uses
-        # the rectangle as a cheap approximation and recomputes the precise
-        # interior mask only after release.
-        adaptive_balloon = bool(style.get("balloon_fit", False) and style.get("auto_fit", False))
-        font = QFont(item.font())
-        font_size = int(
-            region.get("font_size")
-            or (style.get("font_size") if adaptive_balloon or not style.get("auto_fit", False) else 0)
-            or font.pointSize()
-        )
-        font.setPointSize(max(6, font_size))
-        region["style"] = style
-        if adaptive_balloon:
-            preview_style = {**style, "text_margin": margin}
-            self._fit_text_to_rectangle(item, text, region, font, preview_style)
-        else:
-            # A manually sized, nonadaptive box keeps the font size visible
-            # at the start of the gesture while its line breaks update.
-            style["font_size"] = max(6, font_size)
-            style["auto_fit"] = False
-            item.setFont(font)
-            item.document().setDefaultFont(font)
-            item.setPlainText(text)
-            item.setTextWidth(available_width)
-        item.setData(2, None)
-        item.setData(11, margin)
-
-        scale_y = max(0.5, min(2.0, int(style.get("scale_y", 100)) / 100.0))
-        if not adaptive_balloon:
-            region["text_overflow"] = bool(
-                item.boundingRect().height() * scale_y > available_height + 1
-            )
-        item.setTransform(QTransform.fromScale(1.0, scale_y))
-        item.setData(4, scale_y)
-        item.setTransformOriginPoint(item.boundingRect().center())
-        item.setRotation(float(style.get("rotation", 0)))
-
-        # Outline/glow clones contain a snapshot of the exact document. Hide
-        # them only during the drag so stale line breaks never trail the fill;
-        # the final rebuild recreates every effect at full quality.
-        for child in getattr(item, "_effect_children", []):
-            child.setVisible(False)
+        translate_balloon_snapshot(region, self._cased_text(index, style), style, old_x, old_y)
 
     def add_text(self, lines: list[str], regions: list[dict]) -> None:
         self._text_render_generation += 1
@@ -3417,7 +3476,7 @@ class CanvasView(QGraphicsView):
         if saved_layout is not None:
             self._apply_saved_balloon_layout(item, region, font, style, saved_layout)
             return saved_layout
-        base = self._pixmap_item.pixmap().toImage()
+        base = self._pixmap_item.pixmap()
         if base.isNull():
             return None
         x = max(0, int(region["x"])); y = max(0, int(region["y"]))
@@ -3441,11 +3500,15 @@ class CanvasView(QGraphicsView):
             padding, use_balloon, shape_type, manual_box,
         )
         cached_geometry = self._balloon_mask_cache.get(mask_key)
-        if cached_geometry is None:
+        if manual_box:
+            # The box rules, so the page is not read: this runs on every move.
+            layout_rect = (x, y, width, height)
+            mask = _safe_rectangle(height, width, padding)
+        elif cached_geometry is None:
             search_x, search_y, search_width, search_height = balloon_search_rect(
                 base.width(), base.height(), (x, y, width, height),
             )
-            search = self._qimage_rgb_array(base.copy(QRect(
+            search = self._qimage_rgb_array(base.toImage().copy(QRect(
                 search_x, search_y, search_width, search_height,
             )))
             local_rect, mask = text_layout_geometry(

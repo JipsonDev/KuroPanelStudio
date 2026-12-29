@@ -1,5 +1,23 @@
 # Aprender de tus correcciones
 
+## Traducción
+
+El modelo de lenguaje que ya usas para traducir aprende de lo que le corriges,
+sin entrenarlo ni llamarlo más veces:
+
+- Cada caja recuerda lo que escribió el traductor (`machine_translation`). Si lo
+  cambias, queda un ejemplo: original, versión descartada y versión buena. Si
+  deshaces el cambio, el ejemplo desaparece.
+- Al traducir se eligen hasta 12 ejemplos del mismo proyecto: los que más se
+  parecen a los textos de la página y los 4 últimos. Van en la petición con
+  «NO» y «SÍ». Qwen-MT los recibe como memoria de traducción. DeepL no admite
+  ejemplos y no los usa.
+- Traducir de nuevo una sola caja no incluye su propia corrección.
+- Se guardan 600 como mucho y se borran con «Olvidar». «Aplicar lo aprendido al
+  traducir» los activa o desactiva.
+
+## Aspecto y borrado
+
 `core/correction_memory.py` guarda ejemplos y busca los más parecidos. No es un
 LLM ni entrena una red (salvo el reentrenamiento del borrado, que lanzas tú y se
 explica más abajo): con las pocas correcciones de una persona, la búsqueda
@@ -62,7 +80,8 @@ rechazó, como debe. Tarda entre uno y tres minutos en una CPU de 4 núcleos.
 
 En `%LOCALAPPDATA%\ManhuaSuiteEditor\Learning`:
 
-- `corrections.json`: los ejemplos de cada proyecto, sin textos ni imágenes.
+- `corrections.json`: los ejemplos de cada proyecto. Solo los de traducción
+  llevan texto. No contiene imágenes.
 - `Masks`: hasta 300 recortes corregidos (página, máscara automática y
   corregida) para reentrenar la red. «Olvidar» no los borra: puedes borrar la
   carpeta.

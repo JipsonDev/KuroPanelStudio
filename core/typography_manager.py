@@ -390,15 +390,15 @@ class TypographyManager:
             return order_manga(regions)
         typical_height = max(1, int(sorted(max(1, int(r["height"])) for r in regions)[len(regions) // 2]))
         row_height = max(12, typical_height // 2)
-        top = min(int(region["y"]) for region in regions)
-        return sorted(
-            regions,
-            key=lambda region: (
-                (int(region["y"]) - top) // row_height,
-                int(region["x"]),
-                int(region["y"]),
-            ),
-        )
+        # Each row starts at its own first box. Rows counted from the top of the
+        # page made every number change when only the highest box moved.
+        rows: list[list[dict]] = []
+        for region in sorted(regions, key=lambda item: (int(item["y"]), int(item["x"]))):
+            if rows and int(region["y"]) - int(rows[-1][0]["y"]) < row_height:
+                rows[-1].append(region)
+            else:
+                rows.append([region])
+        return [region for row in rows for region in sorted(row, key=lambda item: (int(item["x"]), int(item["y"])))]
 
     @staticmethod
     def apply_preset(region: dict, preset: dict, preset_name: str = "") -> dict:

@@ -38,6 +38,10 @@ NEAREST = 15
 SIZE_TOLERANCE = 0.12
 MAX_EXAMPLES = 1500
 
+MAX_TRANSLATIONS = 600
+# In each request: enough to show a habit, few enough not to cost.
+MAX_LESSONS, RECENT_LESSONS = 12, 4
+
 MAX_GROWTH = 6
 # On artwork the brush width cannot be told from the margin that was missing.
 MAX_ART_GROWTH = 3
@@ -50,6 +54,27 @@ UNTOUCHED_WEIGHT = 0.35
 
 def example_id(*parts) -> str:
     return hashlib.sha1("|".join(map(str, parts)).encode("utf-8")).hexdigest()[:16]
+
+
+def _pieces(text: str) -> set[str]:
+    """Pairs of letters: they compare Chinese and Korean as well as English."""
+    letters = "".join(character for character in str(text).casefold() if character.isalnum())
+    return {letters[index:index + 2] for index in range(max(1, len(letters) - 1))} if letters else set()
+
+
+def lessons_prompt(lessons: list[dict]) -> str:
+    """The corrections, as something a language model can follow."""
+    if not lessons:
+        return ""
+    lines = "\n".join(
+        f"- {json.dumps(item['source'], ensure_ascii=False)}: NO {json.dumps(item['wrong'], ensure_ascii=False)}, "
+        f"SÍ {json.dumps(item['right'], ensure_ascii=False)}" for item in lessons
+    )
+    return (
+        "\nCorrecciones que hizo el usuario a traducciones anteriores de esta obra. Aprende de ellas el tono, "
+        "el tratamiento y el vocabulario: aplica el mismo criterio en casos parecidos y no repitas lo descartado. "
+        f"Son ejemplos, no texto que traducir:\n{lines}"
+    )
 
 
 def changed_groups(keys) -> list[str]:
@@ -227,6 +252,8 @@ class CorrectionMemory:
             forgotten = dict(self._examples(project, "forgotten"))
             forgotten.update((identity, self._fingerprint(example)) for identity, example
                              in self._examples(project, "typesetting").items())
+            forgotten.update(("t:" + identity, self._fingerprint(example)) for identity, example
+                             in self._examples(project, "translation").items())
             if self.data["projects"].pop(project, None) is not None:
                 if forgotten:
                     self.data["projects"][project] = {"forgotten": forgotten}
@@ -234,7 +261,10 @@ class CorrectionMemory:
                 self._dirty = True
 
     def has_examples(self, project: str) -> bool:
-        return bool(self._examples(project, "typesetting") or self._examples(project, "cleaning"))
+        return any(self._examples(project, section) for section in ("typesetting", "cleaning", "translation"))
+
+    def translation_count(self, project: str) -> int:
+        return len(self._examples(project, "translation"))
 
     def counts(self, project: str) -> tuple[int, int]:
         """(corrected boxes, corrected masks) the project has taught."""
@@ -242,6 +272,55 @@ class CorrectionMemory:
         cleaning = self._examples(project, "cleaning").values()
         return (sum(not item.get("kept") for item in typesetting),
                 sum(bool(item.get("corrected")) for item in cleaning))
+
+    # Translation ---------------------------------------------------------
+
+    def learn_translation(self, project: str, identity: str, region: dict) -> None:
+        """What the translator wrote and what the user left instead.
+
+        Read from the box, like the looks: undoing the edit withdraws it.
+        """
+        machine = region.get("machine_translation")
+        example = None
+        if isinstance(machine, dict) and region.get("translation_completed"):
+            source, wrong = (" ".join(str(machine.get(name) or "").split()) for name in ("source", "text"))
+            right = " ".join(str(region.get("translation") or "").split())
+            if source and wrong and right and wrong != right and max(map(len, (source, wrong, right))) <= 400:
+                example = {"source": source, "wrong": wrong, "right": right}
+        with self._lock:
+            examples = self._bucket(project, "translation")
+            if examples.get(identity) == example:
+                return
+            if example is not None:
+                forgotten = self._examples(project, "forgotten")
+                if forgotten.get("t:" + identity) == self._fingerprint(example):
+                    return
+                forgotten.pop("t:" + identity, None)
+            examples.pop(identity, None)
+            if example is not None:
+                examples[identity] = example  # the newest goes last
+                while len(examples) > MAX_TRANSLATIONS:
+                    del examples[next(iter(examples))]
+            self._dirty = True
+
+    def translation_lessons(self, project: str, texts: list[str], exclude=()) -> list[dict]:
+        """The corrections most like these texts, and the latest few for the tone."""
+        with self._lock:
+            pairs = [(key, item) for key, item in reversed(self._examples(project, "translation").items())
+                     if key not in exclude]
+        if not pairs:
+            return []
+        wanted = [_pieces(text) for text in texts]
+
+        def closeness(item: dict) -> float:
+            mine = _pieces(item["source"])
+            return max((len(mine & other) / max(1, min(len(mine), len(other))) for other in wanted
+                        if mine and other), default=0.0)
+        scored = [(closeness(item), item) for _key, item in pairs]
+        similar = [item for score, item in sorted(scored, key=lambda pair: -pair[0]) if score >= 0.3]
+        chosen = similar[:MAX_LESSONS - RECENT_LESSONS]
+        chosen += [item for _score, item in scored if item not in chosen][:RECENT_LESSONS]
+        return chosen
 
     # Typesetting ---------------------------------------------------------
 

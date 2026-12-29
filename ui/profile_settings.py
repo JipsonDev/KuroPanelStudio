@@ -316,7 +316,8 @@ class ProfileSettingsWidget(QWidget):
         learned_layout.addWidget(self.learned_summary)
         self.learned_automatic = QCheckBox("Aplicar lo aprendido al traducir")
         self.learned_automatic.setToolTip(
-            "Solo en cajas que no hayas editado a mano y con al menos cinco correcciones que coincidan."
+            "El traductor ve tus correcciones parecidas: qué escribiste y qué descartaste. El aspecto solo cambia en "
+            "cajas que no hayas editado a mano y con al menos cinco correcciones que coincidan."
         )
         self.learned_automatic.setChecked(bool(learning and learning.automatic))
         self.learned_automatic.toggled.connect(self._learned_automatic_changed)
@@ -518,9 +519,10 @@ class ProfileSettingsWidget(QWidget):
         margin = " · ".join(f"+{growth[name]} px en {label}" for name, label in
                             (("flat", "globos lisos"), ("art", "fondos con dibujo")) if name in growth)
         self.learned_summary.setText(
-            f"{boxes} caja(s) y {masks} máscara(s) corregidas. "
+            f"Has corregido: traducciones {self.learning.translation_count(key)} · cajas {boxes} · máscaras {masks}. "
             f"Margen de borrado aprendido: {margin or 'ninguno todavía'}. "
-            "Se guarda en este equipo y no se envía a ningún servicio."
+            "Se guarda en este equipo. Al traducir, las traducciones corregidas que más se parecen van "
+            "en la misma petición, como ejemplo."
         )
         self.forget_learned_button.setEnabled(self.learning.has_examples(key))
 

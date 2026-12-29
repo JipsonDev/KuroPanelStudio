@@ -664,7 +664,7 @@ class UIWorkflowTests(unittest.TestCase):
         original_position = QPointF(text_item.pos())
 
         with (
-            patch.object(canvas, "_preview_text_reflow") as reflow,
+            patch.object(canvas, "_make_text_item") as reflow,
             patch.object(canvas, "_position_text_item") as reposition,
         ):
             for offset in range(1, 101):
@@ -767,14 +767,18 @@ class UIWorkflowTests(unittest.TestCase):
         with patch("ui.canvas_view.text_layout_geometry") as balloon_detector:
             QTest.mouseMove(canvas.viewport(), narrower, delay=10)
             balloon_detector.assert_not_called()
-        self.assertIs(canvas._text_items[0], original_item)
-        self.assertLess(original_item.textWidth(), original_width)
+        preview = canvas._text_items[0]
+        self.assertLess(preview.textWidth(), original_width)
         preview_width = canvas._regions[0].region["width"]
-        self.assertEqual(original_item.data(0), (preview_width, 170))
+        self.assertEqual(preview.data(0), (preview_width, 170))
+        shown = (preview.toPlainText(), preview.font().toString(), preview.pos())
 
         QTest.mouseRelease(canvas.viewport(), Qt.LeftButton, pos=narrower)
         self.app.processEvents()
         self.assertEqual(canvas._regions[0].region["width"], preview_width)
+        canvas.update_text_layers([0], [region["applied_text"]], [canvas._regions[0].region])
+        final = canvas._text_items[0]
+        self.assertEqual((final.toPlainText(), final.font().toString(), final.pos()), shown)
         canvas.close()
 
     def test_dragged_balloon_box_controls_the_final_text_layout(self) -> None:
@@ -1784,7 +1788,7 @@ class UIWorkflowTests(unittest.TestCase):
         self.assertIs(canvas._text_items[0], original_item)
         self.assertGreaterEqual(canvas._text_items[0].x(), 90)
 
-    def test_resizing_region_defers_expensive_text_rebuild_until_release(self) -> None:
+    def test_resizing_region_never_reads_the_page(self) -> None:
         canvas = CanvasView()
         image = QImage(500, 400, QImage.Format_RGB888); image.fill(255); canvas.set_image(image)
         region = {
@@ -1798,7 +1802,9 @@ class UIWorkflowTests(unittest.TestCase):
         with patch("ui.canvas_view.text_layout_geometry") as detector:
             for _ in range(100):
                 canvas._preview_region_geometry(canvas._regions[0])
-        self.assertIs(canvas._text_items[0], original)
+        # Composed once for the new size, not once per mouse event.
+        self.assertIsNot(canvas._text_items[0], original)
+        self.assertIsNot(canvas._text_items[0].scene(), None)
         self.assertAlmostEqual(canvas._text_items[0].textWidth(), 324.0)
         detector.assert_not_called()
 

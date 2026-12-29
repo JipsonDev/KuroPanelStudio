@@ -72,6 +72,7 @@ No se escriben colores sueltos en los paneles.
 | Fila de la caja bajo el ratón | 90 ms | cuál es en Capas y Guión |
 | Tirador de un deslizador | 90 ms | se puede arrastrar |
 | Miniatura bajo el ratón | 90 ms | se puede abrir |
+| Línea de tiempo de un aviso | lo que dura | cuánto queda; se para con el ratón encima |
 | Onda al pulsar un botón | 320 ms | el clic llegó |
 | Icono de la herramienta elegida | 260 ms | cuál elegiste |
 | Panel de la herramienta | 180 ms | el contenido cambió |
