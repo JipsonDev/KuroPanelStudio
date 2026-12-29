@@ -104,6 +104,11 @@ class HistoryManager:
     def can_redo(self) -> bool:
         return 0 <= self._index < len(self._entries) - 1
 
+    @property
+    def current(self) -> dict | None:
+        """The present entry, to know later whether anything changed."""
+        return self._current()[0]
+
     def reset(self, snapshot: dict) -> None:
         entry, fingerprint = _capture(snapshot, None, None)
         self._entries, self._fingerprints = [entry], [fingerprint]

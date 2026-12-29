@@ -12,12 +12,12 @@ from core.image_manager import ImageManager
 from core.project_manager import Page
 from ui.theme import color
 from ui.motion import animate, gliding
-from ui.widgets.controls import EmptyFilter, ModernButton, StatusBadge, restyle
+from ui.widgets.controls import EmptyFilter, ModernButton, StatusBadge, local_paths, restyle
 from ui.widgets.icons import icon
 
 
 class ProjectImageList(QListWidget):
-    folder_dropped = Signal(str)
+    paths_dropped = Signal(list)
     viewport_resized = Signal()
     delete_pressed = Signal()
 
@@ -49,13 +49,11 @@ class ProjectImageList(QListWidget):
             super().dragEnterEvent(event)
 
     def dropEvent(self, event) -> None:
-        if event.mimeData().hasUrls():
-            for url in event.mimeData().urls():
-                path = url.toLocalFile()
-                if path:
-                    self.folder_dropped.emit(path)
-                    event.acceptProposedAction()
-                    return
+        paths = local_paths(event.mimeData())
+        if paths:
+            self.paths_dropped.emit(paths)
+            event.acceptProposedAction()
+            return
         super().dropEvent(event)
 
 
@@ -324,7 +322,7 @@ class ImageListItem(QWidget):
 class ImagesPanel(QFrame):
     page_selected = Signal(int)
     page_remove_requested = Signal(int)
-    folder_dropped = Signal(str)
+    paths_dropped = Signal(list)
     thumbnail_range_requested = Signal(int, int)
     thumbnail_decoded = Signal(int, int, object)
 
@@ -406,7 +404,7 @@ class ImagesPanel(QFrame):
                                               if 0 <= row < len(self._display_to_source) else -1)
         )
         self.list.currentRowChanged.connect(self._mark_current)
-        self.list.folder_dropped.connect(self.folder_dropped)
+        self.list.paths_dropped.connect(self.paths_dropped)
         for bar in (self.list.verticalScrollBar(), self.list.horizontalScrollBar()):
             bar.valueChanged.connect(lambda _: self._queue_thumbnails())
         self.list.viewport_resized.connect(self._queue_thumbnails)

@@ -23,6 +23,11 @@ def restyle(widget: QWidget) -> None:
         current.update()
 
 
+def local_paths(mime) -> list[str]:
+    """Every file or folder being dropped, in the order they come."""
+    return [url.toLocalFile() for url in mime.urls() if url.isLocalFile()]
+
+
 class ButtonFeedback:
     """Hover, press and keyboard focus painted over a styled button.
 

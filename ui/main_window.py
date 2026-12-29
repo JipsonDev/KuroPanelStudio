@@ -29,7 +29,7 @@ from core.correction_memory import (
     lessons_prompt,
 )
 from core.credential_store import CredentialStore
-from core.detection_manager import DetectionManager
+from core.detection_process_manager import DetectionProcessManager
 from core.chapter_detection import mark_repeated_captions, detect_chapter
 from core.font_profile_manager import FontProfileManager
 from core.history_manager import HistoryManager, copy_state
@@ -43,7 +43,7 @@ from PIL import Image
 from core.chapter_font_size import measure_chapter_font_size, unify_chapter_font_size
 from core.chapter_review import merge_cleaning, uncleaned_regions
 from core.seam_balloons import SEAM_CHILD_KEY, SEAM_PARTNER_KEY, purge_stitched_files, anchor_first, seam_pairs, stitched_file
-from core.project_manager import ProjectManager
+from core.project_manager import IMAGE_EXTENSIONS, ProjectManager, reading_order
 from core.psd_sync import file_signature, inspect_stable_source, reconcile_layer_states
 from core.performance_manager import (
     PerformanceTracker, configure_native_threads,
@@ -91,7 +91,7 @@ from ui.typography_dialog import TypographyDialog
 from ui.watermark_dialog import WatermarkDialog
 from ui.motion import set_low_resources
 from ui.theme import load_fonts, stylesheet
-from ui.widgets.controls import PanelVeil, ToastNotification, WheelGuard
+from ui.widgets.controls import PanelVeil, ToastNotification, WheelGuard, local_paths
 
 
 @lru_cache(maxsize=4096)
@@ -162,7 +162,8 @@ class MainWindow(RegionNavigation, QMainWindow):
         self.images = ImageManager(memory_limit_mb=self.resource_policy.image_cache_mb)
         if not settings_path.exists():
             self.settings.save()
-        self.detector = DetectionManager(self.models_root)
+        self._recovery_waiting = False
+        self.detector = DetectionProcessManager(self.models_root)
         self.detector.set_resource_policy(self.resource_policy)
         self.detector.set_device_mode(str(performance_settings.get("device_mode", "auto")))
         self.ocr = OCRManager(cache_path=app_data / "Cache" / "ocr.sqlite3")
@@ -420,16 +421,15 @@ class MainWindow(RegionNavigation, QMainWindow):
             warm_native_image_ops()
             self.ocr.warm_up()
             progress(5)
-            # LaMa has the larger cold-start cost. Pay it first in the isolated
-            # process so the first cleaning never inherits session creation;
-            # YOLO remains warm before this background task completes.
-            clean_runtime = self.cleaner.warm_up(
-                lambda value: progress(5 + int(value * 0.65)), cancelled,
+            # Each engine loads in its own process. YOLO takes a second and is
+            # what a new chapter needs first; the cleaning engine takes longer.
+            detection_runtime = self.detector.warm_up(
+                lambda value: progress(5 + int(value * 0.30)), cancelled,
             )
             if cancelled():
                 return {}
-            detection_runtime = self.detector.warm_up(
-                lambda value: progress(70 + int(value * 0.30)), cancelled,
+            clean_runtime = self.cleaner.warm_up(
+                lambda value: progress(35 + int(value * 0.65)), cancelled,
             )
             progress(100)
             return {"clean": clean_runtime, "detection": detection_runtime}
@@ -638,7 +638,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         self.layers.source_layer_opacity_changed.connect(self._source_layer_opacity_changed)
         self.layers.psd_sync_requested.connect(self.sync_active_psd)
         self.layers.psd_auto_sync_changed.connect(self._set_psd_auto_sync)
-        self.canvas_shell.canvas.folder_dropped.connect(self.load_dropped_path)
+        self.canvas_shell.canvas.paths_dropped.connect(self.load_dropped_paths)
         self.canvas_shell.canvas.retouch_committed.connect(self._commit_retouch_patch)
         self.canvas_shell.canvas.mask_stroke_committed.connect(self._add_mask_brush_stroke)
         self.canvas_shell.canvas.mask_preview_erase_committed.connect(self._erase_from_mask_preview)
@@ -648,7 +648,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         self.canvas_shell.canvas.brush_size_changed.connect(self._brush_size_changed)
         self.canvas_shell.canvas.brush_mode_toggle_requested.connect(self._toggle_brush_mode)
         self.canvas_shell.canvas.text_layout_status_changed.connect(self._text_layout_status_changed)
-        self.images_panel.folder_dropped.connect(self.load_dropped_path)
+        self.images_panel.paths_dropped.connect(self.load_dropped_paths)
         self._refresh_performance_monitor()
 
     def record_startup_time(self, seconds: float) -> None:
@@ -1328,7 +1328,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         low_memory = self.resource_policy.name == "low"
         detector_idle = (
             self.detector.is_loaded
-            and (low_memory or self.detector._device != "cpu")
+            and (low_memory or self.detector.device != "cpu")
             and self.detector.last_used < cutoff
         )
         cleaner_process = getattr(self.cleaner, "_process", None)
@@ -4267,13 +4267,12 @@ class MainWindow(RegionNavigation, QMainWindow):
         event.acceptProposedAction()
 
     def dropEvent(self, event) -> None:
-        for url in event.mimeData().urls():
-            local_path = url.toLocalFile()
-            if local_path:
-                self.load_dropped_path(local_path)
-                event.acceptProposedAction()
-                return
-        event.ignore()
+        paths = local_paths(event.mimeData())
+        if not paths:
+            event.ignore()
+            return
+        self.load_dropped_paths(paths)
+        event.acceptProposedAction()
 
     def open_chapter(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "Abrir carpeta del capítulo")
@@ -4281,12 +4280,27 @@ class MainWindow(RegionNavigation, QMainWindow):
             return
         self.load_chapter_folder(Path(folder))
 
-    def load_dropped_path(self, dropped_path: str) -> None:
-        path = Path(dropped_path)
-        if path.is_file() and path.suffix.lower() in {".psd", ".psb"}:
-            self.load_chapter_folder(path.parent, [path])
+    def load_dropped_paths(self, dropped: list[str]) -> None:
+        """A folder is a whole chapter; loose images are only those."""
+        paths = [Path(path) for path in dropped]
+        folder = next((path for path in paths if path.is_dir()), None)
+        if folder is not None:
+            self.load_chapter_folder(folder)
+            return
+        project = next((path for path in paths if path.suffix.lower() == ".mseproj"), None)
+        if project is not None:
+            if self._may_replace_work("abrir otro proyecto"):
+                self._read_project(project, lambda state: self._project_opened(project, state))
+            return
+        images = sorted((path for path in paths if path.suffix.lower() in IMAGE_EXTENSIONS and path.is_file()),
+                        key=reading_order)
+        if len({path.name.casefold() for path in images}) < len(images):
+            # Exporting names each page after its image: one would replace the other.
+            self._toast("Nombres repetidos", "Hay imágenes con el mismo nombre en carpetas distintas. Suelta las de una sola carpeta.")
+        elif images:
+            self.load_chapter_folder(images[0].parent, images)
         else:
-            self.load_chapter_folder(path if path.is_dir() else path.parent)
+            self._toast("Nada que abrir", "Suelta imágenes, un PSD o la carpeta de un capítulo.")
 
     def open_psd_files(self) -> None:
         filenames, _ = QFileDialog.getOpenFileNames(
@@ -6351,7 +6365,8 @@ class MainWindow(RegionNavigation, QMainWindow):
         first = self.project_file is None
         self.project_file = destination
         self._dirty = False
-        self.recovery.clear_recovery()
+        if not self._recovery_waiting:
+            self.recovery.clear_recovery()
         self.setWindowTitle(f"KuroPanel Studio — {destination.stem}")
         self.topbar.confirm_save()
         if first:  # afterwards the check on Guardar is enough
@@ -6361,17 +6376,69 @@ class MainWindow(RegionNavigation, QMainWindow):
         if not self._may_replace_work("abrir otro proyecto"):
             return
         filename, _ = QFileDialog.getOpenFileName(self, "Abrir proyecto editable", "", "Proyecto KuroPanel (*.mseproj)")
-        if not filename:
-            return
-        source = Path(filename)
-        try:
-            state = load_project_bundle(source)
-        except Exception as error:
-            self._toast("No se pudo abrir", str(error))
-            return
-        if not state["pages"]:
-            self._toast("Proyecto incompleto", "No se encontró ninguna imagen original del proyecto.")
-            return
+        if filename:
+            source = Path(filename)
+            self._read_project(source, lambda state: self._project_opened(source, state))
+
+    def _read_project(self, source: Path, opened) -> None:
+        """Decode a project in a worker and hand it to ``opened`` in the window.
+
+        It takes the token of a chapter: whatever was asked for last is what
+        opens.
+        """
+        if self._folder_task is not None:
+            self._folder_task.cancel()
+        self._folder_load_token += 1
+        token = self._folder_load_token
+        if self._history_timer.isActive():
+            self._history_timer.stop()
+            self._commit_debounced_state()
+        before = self.history.current
+        owner = f"folder:{token}"
+        task = ModelTask(lambda progress, cancelled: load_project_bundle(source, progress, cancelled))
+        self._folder_task = task
+        if self.current_task is None:
+            self.task_progress.start("Abrir proyecto", "Leyendo páginas y limpiezas…", owner=owner)
+
+        def failed(message: str) -> None:
+            if token != self._folder_load_token:
+                return
+            self._folder_task = None
+            cancelled = message == "Operación cancelada"
+            self.task_progress.finish(error="" if cancelled else message, owner=owner, cancelled=cancelled)
+            if not cancelled:
+                self._toast("No se pudo abrir", message)
+
+        def completed(state: dict) -> None:
+            if token != self._folder_load_token:
+                return
+            if self.task_progress._owner == owner and self.task_progress._cancel_pending:
+                failed("Operación cancelada")
+                return
+            self._folder_task = None
+            self.task_progress.finish(owner=owner)
+            if not state["pages"]:
+                self._toast("Proyecto incompleto", "No se encontró ninguna imagen original del proyecto.")
+                return
+            # The previous chapter could still be edited while this one was read.
+            if self._history_timer.isActive():
+                self._history_timer.stop()
+                self._commit_debounced_state()
+            if self.current_task is not None or (self._dirty and self.history.current is not before):
+                if not self._may_replace_work("abrir otro proyecto"):
+                    return
+            try:
+                opened(state)
+            except Exception as error:
+                logging.getLogger(__name__).exception("No se pudo mostrar el proyecto")
+                self._toast("No se pudo abrir", str(error))
+
+        task.signals.progress.connect(lambda value: self.task_progress.update_progress(value, owner=owner))
+        task.signals.completed.connect(completed)
+        task.signals.failed.connect(failed)
+        self.io_pool.start(task)
+
+    def _project_opened(self, source: Path, state: dict) -> None:
         self._restore_project_state(state)
         self.project_file = source
         self.setWindowTitle(f"KuroPanel Studio — {source.stem}")
@@ -6382,6 +6449,15 @@ class MainWindow(RegionNavigation, QMainWindow):
         if state["missing"]:
             detail += f" No se encontraron {len(state['missing'])} originales."
         self._toast("Proyecto abierto", detail)
+
+    def _work_recovered(self, state: dict) -> None:
+        self._restore_project_state(state)
+        self._recovery_waiting = False
+        self.project_file = None
+        self.history.reset(self._snapshot())
+        self._dirty = True
+        self._update_history_actions()
+        self._toast("Trabajo recuperado", "Guárdalo como proyecto para conservar esta sesión.")
 
     def _restore_project_state(self, state: dict) -> None:
         saved_profile = state.get("project_profile", "")
@@ -6454,6 +6530,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         effect_presets = copy_state(snapshot["effect_presets"])
         watermark_settings = copy_state(snapshot["watermark_settings"])
         destination = self.recovery.autosave_path
+        self._recovery_waiting = False  # this chapter takes its place
         task = ModelTask(lambda progress, cancelled: save_project_bundle(
             destination, pages, active_index, regions, clean_results, texts, styles, presets,
             active_profile, active_type,
@@ -6468,6 +6545,7 @@ class MainWindow(RegionNavigation, QMainWindow):
     def _offer_recovery(self) -> None:
         if not self.recovery.has_recovery() or self.project.pages:
             return
+        self._recovery_waiting = True
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Question)
         box.setWindowTitle("Recuperar trabajo")
@@ -6479,22 +6557,12 @@ class MainWindow(RegionNavigation, QMainWindow):
         box.setDefaultButton(recover)
         box.exec()
         if box.clickedButton() is discard:
+            self._recovery_waiting = False
             self.recovery.clear_recovery()
             return
         if box.clickedButton() is not recover:
             return
-        try:
-            state = load_project_bundle(self.recovery.autosave_path)
-            if not state["pages"]:
-                raise RuntimeError("No se encontraron las imágenes originales.")
-            self._restore_project_state(state)
-            self.project_file = None
-            self.history.reset(self._snapshot())
-            self._dirty = True
-            self._update_history_actions()
-            self._toast("Trabajo recuperado", "Guárdalo como proyecto para conservar esta sesión.")
-        except Exception as error:
-            self._toast("No se pudo recuperar", str(error))
+        self._read_project(self.recovery.autosave_path, self._work_recovered)
 
     def closeEvent(self, event) -> None:
         if self.project.pages and self._dirty and self.ASK_BEFORE_DISCARD:
@@ -6519,6 +6587,9 @@ class MainWindow(RegionNavigation, QMainWindow):
         for timer in self.findChildren(QTimer):
             timer.stop()
         self._page_load_token += 1
+        self._folder_load_token += 1
+        if self._folder_task is not None:
+            self._folder_task.cancel()
         if self._image_task is not None:
             self._image_task.cancel()
         self._strip_preview_generation += 1
@@ -6549,9 +6620,10 @@ class MainWindow(RegionNavigation, QMainWindow):
                 )
             except Exception:
                 pass
-        else:
+        elif not self._recovery_waiting:
             self.recovery.clear_recovery()
         self.cleaner.close()
+        self.detector.close()
         super().closeEvent(event)
 
     @staticmethod
