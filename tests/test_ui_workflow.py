@@ -1781,12 +1781,13 @@ class UIWorkflowTests(unittest.TestCase):
         canvas.set_regions([region])
         canvas.add_text(["Texto"], [region])
         original_item = canvas._text_items[0]
+        original_position = QPointF(original_item.pos())
 
         canvas._regions[0].region.update({"x": 90, "y": 100})
         canvas._preview_region_geometry(canvas._regions[0])
 
         self.assertIs(canvas._text_items[0], original_item)
-        self.assertGreaterEqual(canvas._text_items[0].x(), 90)
+        self.assertEqual(canvas._text_items[0].pos(), original_position + QPointF(50, 50))
 
     def test_resizing_region_never_reads_the_page(self) -> None:
         canvas = CanvasView()
