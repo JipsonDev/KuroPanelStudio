@@ -423,6 +423,34 @@ def test_prepare_masks_flat_balloon_keeps_outline(tmp_path, monkeypatch):
     assert np.all(mask[letters > 0] == 255)
 
 
+@pytest.mark.parametrize("growth", [{}, {"flat": 6, "art": 6}])
+def test_prepare_masks_tight_coloured_balloon_keeps_outline(tmp_path, monkeypatch, growth):
+    """The whole balloon, outline included, used to be erased."""
+    rgb = np.full((260, 420, 3), 255, np.uint8)
+    outline = np.zeros(rgb.shape[:2], np.uint8)
+    cv2.ellipse(rgb, (210, 130), (120, 48), 0, 0, 360, (250, 214, 120), cv2.FILLED)
+    cv2.ellipse(outline, (210, 130), (120, 48), 0, 0, 360, 255, 3)
+    rgb[outline > 0] = 12
+    letters = np.zeros(rgb.shape[:2], np.uint8)
+    cv2.putText(letters, "ESTO ES", (142, 124), cv2.FONT_HERSHEY_SIMPLEX, 1.0, 255, 2)
+    cv2.putText(letters, "IMPOSIBLE", (127, 156), cv2.FONT_HERSHEY_SIMPLEX, 1.0, 255, 2)
+    outline[cv2.dilate(letters, np.ones((5, 5), np.uint8)) > 0] = 0
+    rgb[letters > 0] = (120, 20, 30)
+    x, y, w, h = cv2.boundingRect(letters)
+    region = dict(x=x - 4, y=y - 4, width=w + 8, height=h + 8, mask_growth=growth)
+    path = tmp_path / "coloured.png"
+    Image.fromarray(rgb).save(path)
+    probability = np.where(letters > 0, 0.95, 0.0).astype(np.float32)
+    segmenter = FakeSegmenter(probability, context_origin(region, rgb.shape))
+    manager = make_manager(tmp_path, monkeypatch, segmenter)
+    # Without a closed contour to rely on, as on a real, compressed page.
+    monkeypatch.setattr("core.cleaning_manager.colour_connected_balloon_mask", lambda *_: None)
+    plan = manager.prepare_masks(path, [region], lambda _: None, lambda: False)
+    mask = page_mask(plan, rgb.shape[:2])
+    assert not np.any(mask[outline > 0])
+    assert np.all(mask[letters > 0] == 255)
+
+
 def gradient_page(tmp_path):
     height, width = 220, 340
     ramp = np.linspace(30, 220, width, dtype=np.float32)

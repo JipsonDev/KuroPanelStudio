@@ -1,5 +1,10 @@
 # Historial de cambios
 
+## Sin publicar
+
+- **La limpieza ya no se come el borde de los globos.** La IA decide trazo por trazo qué es letra y qué es borde o dibujo, y el borde queda protegido hasta el final. En 504 globos de prueba, los que perdían más de un 5 % del borde pasan de 115 a 27. Mejora sobre todo en globos negros, de color, con degradado, puntiagudos, de línea discontinua o con el texto pegado al borde.
+- El margen que el programa aprende de tus correcciones tampoco puede pisar el borde.
+
 ## 0.3.4 — más estable y sin parones al cargar
 
 - **Corregido un cierre inesperado** que podía ocurrir al detectar, limpiar o traducir después de haber cerrado un diálogo.

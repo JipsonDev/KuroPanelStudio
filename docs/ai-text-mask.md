@@ -74,6 +74,47 @@ Banco sintético (12 globos: puntiagudo o nube, sobre arte, trama o blanco, con 
 
 El borde tiene unos 10 000 píxeles; lo que queda dañado son cortes pequeños en puntas que entran en la caja. Las páginas reales de prueba no cambian salvo una onomatopeya, que queda algo más limpia.
 
+## Ronda 4: votar trazos enteros
+
+En páginas reales la red marca más del 90 % de la tinta de una letra y casi nada
+de la del borde (845 de 858 letras; 205 de 209 trazos de dibujo por debajo del
+10 %). El daño venía de los pasos posteriores, que agrandan la marca píxel a
+píxel para cubrir contornos y brillos. `core/stroke_vote.py` decide antes, por
+trazo completo:
+
+1. Mira si las letras están sobre papel (anillo de 4 a 9 px del mismo color, y
+   más allá también). Sobre dibujo no decide nada y todo sigue como antes.
+2. Un trazo largo que la red marcó solo en parte es una línea: lo marcado se
+   retira de las letras, salvo que tenga forma de letra.
+3. Al levantar las letras, los trazos largos que se alejan de ellas son dibujo.
+   El contorno de una letra perfilada no se aleja: va pegado a ella.
+4. Unas rayas que rodean el texto por todos los lados y siguen una curva son un
+   globo de línea discontinua, aunque la red las marque como letras.
+5. Lo votado como dibujo no lo puede borrar ningún paso posterior, tampoco el
+   margen aprendido de las correcciones.
+
+Sobre papel, el brillo se mide contra ese papel y no contra lo que haya a 14 px,
+que en un globo pequeño ya es la página. Por eso antes se borraban enteros
+globos negros y de color.
+
+Banco sintético con verdad conocida: 14 estilos, texto centrado, cerca o tocando
+el borde, sobre blanco o sobre dibujo, JPEG 88. El segundo lote (otra fuente,
+otros tamaños, otros fondos) se generó después de ajustar el método; tras verlo
+solo se hizo que la medida del papel dependa del tamaño de la letra.
+
+| | 0.3.4 | Ahora |
+|---|---|---|
+| Lote 1, 336 máscaras: borde borrado, media | 10,2 % | 0,7 % |
+| Lote 1: pierden más del 5 % del borde | 72 | 14 |
+| Lote 1: texto sin borrar, media | 0,67 % | 0,85 % |
+| Lote 2, 168 máscaras: borde borrado, media | 11,4 % | 1,9 % |
+| Lote 2: pierden más del 5 % del borde | 43 | 13 |
+| Lote 2: texto sin borrar, media | 0,42 % | 0,69 % |
+
+En 77 cajas reales cambian 11 máscaras: el borde que se borraba queda entero y
+las onomatopeyas salen igual o algo mejor. Lo que aún falla: letras pegadas al
+borde de un globo pequeño o con trama sobre un dibujo cargado.
+
 ## Validación
 
 Dos capítulos reales aportados por el usuario (54 cajas). Comparación visual
