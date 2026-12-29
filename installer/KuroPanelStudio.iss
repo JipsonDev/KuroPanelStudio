@@ -1,11 +1,11 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "0.3.0"
+  #define MyAppVersion "0.3.1"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\dist\KuroPanelStudio"
 #endif
 #ifndef OutputDir
-  #define OutputDir "..\github-release\KuroPanelStudio-v0.3.0"
+  #define OutputDir "..\github-release\KuroPanelStudio-v0.3.1"
 #endif
 
 #define MyAppName "KuroPanel Studio"

@@ -1,5 +1,9 @@
 # Historial de cambios
 
+## 0.3.1 — abrir capítulos vuelve a funcionar
+
+- Corregido: en la 0.3.0 no se podía abrir ningún capítulo, ni al arrastrar imágenes ni con *Abrir* ni desde un PSD.
+
 ## 0.3.0 — interfaz oscura y un programa que aprende de tus correcciones
 
 - **Las cajas ya no se desordenan al soltarlas.** Mientras arrastras una esquina ves el resultado final, con contorno y sombra, y al soltar no cambia nada. Antes se recalculaba con otra regla: cambiaban los saltos de línea y la letra podía pasar de 25 a 15.
