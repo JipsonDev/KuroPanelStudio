@@ -5053,13 +5053,14 @@ class MainWindow(RegionNavigation, QMainWindow):
             provider, self._active_key() or "", ordered, translation_profile.get("prompt", ""),
             self._recent_translation_context(limit=5000),
         )
+        reference = self._translation_reference(provider, profile_type, profile_name)
 
         def translate(progress, cancelled):
             result = self.translator.translate_with_context(
                 texts, provider, model, api_key,
                 configuration.get("source_language", "ZH"), configuration.get("target_language", "ES"),
                 translation_profile.get("glossary", []), prompt,
-                context, progress, cancelled,
+                context, progress, cancelled, reference,
             )
             return {
                 "translated": [
@@ -5073,6 +5074,14 @@ class MainWindow(RegionNavigation, QMainWindow):
             }
 
         self._start_task(translate, "Traducción", "Las traducciones quedaron editables por capa.", self._show_translations)
+
+    def _translation_reference(self, provider: str, profile_type: str, profile_name: str) -> str:
+        """The project's reference sources (Gemini notebook, Gem, notes) for the prompt."""
+        from core.context_sources import reference_limit, reference_text
+        try:
+            return reference_text(self.font_profiles, profile_type, profile_name, reference_limit(provider))
+        except (OSError, ValueError):
+            return ""
 
     def run_translation_all(self) -> None:
         self.run_translation("page")
@@ -5114,6 +5123,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             else {"glossary": configuration.get("glossary", ""), "prompt": configuration.get("prompt", "")}
         )
         initial_context = self._recent_translation_context(limit=5000)
+        reference = self._translation_reference(provider, profile_type, profile_name)
         self._learn_typesetting()
         project_prompt = translation_profile.get("prompt", "")
 
@@ -5151,7 +5161,7 @@ class MainWindow(RegionNavigation, QMainWindow):
                         lambda value, base=offset, amount=span, label=page_stage, current=key: progress(
                             int(base + value * amount / 100), label, current,
                         ),
-                        cancelled,
+                        cancelled, reference,
                     )
                 except Exception as error:
                     if not translated_pages:

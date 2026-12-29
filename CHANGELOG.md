@@ -1,5 +1,11 @@
 # Historial de cambios
 
+## Sin publicar
+
+**Traducción con el contexto de Gemini**
+- Cada proyecto de traducción tiene «Fuentes de la obra»: archivos exportados del cuaderno de Gemini (NotebookLM), las instrucciones y conocimientos de un Gem o notas del equipo (.txt, .md, .docx, .json, .csv, .html). Se envían con cada traducción de ese proyecto, antes del glosario, para que el modelo sepa quién habla, cómo se tratan los personajes y cómo se escriben los nombres. El glosario manda si hay contradicción.
+- Gemini recibe hasta 400 000 caracteres de fuentes; OpenAI 120 000; DeepSeek y Alibaba 60 000. Qwen-MT y DeepL no las usan.
+
 ## 0.3.1 — abrir capítulos vuelve a funcionar
 
 - Corregido: en la 0.3.0 no se podía abrir ningún capítulo, ni al arrastrar imágenes ni con *Abrir* ni desde un PSD.
@@ -71,7 +77,7 @@
 - **Reentrenar la IA de borrado con tus máscaras.** Con 30 máscaras corregidas se activa el botón en *Limpiar → Motor de limpieza*. Se hace en tu equipo, solo se usa si mejora en cajas que no vio al aprender y se puede volver a la original.
 - **Aprende de tus correcciones de typeo.** Cuando corriges igual tres cajas parecidas (tipo de globo, fuente, tamaño, mayúsculas, color o contorno), **Texto** lo sugiere en las demás: *Aplicar*, *En el capítulo* o *Ignorar*. Con cinco que coincidan se aplica solo al traducir. Nunca cambia lo que elegiste a mano, y Ctrl+Z también retira lo aprendido.
 - **Aprende cuánto margen necesita el borrado.** Si añades máscara alrededor de las letras en varias cajas, las siguientes máscaras salen más anchas (hasta 6 px en globos lisos, sin tocar el contorno, y 3 px sobre dibujo).
-- Lo aprendido se guarda por proyecto en tu equipo, no se envía a ningún servicio y se puede borrar en *Configuración → Perfiles de fuentes*. Ver [docs/aprendizaje.md](docs/aprendizaje.md).
+- Lo aprendido se guarda por proyecto en tu equipo, solo las correcciones de traducción parecidas viajan en la petición al traductor, y se puede borrar en *Configuración → Perfiles de fuentes*. Ver [docs/aprendizaje.md](docs/aprendizaje.md).
 - **Editar varias cajas a la vez** solo cambia el valor que tocas. Antes, cambiar el tamaño de un grito y un diálogo juntos les ponía a los dos la misma fuente, grosor y forma.
 - **Pintar máscara sobre un globo ya limpio** ya no hace reaparecer el texto borrado antes.
 - La revisión de limpieza muestra el globo alrededor del texto, para ver si el borde quedó dañado.

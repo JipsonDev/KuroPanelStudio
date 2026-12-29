@@ -1,6 +1,7 @@
 """Context-aware translation adapters with project glossaries."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import csv
@@ -399,10 +400,10 @@ class TranslationManager:
 
     def _translate_structured_batch(
         self, texts: list[str], provider: str, model: str, api_key: str,
-        source: str, target: str, glossary, prompt: str, context: str,
+        source: str, target: str, glossary, prompt: str, context: str, reference: str = "",
     ) -> dict:
         """Translate one bounded batch through a JSON-capable chat provider."""
-        instruction = self._prompt(texts, source, target, glossary, prompt, context)
+        instruction = self._prompt(texts, source, target, glossary, prompt, context, reference)
         content = ""
         parse_error: TranslationConfigurationError | None = None
         for format_attempt in range(2):
@@ -486,7 +487,15 @@ class TranslationManager:
         raise parse_error or TranslationConfigurationError(f"{provider} no devolvió una traducción utilizable.")
 
     @staticmethod
-    def _prompt(texts: list[str], source: str, target: str, glossary, custom: str, context: str = "") -> str:
+    def _prompt(
+        texts: list[str], source: str, target: str, glossary, custom: str, context: str = "", reference: str = "",
+    ) -> str:
+        reference_block = (
+            "Fuentes de referencia de la obra (cuaderno de Gemini, Gem o notas del equipo). "
+            "Úsalas para saber quién habla, cómo se tratan los personajes y cómo se escriben nombres y "
+            "términos; el glosario obligatorio manda si hay contradicción. No traduzcas este bloque:\n"
+            f"<<<FUENTES\n{reference}\nFUENTES>>>\n"
+        ) if str(reference or "").strip() else ""
         return (
             f"Traduce de {source or 'detección automática'} a {target}. "
             "El contenido puede ser manhwa coreano, manhua chino o manga japonés: identifica cuál es "
@@ -500,6 +509,7 @@ class TranslationManager:
             # Stable text first and what changes per batch last: providers
             # bill a repeated prefix at their cached-input rate.
             f"Instrucciones permanentes del proyecto:\n{custom or DEFAULT_TRANSLATION_PROMPT}\n"
+            f"{reference_block}"
             f"Glosario obligatorio (original = traducción):\n{relevant_glossary_text(glossary, texts)}\n"
             f"Contexto reciente:\n{context or '(sin contexto anterior)'}\n"
             f"Entradas:\n{json.dumps(texts, ensure_ascii=False)}"
@@ -670,7 +680,9 @@ class TranslationManager:
         source: str, target: str, glossary=None, prompt: str = "", context: str = "",
         progress: Callable[[int], None] | None = None,
         cancelled: Callable[[], bool] | None = None,
+        reference: str = "",
     ) -> dict:
+        """Translate ``texts``; ``reference`` is the project's source documents (see core.context_sources)."""
         self.validate(provider, api_key)
         if not texts or (cancelled and cancelled()):
             return {"translations": [], "terms": []}
@@ -678,6 +690,7 @@ class TranslationManager:
         cache_key = (
             provider, str(model or ""), str(source or ""), str(target or ""), tuple(map(str, texts)),
             json.dumps(glossary, ensure_ascii=False, sort_keys=True), str(prompt or ""), str(context or ""),
+            hashlib.sha256(str(reference or "").encode("utf-8")).hexdigest(),
         )
         cached = self._cache_get(cache_key)
         if cached is not None:
@@ -714,7 +727,7 @@ class TranslationManager:
                 values = [value for _index, value in batch]
                 translated = self._translate_structured_batch(
                     values, provider, model, api_key, source, target,
-                    glossary, prompt, context,
+                    glossary, prompt, context, reference,
                 )
                 return (
                     [(entry[0], value) for entry, value in zip(batch, translated["translations"])],
