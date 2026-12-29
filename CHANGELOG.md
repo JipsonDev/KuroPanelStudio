@@ -1,5 +1,9 @@
 # Historial de cambios
 
+## Sin publicar
+
+- **Corregido un cierre inesperado** que podía ocurrir al detectar, limpiar o traducir después de haber cerrado un diálogo: la memoria de las ventanas se liberaba desde una tarea en segundo plano.
+
 ## 0.3.3 — capítulos largos sin tirones y una interfaz más viva
 
 - **Editar, deshacer y cambiar de página ya no se frena en capítulos largos.** El historial copiaba el capítulo entero en cada cambio; ahora solo copia la página que cambió. Con 120 páginas y 3.000 cajas, cambiar de página pasa de 200 a unos 25 ms y el historial usa mucha menos memoria.

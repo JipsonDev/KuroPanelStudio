@@ -6,7 +6,6 @@ from pathlib import Path
 from collections.abc import Callable
 import os
 import threading
-import gc
 from time import monotonic
 
 import numpy as np
@@ -219,7 +218,7 @@ class DetectionManager:
             self._warmed = False
             self._loaded_mode = ""
         if had_model:
-            gc.collect()
+            # No gc.collect(): this runs in a worker, and see ui/collector.py.
             try:
                 import torch
                 if hasattr(torch, "cuda") and torch.cuda.is_available():
