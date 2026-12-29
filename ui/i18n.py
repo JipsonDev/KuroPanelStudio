@@ -40,6 +40,12 @@ ES_TO_EN = {
         "Keeps the texts: each box you draw takes the next one.",
     "Caja seleccionada": "Selected box",
     "Abrir proyecto editable": "Open editable project",
+    "Nada que abrir": "Nothing to open",
+    "Nombres repetidos": "Repeated names",
+    "Hay imágenes con el mismo nombre en carpetas distintas. Suelta las de una sola carpeta.":
+        "Some images have the same name in different folders. Drop the ones from a single folder.",
+    "Suelta imágenes, un PSD o la carpeta de un capítulo.": "Drop images, a PSD or a chapter folder.",
+    "Leyendo páginas y limpiezas…": "Reading pages and cleaned areas…",
     "Abrir proyecto editable…": "Open editable project…",
     "Arrastra una carpeta de imágenes o abre un proyecto guardado.": "Drop an image folder or open a saved project.",
     "Detecta las cajas en Procesar, revisa el texto y exporta desde la cabecera.": "Detect boxes in Process, review the text and export from the header.",

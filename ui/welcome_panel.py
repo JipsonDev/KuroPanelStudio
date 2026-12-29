@@ -4,7 +4,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from ui.motion import animate
 from ui.theme import color
-from ui.widgets.controls import ModernButton
+from ui.widgets.controls import ModernButton, local_paths
 from ui.widgets.icons import icon
 
 
@@ -44,7 +44,7 @@ class DropZone(QFrame):
 
 class WelcomePanel(QWidget):
     action_requested = Signal(str)
-    path_dropped = Signal(str)
+    paths_dropped = Signal(list)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -110,9 +110,9 @@ class WelcomePanel(QWidget):
 
     def dropEvent(self, event):
         self.card.set_hot(False)
-        for url in event.mimeData().urls():
-            if url.isLocalFile():
-                self.path_dropped.emit(url.toLocalFile())
-                event.acceptProposedAction()
-                return
-        event.ignore()
+        paths = local_paths(event.mimeData())
+        if not paths:
+            event.ignore()
+            return
+        self.paths_dropped.emit(paths)
+        event.acceptProposedAction()

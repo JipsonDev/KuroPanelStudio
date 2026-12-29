@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 import uuid
 import zipfile
@@ -157,7 +158,9 @@ def _local_file(path: Path) -> bool:
         return False
 
 
-def load_project_bundle(source: Path) -> dict:
+def load_project_bundle(
+    source: Path, progress: Callable[[int], None] | None = None, cancelled: Callable[[], bool] | None = None,
+) -> dict:
     with ThreadPoolExecutor(max_workers=4) as decoders, zipfile.ZipFile(source, "r") as bundle:
         manifest = json.loads(bundle.read("project.json").decode("utf-8"))
         if int(manifest.get("version", 0)) > PROJECT_VERSION:
@@ -173,7 +176,12 @@ def load_project_bundle(source: Path) -> dict:
         watermark_asset = str(watermark_data.pop("asset", ""))
         if watermark_asset and watermark_asset in bundle.namelist():
             watermark_data["png_bytes"] = bundle.read(watermark_asset)
-        for page_data in manifest.get("pages", []):
+        pages_data = manifest.get("pages", [])
+        for page_number, page_data in enumerate(pages_data):
+            if cancelled is not None and cancelled():
+                break  # the result of a cancelled task is dropped
+            if progress is not None:
+                progress(int(page_number * 100 / len(pages_data)))
             candidates: list[Path] = []
             if page_data.get("relative_path"):
                 if saved_root:

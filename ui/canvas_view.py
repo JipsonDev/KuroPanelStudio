@@ -38,7 +38,7 @@ from core.text_layout import (
     translate_balloon_snapshot, valid_balloon_snapshot,
 )
 from core.watermark_manager import prepare_watermark, watermark_positions, watermark_vertical_bounds, normalized_watermark
-from ui.widgets.controls import ModernButton, restyle
+from ui.widgets.controls import ModernButton, local_paths, restyle
 from ui.widgets.icons import icon
 from ui.theme import UI_FONT, color as theme_color
 from ui.welcome_panel import WelcomePanel
@@ -831,7 +831,7 @@ class ComparisonDividerItem(QGraphicsLineItem):
 class CanvasView(QGraphicsView):
     page_available = Signal(bool)
     zoom_changed = Signal(int)
-    folder_dropped = Signal(str)
+    paths_dropped = Signal(list)
     regions_changed = Signal(object)
     retouch_committed = Signal(object)
     mask_stroke_committed = Signal(object)
@@ -1397,13 +1397,12 @@ class CanvasView(QGraphicsView):
         event.acceptProposedAction()
 
     def dropEvent(self, event) -> None:
-        for url in event.mimeData().urls():
-            path = url.toLocalFile()
-            if path:
-                self.folder_dropped.emit(path)
-                event.acceptProposedAction()
-                return
-        event.ignore()
+        paths = local_paths(event.mimeData())
+        if not paths:
+            event.ignore()
+            return
+        self.paths_dropped.emit(paths)
+        event.acceptProposedAction()
 
     def set_pixmap(
         self, pixmap: QPixmap | None, source_size: tuple[int, int] | None = None,
@@ -4455,7 +4454,7 @@ class CanvasShell(QFrame):
         self.header.hide()
         self.setProperty("start", True)
         self.welcome = WelcomePanel()
-        self.welcome.path_dropped.connect(self.canvas.folder_dropped)
+        self.welcome.paths_dropped.connect(self.canvas.paths_dropped)
         stage = QWidget()
         self.stage_layout = QStackedLayout(stage)
         self.stage_layout.setContentsMargins(0, 0, 0, 0)

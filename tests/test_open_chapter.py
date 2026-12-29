@@ -56,9 +56,69 @@ def names(window):
 
 def test_images_dropped_on_the_start_screen_are_loaded(empty_window, chapter):
     drop(empty_window.canvas_shell.welcome, chapter / "1.png", chapter / "2.png")
-    wait_for(lambda: names(empty_window) == ["1.png", "2.png", "10.png"])
+    wait_for(lambda: names(empty_window) == ["1.png", "2.png"])
     wait_for(lambda: empty_window._displayed_page_path == chapter / "1.png")
     assert empty_window.canvas_shell.canvas.isVisible()
+
+
+@pytest.mark.parametrize("place", ("window", "canvas", "pages"))
+def test_only_the_dropped_images_are_opened_in_reading_order(empty_window, chapter, place):
+    drop(empty_window, chapter)
+    wait_for(lambda: len(empty_window.project.pages) == 3)
+    target = {"window": empty_window, "canvas": empty_window.canvas_shell.canvas.viewport(),
+              "pages": empty_window.images_panel.list.viewport()}[place]
+    drop(target, chapter / "10.png", chapter / "2.png")
+    wait_for(lambda: names(empty_window) == ["2.png", "10.png"])
+
+
+def test_dropping_something_else_changes_nothing(empty_window, chapter):
+    drop(empty_window, chapter / "1.png")
+    wait_for(lambda: names(empty_window) == ["1.png"])
+    note = chapter / "notas.txt"
+    note.write_text("x")
+    with patch.object(empty_window, "_toast") as toast:
+        drop(empty_window, note)
+    toast.assert_called_once()
+    assert names(empty_window) == ["1.png"]
+
+
+def test_a_dropped_project_is_opened(empty_window, chapter, tmp_path):
+    drop(empty_window, chapter)
+    wait_for(lambda: len(empty_window.project.pages) == 3)
+    target = tmp_path / "obra.mseproj"
+    with patch.object(QFileDialog, "getSaveFileName", return_value=(str(target), "")):
+        empty_window.save_project()
+    drop(empty_window, chapter / "1.png")
+    wait_for(lambda: names(empty_window) == ["1.png"])
+    drop(empty_window, target)
+    wait_for(lambda: len(empty_window.project.pages) == 3 and empty_window.project_file == target)
+    assert not empty_window._dirty
+
+
+def test_edits_made_while_a_project_is_read_are_not_lost_silently(empty_window, chapter, tmp_path):
+    drop(empty_window, chapter)
+    wait_for(lambda: len(empty_window.project.pages) == 3)
+    target = tmp_path / "obra.mseproj"
+    with patch.object(QFileDialog, "getSaveFileName", return_value=(str(target), "")):
+        empty_window.save_project()
+    with patch.object(QFileDialog, "getOpenFileName", return_value=(str(target), "")):
+        empty_window.open_project()
+    empty_window.page_texts[next(iter(empty_window.page_regions or {"x": 0}))] = "nuevo"
+    empty_window._record_history()
+    empty_window._dirty = True
+    empty_window.project_file = None
+    with patch.object(empty_window, "_may_replace_work", return_value=False) as ask:
+        wait_for(lambda: ask.called)
+    assert empty_window.project_file is None and empty_window._dirty
+
+
+def test_a_damaged_project_says_so(empty_window, tmp_path):
+    broken = tmp_path / "roto.mseproj"
+    broken.write_bytes(b"nada")
+    with patch.object(empty_window, "_toast") as toast:
+        drop(empty_window, broken)
+        wait_for(lambda: toast.called)
+    assert not empty_window.project.pages
 
 
 def test_a_folder_dropped_with_a_chapter_open_replaces_it(empty_window, chapter, tmp_path):
@@ -95,4 +155,36 @@ def test_a_saved_project_is_opened_again(empty_window, chapter, tmp_path):
     assert Path(target).is_file()
     with patch.object(QFileDialog, "getOpenFileName", return_value=(str(target), "")):
         empty_window.open_project()
-    wait_for(lambda: names(empty_window) == ["1.png", "2.png", "10.png"])
+    wait_for(lambda: empty_window._folder_task is None)
+    assert names(empty_window) == ["1.png", "2.png", "10.png"]
+
+
+def test_repeated_names_are_not_mixed(empty_window, chapter, tmp_path):
+    other = tmp_path / "otro"
+    other.mkdir()
+    Image.new("RGB", (20, 30), "white").save(other / "1.png")
+    with patch.object(empty_window, "_toast") as toast:
+        drop(empty_window, chapter / "1.png", other / "1.png")
+    assert toast.call_args.args[0] == "Nombres repetidos" and empty_window._folder_task is None
+
+
+def test_names_with_odd_digits_can_be_dropped(empty_window, tmp_path):
+    for name in ("²1.png", "10.png", "9.png"):
+        Image.new("RGB", (20, 30), "white").save(tmp_path / name)
+    drop(empty_window, tmp_path / "10.png", tmp_path / "²1.png", tmp_path / "9.png")
+    wait_for(lambda: len(empty_window.project.pages) == 3)
+    assert names(empty_window).index("9.png") < names(empty_window).index("10.png")
+
+
+@pytest.mark.parametrize("answer", ("later", "cancelled"))
+def test_work_waiting_to_be_recovered_survives_closing(empty_window, answer):
+    window = empty_window
+    window.recovery.autosave_path.parent.mkdir(parents=True, exist_ok=True)
+    window.recovery.autosave_path.write_bytes(b"trabajo")
+    window._recovery_waiting = True
+    if answer == "cancelled":
+        window._read_project(window.recovery.autosave_path, window._work_recovered)
+        window.task_progress.request_cancel()
+        wait_for(lambda: window._folder_task is None)
+    window.close()
+    assert window.recovery.has_recovery()

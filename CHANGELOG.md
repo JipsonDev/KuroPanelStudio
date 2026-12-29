@@ -1,8 +1,12 @@
 # Historial de cambios
 
-## Sin publicar
+## 0.3.4 — más estable y sin parones al cargar
 
-- **Corregido un cierre inesperado** que podía ocurrir al detectar, limpiar o traducir después de haber cerrado un diálogo: la memoria de las ventanas se liberaba desde una tarea en segundo plano.
+- **Corregido un cierre inesperado** que podía ocurrir al detectar, limpiar o traducir después de haber cerrado un diálogo.
+- **Cargar el detector de textos ya no para la ventana**: YOLO trabaja en su propio proceso, como la limpieza.
+- **Abrir un proyecto grande o recuperar el trabajo ya no congela la ventana** mientras se leen las páginas. Se ve el progreso y se puede cancelar.
+- **Al arrastrar imágenes sueltas se abren solo esas**, en orden de lectura. Para abrir el capítulo entero, arrastra su carpeta. También se puede soltar un proyecto guardado.
+- «Más tarde», al ofrecer recuperar el trabajo, ya lo conserva de verdad: cerrar el programa sin cambios lo borraba.
 
 ## 0.3.3 — capítulos largos sin tirones y una interfaz más viva
 

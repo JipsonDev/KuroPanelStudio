@@ -10,6 +10,15 @@ from PIL import Image
 from core.psd_manager import inspect_psd, is_psd
 
 
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".psd", ".psb"}
+
+
+def reading_order(path: Path) -> list:
+    """Page 2 goes before page 10."""
+    return [int(part) if part.isdecimal() else part.casefold()
+            for part in re.split(r"(\d+)", path.name)]
+
+
 @dataclass
 class Page:
     name: str
@@ -46,11 +55,7 @@ class ProjectManager:
     @classmethod
     def scan_folder(cls, folder: Path, progress=None, cancelled=None) -> list[Page]:
         """Read page metadata without decoding pixels; safe for a worker thread."""
-        extensions = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".psd", ".psb"}
-        def reading_order(path):
-            return [int(part) if part.isdigit() else part.casefold()
-                    for part in re.split(r"(\d+)", path.name)]
-        paths = sorted((path for path in folder.iterdir() if path.suffix.lower() in extensions),
+        paths = sorted((path for path in folder.iterdir() if path.suffix.lower() in IMAGE_EXTENSIONS),
                        key=reading_order)
         pages: list[Page] = []
         total = max(1, len(paths))

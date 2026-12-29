@@ -4,6 +4,8 @@
 
 **Sin tirones en capítulos largos**: editar, deshacer, cambiar de página, guardar y abrir proyectos va mucho más rápido.
 
+**Más estable**: corregido un cierre inesperado al detectar o limpiar, y cargar modelos o proyectos grandes ya no para la ventana. Al arrastrar imágenes sueltas se abren solo esas.
+
 Novedades de la 0.3:
 
 - **Interfaz nueva, oscura**: herramientas y páginas a la izquierda, la página en el centro, y Texto, Efectos y Capas juntos a la derecha.
