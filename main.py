@@ -87,6 +87,8 @@ def main() -> int:
     app.processEvents()
     window = MainWindow()
     window.show()
+    from ui.collector import WindowThreadCollector
+    WindowThreadCollector(app)
     splash.finish(window)
     window.record_startup_time(perf_counter() - startup_started)
     return app.exec()
