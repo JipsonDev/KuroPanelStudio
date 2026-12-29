@@ -34,6 +34,7 @@ MIN_RING_PAPER = 0.8
 MIN_PAPER_BEYOND = 0.42
 # So clean a ring is paper even when the outline follows right after it.
 CLEAN_RING_PAPER = 0.92
+CONTOUR_REACH = 15
 # A stroke is drawing when it is longer than this many glyphs...
 MIN_EXTENT = 1.25
 # ...the network marked less than this part of it...
@@ -44,6 +45,8 @@ HUGGING = 8
 HUGGING_SHARE = 0.15
 MAX_HUGGING = 16
 MIN_APART = 0.25
+# Smallest letter mark (px) believed right beside a drawn stroke.
+MIN_SPECK = 12
 
 
 @dataclass(frozen=True)
@@ -74,8 +77,6 @@ def local_paper(lab: np.ndarray, letters: np.ndarray) -> np.ndarray | None:
     clean = float(np.mean(alike[ring]))
     if clean < MIN_RING_PAPER:
         return None
-    if clean >= CLEAN_RING_PAPER:
-        return paper
     beyond = (distance > BEYOND_RING[0] * scale) & (distance <= BEYOND_RING[1] * scale)
     if not np.any(beyond):
         return None
@@ -83,9 +84,13 @@ def local_paper(lab: np.ndarray, letters: np.ndarray) -> np.ndarray | None:
     reached = np.zeros(int(labels.max()) + 1, bool)
     reached[np.unique(labels[ring])] = True
     reached[0] = False
-    if np.mean(reached[labels[beyond]]) < MIN_PAPER_BEYOND:
-        return None
-    return paper
+    region = reached[labels]
+    if np.mean(region[beyond]) >= MIN_PAPER_BEYOND:
+        return paper
+    # The contour of an outlined letter is a clean ring as well, but only a band.
+    if clean >= CLEAN_RING_PAPER and np.percentile(distance[region], 98) > CONTOUR_REACH * scale:
+        return paper
+    return None
 
 
 def _glyph_size(letters: np.ndarray) -> float:
@@ -126,8 +131,11 @@ def text_dashes(ink: np.ndarray, letters: np.ndarray, selection: np.ndarray) -> 
         # A long stroke running off the crop is more likely a frame line.
         if on_edge and max(w, h) > 4 * glyph_size:
             continue
-        component = labels == label
-        if not np.any(component & reach):
+        if max(w, h) < 0.8 * glyph_size:
+            continue
+        box = np.s_[y:y + h, x:x + w]
+        component = labels[box] == label
+        if not np.any(component & reach[box]):
             continue
         points = np.column_stack(np.nonzero(component))[:, ::-1].astype(np.float32)
         (_, _), (side_a, side_b), _ = cv2.minAreaRect(points)
@@ -143,9 +151,9 @@ def text_dashes(ink: np.ndarray, letters: np.ndarray, selection: np.ndarray) -> 
         if thickness > max(6.0, 0.3 * glyph_size) or area < 0.6 * length * thickness:
             continue
         # Most of a dash lies outside the letters the network found.
-        if np.count_nonzero(component & letters) > 0.5 * area:
+        if np.count_nonzero(component & letters[box]) > 0.5 * area:
             continue
-        added |= component
+        added[box] |= component
     return added
 
 
@@ -219,13 +227,10 @@ def _goes_round(chosen: list, hull: np.ndarray) -> bool:
     return len(np.unique(sectors)) >= 7
 
 
-def _plain_line(patch: np.ndarray, width: float, glyph: float) -> bool:
-    """Whether a marked patch is only a stretch of a line this thick."""
+def _plain_line(patch: np.ndarray, width: float) -> bool:
+    """Whether a marked patch covers no more than a stretch of a line this thick."""
     rows, columns = np.nonzero(patch)
-    height, breadth = np.ptp(rows) + 1, np.ptp(columns) + 1
-    if min(height, breadth) >= 0.45 * glyph and rows.size > 1.7 * np.hypot(height, breadth) * width:
-        return False
-    return True
+    return rows.size <= 1.7 * np.hypot(np.ptp(rows) + 1, np.ptp(columns) + 1) * width
 
 
 def vote_strokes(
@@ -263,25 +268,30 @@ def vote_strokes(
     count, labels, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), 8)
     voted = np.bincount(labels[ink & seen], minlength=count)
     marked = np.bincount(labels[ink & marks], minlength=count)
-    doubtful = np.bincount(labels[ink & letters], minlength=count) > 0
     extent = np.maximum(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT])
-    doubtful &= (marked < MAX_MARKED * voted) & (extent > MIN_EXTENT * glyph)
+    doubtful = (marked > 0) & (marked < MAX_MARKED * voted) & (extent > MIN_EXTENT * glyph)
     doubtful[0] = False
     for label in np.flatnonzero(doubtful):
         x, y, w, h = (int(value) for value in stats[label, :4])
         area = np.s_[y:y + h, x:x + w]
         stroke = labels[area] == label
-        line = stroke & ~letters[area]
+        line = stroke & ~marks[area]
         inner = cv2.distanceTransform(np.pad(line.astype(np.uint8), 1), cv2.DIST_L2, 3)[1:-1, 1:-1]
         ridge = inner[line & (inner >= cv2.dilate(inner, np.ones((3, 3), np.uint8)))]
         width = 2.0 * float(np.median(ridge)) if ridge.size else 1.0
         if width > 0.35 * glyph:  # a mass of art, not a line
             continue
-        pieces, piece_labels = cv2.connectedComponents((letters[area] & stroke).astype(np.uint8), connectivity=8)
+        pieces, piece_labels = cv2.connectedComponents((marks[area] & stroke).astype(np.uint8), connectivity=8)
         for piece in range(1, pieces):
             patch = piece_labels == piece
-            if _plain_line(patch, width, glyph):
-                letters[area] &= ~cv2.dilate(patch.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
+            grown = cv2.dilate(patch.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+            # A stretch of the line goes on at both ends; a letter that only
+            # touches it, or crosses it, does not.
+            ends = cv2.connectedComponents((grown & line & ~patch).astype(np.uint8), connectivity=8)[0] - 1
+            if ends >= 2 and _plain_line(patch, width):
+                letters[area] &= ~grown
+            elif np.mean(selection[area][patch] > 0) >= 0.9:
+                letters[area] |= patch
     if not np.any(letters):
         return StrokeVote(letters, ink | dashed, paper)
 
@@ -303,6 +313,14 @@ def vote_strokes(
     if np.any(drawing):
         drawing &= ~text_dashes(ink & ~dashed, letters, selection)
     drawing |= dashed
+    # Specks of the network's marks left on a line would nick it.
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(letters.astype(np.uint8), 8)
+    specks = np.zeros(count, bool)
+    specks[np.unique(labels[cv2.dilate(drawing.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0])] = True
+    specks &= stats[:, cv2.CC_STAT_AREA] < MIN_SPECK
+    specks[0] = False
+    drawing |= specks[labels] & ink
+    letters = letters & ~specks[labels]
     # Its anti-aliased edge, but never the edge of a letter that touches it.
     drawing = cv2.dilate(drawing.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
     drawing &= cv2.dilate(letters.astype(np.uint8), np.ones((3, 3), np.uint8)) == 0

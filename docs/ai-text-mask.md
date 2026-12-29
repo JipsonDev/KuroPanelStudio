@@ -100,20 +100,23 @@ globos negros y de color.
 Banco sintético con verdad conocida: 14 estilos, texto centrado, cerca o tocando
 el borde, sobre blanco o sobre dibujo, JPEG 88. El segundo lote (otra fuente,
 otros tamaños, otros fondos) se generó después de ajustar el método; tras verlo
-solo se hizo que la medida del papel dependa del tamaño de la letra.
+se ajustó la medida del papel al tamaño de la letra y se corrigió lo que
+encontró la revisión del código.
 
 | | 0.3.4 | Ahora |
 |---|---|---|
-| Lote 1, 336 máscaras: borde borrado, media | 10,2 % | 0,7 % |
-| Lote 1: pierden más del 5 % del borde | 72 | 14 |
-| Lote 1: texto sin borrar, media | 0,67 % | 0,85 % |
-| Lote 2, 168 máscaras: borde borrado, media | 11,4 % | 1,9 % |
-| Lote 2: pierden más del 5 % del borde | 43 | 13 |
-| Lote 2: texto sin borrar, media | 0,42 % | 0,69 % |
+| Lote 1, 336 máscaras: borde borrado, media | 10,2 % | 0,9 % |
+| Lote 1: pierden más del 5 % del borde | 72 | 17 |
+| Lote 1: texto sin borrar, media | 0,67 % | 0,79 % |
+| Lote 2, 168 máscaras: borde borrado, media | 11,4 % | 2,1 % |
+| Lote 2: pierden más del 5 % del borde | 43 | 14 |
+| Lote 2: texto sin borrar, media | 0,42 % | 0,59 % |
 
 En 77 cajas reales cambian 11 máscaras: el borde que se borraba queda entero y
 las onomatopeyas salen igual o algo mejor. Lo que aún falla: letras pegadas al
-borde de un globo pequeño o con trama sobre un dibujo cargado.
+borde de un globo pequeño o con trama sobre un dibujo cargado. Si una letra está
+dibujada encima del borde, se conserva el borde y puede quedar parte de esa
+letra. Un subrayado ondulado se conserva como dibujo.
 
 ## Validación
 

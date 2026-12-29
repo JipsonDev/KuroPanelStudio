@@ -90,11 +90,13 @@ def test_plain_lettering_is_not_taken_for_a_dashed_outline():
     assert not np.any(vote.drawing)
 
 
-def test_the_contour_of_an_outlined_letter_is_still_erased():
+@pytest.mark.parametrize("contour_size", [13, 23])
+def test_the_contour_of_an_outlined_letter_is_still_erased(contour_size):
+    """A wide contour is as clean a ring round the letters as paper is."""
     rgb = np.full((H, W, 3), (150, 170, 200), np.uint8)
     core = np.zeros((H, W), np.uint8)
     cv2.putText(core, "BUM", (70, 170), cv2.FONT_HERSHEY_SIMPLEX, 3.2, 255, 10)
-    contour = cv2.dilate(core, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13))) > 0
+    contour = cv2.dilate(core, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (contour_size, contour_size))) > 0
     rgb[contour] = (10, 10, 10)
     rgb[core > 0] = (250, 250, 250)
     selection = np.full((H, W), 255, np.uint8)
@@ -155,6 +157,17 @@ def test_paper_is_read_inside_a_small_balloon():
     assert paper is not None
     expected = cv2.cvtColor(np.uint8([[[250, 214, 120]]]), cv2.COLOR_RGB2LAB)[0, 0]
     assert np.linalg.norm(paper[CENTRE[1], CENTRE[0]] - expected) < 6
+
+
+def test_a_letter_that_only_touches_the_outline_is_still_lettering():
+    rgb, border = _balloon((255, 255, 255), (12, 12, 12), axes=(130, 80))
+    ink, _ = _lettering(rgb)
+    bar = np.zeros((H, W), bool)
+    bar[53:92, 188:194] = True  # an «l» hanging from the top of the outline
+    rgb[bar] = 15
+    vote = vote_strokes(rgb, ink | bar, _selection() | (bar * np.uint8(255)))
+    assert np.mean(vote.letters[bar & ~border]) > 0.9
+    assert np.mean(vote.drawing[border]) > 0.95
 
 
 def test_nothing_to_erase_gives_an_empty_vote():
