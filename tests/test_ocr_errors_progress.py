@@ -241,7 +241,6 @@ def test_real_worker_progress_visible_with_inspector_hidden(tmp_path, monkeypatc
             window._start_task(operation, "OCR", "Listo", result_callback)
             assert window.task_progress.isVisible()
             assert window.task_progress.bar.maximum() == 0
-            assert not window.inspector.isVisible()
             wait_until(lambda: window.task_progress.bar.value() == 40)
             assert window.task_progress.timer.isActive()
             assert "Procesando" in window.status.activity.text()

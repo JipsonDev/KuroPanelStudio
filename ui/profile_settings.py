@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontDatabase
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
     QInputDialog, QLabel, QLineEdit, QListWidget, QMessageBox, QPlainTextEdit,
@@ -16,7 +16,9 @@ from ui.font_utils import (
     FontFamilyModel, commit_font_combo_text, configure_searchable_font_combo,
     font_families, invalidate_font_cache, select_font_family,
 )
-from ui.widgets.icons import icon
+from ui.theme import color
+from ui.widgets.controls import align_form
+from ui.widgets.icons import icon, swatch_icon
 
 
 class ProfileSettingsWidget(QWidget):
@@ -29,10 +31,12 @@ class ProfileSettingsWidget(QWidget):
         active_project: str,
         locked: bool,
         parent=None,
+        learning=None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("SettingsPanel")
         self.manager = manager
+        self.learning = learning
         self.active_type = active_type
         self.active_project = active_project
         self.locked = locked
@@ -63,6 +67,7 @@ class ProfileSettingsWidget(QWidget):
         hierarchy = QGroupBox("Biblioteca de perfiles")
         hierarchy.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         hierarchy_layout = QVBoxLayout(hierarchy)
+        hierarchy_layout.setContentsMargins(0, 0, 0, 8)
         form = QFormLayout()
         self.project_type = QComboBox()
         self.project_type.setPlaceholderText("Selecciona un tipo")
@@ -72,8 +77,7 @@ class ProfileSettingsWidget(QWidget):
         self.project.currentTextChanged.connect(self._project_selected)
         form.addRow("1 · Biblioteca", self.project_type)
         type_actions = QHBoxLayout()
-        self.create_type_button = QPushButton("+ Crear")
-        self.create_type_button.setObjectName("Primary")
+        self.create_type_button = QPushButton("Crear…")
         self.create_type_button.setToolTip("Crear una nueva biblioteca, por ejemplo Manhwas")
         self.create_type_button.clicked.connect(self._create_type)
         self.rename_type_button = QPushButton("Renombrar")
@@ -87,8 +91,7 @@ class ProfileSettingsWidget(QWidget):
         form.addRow("", type_actions)
         form.addRow("2 · Proyecto de traducción", self.project)
         project_actions = QHBoxLayout()
-        self.create_project_button = QPushButton("+ Crear")
-        self.create_project_button.setObjectName("Primary")
+        self.create_project_button = QPushButton("Crear…")
         self.create_project_button.setToolTip("Crear un proyecto dentro de la biblioteca seleccionada")
         self.create_project_button.clicked.connect(self._create_project)
         self.rename_project_button = QPushButton("Renombrar")
@@ -100,12 +103,14 @@ class ProfileSettingsWidget(QWidget):
         project_actions.addWidget(self.rename_project_button)
         project_actions.addWidget(self.delete_project_button)
         form.addRow("", project_actions)
+        align_form(form)
         hierarchy_layout.addLayout(form)
         root.addWidget(hierarchy)
 
         fonts = QGroupBox("Fuentes y estilos del proyecto")
         fonts.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         fonts_layout = QVBoxLayout(fonts)
+        fonts_layout.setContentsMargins(0, 0, 0, 8)
         fonts_layout.setSpacing(10)
 
         # Quick preset buttons for instant role creation
@@ -115,11 +120,11 @@ class ProfileSettingsWidget(QWidget):
         preset_label.setObjectName("Muted")
         preset_row.addWidget(preset_label)
         for label, key in [
-            ("💬 Diálogo", "dialogue"),
-            ("⚡ Grito", "shout"),
-            ("💭 Pensamiento", "thought"),
-            ("📜 Narrador", "narration"),
-            ("💥 SFX", "sfx"),
+            ("Diálogo", "dialogue"),
+            ("Grito", "shout"),
+            ("Pensamiento", "thought"),
+            ("Narrador", "narration"),
+            ("SFX", "sfx"),
         ]:
             p_btn = QPushButton(label)
             p_btn.setToolTip(f"Rellenar campos con estilo para {label}")
@@ -131,7 +136,7 @@ class ProfileSettingsWidget(QWidget):
         # Role list filter
         self.role_search = QLineEdit()
         self.role_search.setPlaceholderText("Buscar rol o fuente en este proyecto…")
-        self.role_search.addAction(icon("search", "#8FA6B8", 15), QLineEdit.LeadingPosition)
+        self.role_search.addAction(icon("search", color("text2"), 15), QLineEdit.LeadingPosition)
         self.role_search.setClearButtonEnabled(True)
         self.role_search.textChanged.connect(lambda *_: self._refresh_fonts(self._current_type(), self._current_project()))
         fonts_layout.addWidget(self.role_search)
@@ -166,8 +171,8 @@ class ProfileSettingsWidget(QWidget):
         self.font_weight = QComboBox()
         self.font_weight.setProperty("kuro_i18n_choices", True)
         for label, weight in (
-            ("Normal (400)", 400), ("Seminegrita (600)", 600), ("Negrita / Bold (700)", 700),
-            ("Extra negrita (800)", 800), ("Black (900)", 900),
+            ("Normal (400)", 400), ("Seminegrita (600)", 600), ("Negrita (700)", 700),
+            ("Extra negrita (800)", 800), ("Negra (900)", 900),
         ):
             self.font_weight.addItem(label, weight)
         emphasis = QWidget()
@@ -208,6 +213,7 @@ class ProfileSettingsWidget(QWidget):
         font_form.addRow("Énfasis", emphasis)
         font_form.addRow("Mayúsculas", self.font_case)
         font_form.addRow("Vista previa", self.preview)
+        align_form(font_form)
         fonts_layout.addLayout(font_form)
 
         for control in (
@@ -250,6 +256,7 @@ class ProfileSettingsWidget(QWidget):
         translation = QGroupBox("Glosario y contexto de traducción del proyecto")
         translation.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         translation_layout = QVBoxLayout(translation)
+        translation_layout.setContentsMargins(0, 0, 0, 8)
         translation_hint = QLabel(
             "Se usa automáticamente al traducir. Puedes pegar JSON, CSV, tablas Markdown, "
             "original=traducción, original: traducción, flechas, Tab o texto libre. "
@@ -257,7 +264,7 @@ class ProfileSettingsWidget(QWidget):
         )
         translation_hint.setWordWrap(True); translation_hint.setObjectName("Muted")
         translation_layout.addWidget(translation_hint)
-        translation_layout.addWidget(QLabel("PROMPT PERMANENTE"))
+        translation_layout.addWidget(QLabel("Prompt permanente"))
         self.translation_prompt = QPlainTextEdit()
         self.translation_prompt.setPlaceholderText(DEFAULT_TRANSLATION_PROMPT)
         self.translation_prompt.setMaximumHeight(125)
@@ -299,6 +306,27 @@ class ProfileSettingsWidget(QWidget):
         self.translation_status.setWordWrap(True)
         translation_layout.addWidget(self.translation_status)
         root.addWidget(translation)
+
+        self.learned_group = QGroupBox("Aprendido de tus correcciones")
+        self.learned_group.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        learned_layout = QVBoxLayout(self.learned_group)
+        learned_layout.setContentsMargins(0, 0, 0, 8)
+        self.learned_summary = QLabel("")
+        self.learned_summary.setWordWrap(True); self.learned_summary.setObjectName("Muted")
+        learned_layout.addWidget(self.learned_summary)
+        self.learned_automatic = QCheckBox("Aplicar lo aprendido al traducir")
+        self.learned_automatic.setToolTip(
+            "El traductor ve tus correcciones parecidas: qué escribiste y qué descartaste. El aspecto solo cambia en "
+            "cajas que no hayas editado a mano y con al menos cinco correcciones que coincidan."
+        )
+        self.learned_automatic.setChecked(bool(learning and learning.automatic))
+        self.learned_automatic.toggled.connect(self._learned_automatic_changed)
+        learned_layout.addWidget(self.learned_automatic)
+        self.forget_learned_button = QPushButton("Olvidar lo aprendido de este proyecto")
+        self.forget_learned_button.clicked.connect(self._forget_learned)
+        learned_layout.addWidget(self.forget_learned_button)
+        self.learned_group.setVisible(learning is not None)
+        root.addWidget(self.learned_group)
         root.addStretch()
 
         self._refresh_types()
@@ -477,6 +505,42 @@ class ProfileSettingsWidget(QWidget):
     def _type_selected(self, project_type: str) -> None:
         self._refresh_projects(project_type)
 
+    def _learned_automatic_changed(self, enabled: bool) -> None:
+        if self.learning is not None:
+            self.learning.set_automatic(enabled)
+            self.learning.save()
+
+    def _refresh_learned(self) -> None:
+        if self.learning is None:
+            return
+        key = self.learning.project_key(self._current_type(), self._current_project())
+        boxes, masks = self.learning.counts(key)
+        growth = self.learning.mask_growth(key)
+        margin = " · ".join(f"+{growth[name]} px en {label}" for name, label in
+                            (("flat", "globos lisos"), ("art", "fondos con dibujo")) if name in growth)
+        self.learned_summary.setText(
+            f"Has corregido: traducciones {self.learning.translation_count(key)} · cajas {boxes} · máscaras {masks}. "
+            f"Margen de borrado aprendido: {margin or 'ninguno todavía'}. "
+            "Se guarda en este equipo. Al traducir, las traducciones corregidas que más se parecen van "
+            "en la misma petición, como ejemplo."
+        )
+        self.forget_learned_button.setEnabled(self.learning.has_examples(key))
+
+    def _forget_learned(self) -> None:
+        if self.learning is None:
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("Olvidar lo aprendido")
+        box.setText("¿Olvidar lo aprendido en este proyecto?")
+        box.setInformativeText("Se borrarán sus ejemplos. Las cajas ya rotuladas no cambian.")
+        forget = box.addButton("Olvidar", QMessageBox.DestructiveRole)
+        box.addButton("Cancelar", QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() is forget:
+            self.learning.forget(self.learning.project_key(self._current_type(), self._current_project()))
+            self.learning.save()
+            self._refresh_learned()
+
     def _project_selected(self, project: str) -> None:
         self._refresh_fonts(self._current_type(), project)
         if self._current_type() and project:
@@ -566,6 +630,7 @@ class ProfileSettingsWidget(QWidget):
         self._load_translation_profile(project_type, project)
 
     def _load_translation_profile(self, project_type: str, project: str) -> None:
+        self._refresh_learned()
         self._translation_save_timer.stop()
         self._updating_translation = True
         try:
@@ -820,9 +885,7 @@ class ProfileSettingsWidget(QWidget):
         color = QColor(self.font_color.text())
         if not color.isValid():
             color = QColor("#111111")
-        swatch = QPixmap(16, 16)
-        swatch.fill(color)
-        self.font_color_button.setIcon(QIcon(swatch))
+        self.font_color_button.setIcon(swatch_icon(color))
 
     def _style_option_changed(self, *_args) -> None:
         self._update_preview(self.family.currentText())

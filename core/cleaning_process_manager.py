@@ -31,6 +31,7 @@ def _cleaning_process_main(connection, cancel_event, models_root: str) -> None:
             engine.set_inpaint_model(str(request.get("inpaint_model", "migan")))
             engine.set_aggressiveness(int(request.get("aggressiveness", 90)))
             engine.set_ai_text_mask(bool(request.get("ai_text_mask", True)))
+            engine.set_user_mask_folder(request.get("user_mask_folder"))
             engine.set_device_mode(str(request.get("device_mode", "auto")))
             engine.set_resource_profile(str(request.get("resource_profile", "balanced")))
 
@@ -58,6 +59,8 @@ def _cleaning_process_main(connection, cancel_event, models_root: str) -> None:
                 elif command == "clean_mask":
                     result = engine.clean_mask(*args)
                     progress(100)
+                elif command == "train_mask":
+                    result = engine.train_text_mask(args[0], progress, cancel_event.is_set)
                 elif command == "unload":
                     result = engine.unload_models()
                     progress(100)
@@ -82,6 +85,7 @@ class CleaningProcessManager:
         self.models_root = Path(models_root).resolve()
         self.aggressiveness = 90
         self.ai_text_mask = True
+        self.user_mask_folder: str | None = None
         self.inpaint_model = "migan"
         self.provider_name = "Modelo no cargado"
         self.runtime_label = "Proceso aislado sin iniciar"
@@ -108,6 +112,12 @@ class CleaningProcessManager:
 
     def set_ai_text_mask(self, enabled: bool) -> None:
         self.ai_text_mask = bool(enabled)
+
+    def set_user_mask_folder(self, folder) -> None:
+        self.user_mask_folder = str(folder) if folder else None
+
+    def train_text_mask(self, samples, progress, cancelled) -> dict:
+        return self._call("train_mask", (str(samples),), progress, cancelled)
 
     def set_device_mode(self, mode: str) -> None:
         from core.performance_manager import normalize_device_mode
@@ -169,6 +179,7 @@ class CleaningProcessManager:
                     "args": args,
                     "aggressiveness": self.aggressiveness,
                     "ai_text_mask": self.ai_text_mask,
+                    "user_mask_folder": self.user_mask_folder,
                     "inpaint_model": self.inpaint_model,
                     "device_mode": self.device_mode,
                     "resource_profile": self.resource_profile,

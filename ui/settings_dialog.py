@@ -4,7 +4,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
-                               QGroupBox, QHBoxLayout, QLabel, QLineEdit, QTabWidget,
+                               QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QTabWidget,
                                QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget)
 from ui.profile_settings import ProfileSettingsWidget
 from core.performance_manager import resource_policy
@@ -16,15 +16,27 @@ from core.failure_messages import describe_failure
 class SettingsDialog(QDialog):
     PROVIDERS = ("Alibaba Cloud", "Gemini", "OpenAI", "DeepSeek", "DeepL")
 
-    def __init__(self, settings: dict, credentials, profile_manager=None, profile_locked: bool = False, parent=None) -> None:
+    def __init__(self, settings: dict, credentials, profile_manager=None, profile_locked: bool = False, parent=None,
+                 learning=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Configuración")
-        self.setMinimumSize(680, 520)
-        layout = QVBoxLayout(self)
+        self.setMinimumSize(944, 580)
+        columns = QHBoxLayout(self)
+        columns.setContentsMargins(0, 0, 0, 0)
+        columns.setSpacing(0)
+        # Six sections do not fit in a row of tabs, and a column reads better.
+        self.sections = QListWidget()
+        self.sections.setObjectName("SettingsNav")
+        self.sections.setFixedWidth(168)
+        self.sections.setAccessibleName("Secciones de la configuración")
+        columns.addWidget(self.sections)
+        layout = QVBoxLayout()
+        columns.addLayout(layout, 1)
         tabs = QTabWidget()
         self._tabs = tabs
-        tabs.setElideMode(Qt.ElideRight)
-        tabs.tabBar().setUsesScrollButtons(True)
+        tabs.tabBar().hide()
+        layout.setContentsMargins(24, 12, 20, 16)
+        layout.setSpacing(12)
         layout.addWidget(tabs)
 
         interface = QWidget(); interface_form = QFormLayout(interface)
@@ -100,6 +112,7 @@ class SettingsDialog(QDialog):
         self.test_ocr_result = QLabel("Comprueba la clave, la región y el modelo con una sola solicitud.")
         self.test_ocr_result.setWordWrap(True); self.test_ocr_result.setObjectName("Muted")
         self.test_ocr_result.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        test_row.setSpacing(10)
         test_row.addWidget(self.test_ocr_button); test_row.addWidget(self.test_ocr_result, 1)
         workflow_form.addRow(test_row)
         self._test_executor = ThreadPoolExecutor(max_workers=1)
@@ -130,7 +143,10 @@ class SettingsDialog(QDialog):
             "Conserva el zoom, las cajas y los ajustes de capa al detectar Ctrl+S en Photoshop"
         )
         recovery_form.addRow("Sincronización PSD", self.psd_auto_sync)
-        recovery_form.addRow(QLabel("Las limpiezas permanecen como parches no destructivos; nunca se sobrescriben los originales."))
+        self.psd_auto_sync.setMinimumHeight(30)
+        recovery_hint = QLabel("Las limpiezas permanecen como parches no destructivos; nunca se sobrescriben los originales.")
+        recovery_hint.setObjectName("Muted"); recovery_hint.setWordWrap(True)
+        recovery_form.addRow(recovery_hint)
         tabs.addTab(recovery, "Recuperación")
 
         performance = QWidget(); performance_form = QFormLayout(performance)
@@ -171,7 +187,7 @@ class SettingsDialog(QDialog):
         detected = resource_policy("auto", int(performance_values.get("image_cache_mb", 384)))
         detected_note = QLabel(
             f"Detectado: {detected.ram_mb / 1024:.1f} GB RAM · {detected.physical_cores} núcleos físicos · "
-            f"perfil recomendado {detected.name}."
+            f"perfil recomendado: {self.resource_profile.itemText(self.resource_profile.findData(detected.name))}."
         )
         detected_note.setWordWrap(True); detected_note.setObjectName("Muted")
         performance_form.addRow(detected_note)
@@ -187,11 +203,33 @@ class SettingsDialog(QDialog):
                 settings.get("profiles", {}).get("active_project", ""),
                 profile_locked,
                 self,
+                learning=learning,
             )
             profile_scroll = QScrollArea(); profile_scroll.setObjectName("SettingsScroll")
             profile_scroll.setWidgetResizable(True); profile_scroll.setWidget(self.profile_settings)
             tabs.insertTab(1, profile_scroll, "Perfiles de fuentes")
+            self._tab_pages["profiles"] = profile_scroll
             tabs.setCurrentIndex(0)
+        for index in range(tabs.count()):
+            form_layout = tabs.widget(index).layout()
+            if isinstance(form_layout, QFormLayout):
+                form_layout.setContentsMargins(4, 16, 4, 8)
+                form_layout.setHorizontalSpacing(16)
+                form_layout.setVerticalSpacing(12)
+                form_layout.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+                # A short value in a field across the window looks like a missing one.
+                for kind in (QComboBox, QSpinBox):
+                    for field in tabs.widget(index).findChildren(kind):
+                        field.setMaximumWidth(260)
+                for row in range(form_layout.rowCount()):
+                    label = form_layout.itemAt(row, QFormLayout.LabelRole)
+                    if label is not None and label.widget() is not None:
+                        label.widget().setMinimumHeight(30)
+                        label.widget().setMinimumWidth(144)
+            self.sections.addItem(tabs.tabText(index))
+        self.sections.currentRowChanged.connect(tabs.setCurrentIndex)
+        tabs.currentChanged.connect(self.sections.setCurrentRow)
+        self.sections.setCurrentRow(0)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         # Qt's own labels stay in English without a Qt translation file.
@@ -201,8 +239,13 @@ class SettingsDialog(QDialog):
         buttons.accepted.connect(self.accept); buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
+    def _show_test_state(self, state: str) -> None:
+        self.test_ocr_result.setProperty("state", state)
+        self.test_ocr_result.style().unpolish(self.test_ocr_result)
+        self.test_ocr_result.style().polish(self.test_ocr_result)
+
     def select_tab(self, name: str) -> None:
-        """Open on a tab by purpose: "credentials" or "ocr"."""
+        """Open on a tab by purpose: "credentials", "ocr" or "profiles"."""
         page = self._tab_pages.get(name)
         index = self._tabs.indexOf(page) if page is not None else -1
         if index >= 0:
@@ -233,7 +276,7 @@ class SettingsDialog(QDialog):
             self._show_test_result(False, str(error))
             return
         self.test_ocr_button.setEnabled(False)
-        self.test_ocr_result.setStyleSheet("")
+        self._show_test_state("")
         self.test_ocr_result.setText(f"Probando {model} en {provider}…")
         self._test_future = self._test_executor.submit(manager.test_connection, provider, model, key)
         self._test_timer.start()
@@ -255,12 +298,12 @@ class SettingsDialog(QDialog):
 
     def _show_test_result(self, ok: bool, message: str) -> None:
         if ok:
-            self.test_ocr_result.setStyleSheet("color:#43D98A;")
+            self._show_test_state("success")
             self.test_ocr_result.setText(message)
             self.test_ocr_result.setToolTip("")
             return
         failure = describe_failure("ocr", message)
-        self.test_ocr_result.setStyleSheet("color:#FF7A7A;")
+        self._show_test_state("error")
         self.test_ocr_result.setText(f"{failure.title}. {failure.action}")
         self.test_ocr_result.setToolTip(message)
 

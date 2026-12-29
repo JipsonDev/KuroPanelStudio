@@ -52,7 +52,7 @@ def test_refresh_updates_source_order_and_active_filter_without_spurious_edits(a
     assert panel.cards_container.itemAt(0).widget().region_id == "two"
     assert panel._cards["two"].orig_box.text() == "Fuente corregida"
     assert panel._cards["two"].isHidden()
-    assert panel._cards["one"].badge.text() == "#02"
+    assert panel._cards["one"].badge.text() == "02"
     assert edits == []
     panel.close()
 
@@ -83,6 +83,7 @@ def test_paste_updates_canvas_and_page_immediately_without_replacing_glyph_item(
     original_item = canvas._text_items[0]
 
     class Window:
+        script_panel = SimpleNamespace(refresh_count=lambda: None)
         _schedule_text_render = MainWindow._schedule_text_render
         _render_active_text = MainWindow._render_active_text
         _pending_text_render_all = False

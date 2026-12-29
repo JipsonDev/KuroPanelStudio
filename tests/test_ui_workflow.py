@@ -175,7 +175,7 @@ class UIWorkflowTests(unittest.TestCase):
         ocr_toggle = panel._style_widgets["ocr"]["manga"]
         translation_toggle = panel._style_widgets["translation"]["manga"]
 
-        ocr_toggle.setChecked(True, emit=True)
+        ocr_toggle.setChecked(True)
 
         self.assertTrue(ocr_toggle.isChecked())
         self.assertTrue(translation_toggle.isChecked())
@@ -488,7 +488,7 @@ class UIWorkflowTests(unittest.TestCase):
         self.assertEqual(item._edges_at(rect.topLeft()), (True, False, True, False))
         self.assertEqual(item._edges_at(rect.bottomRight()), (False, True, False, True))
 
-    def test_ctrl_left_click_deletes_the_clicked_text_box(self) -> None:
+    def test_ctrl_left_click_selects_the_clicked_text_box(self) -> None:
         canvas = CanvasView()
         canvas.resize(640, 480)
         image = QImage(500, 360, QImage.Format_RGB888)
@@ -509,8 +509,9 @@ class UIWorkflowTests(unittest.TestCase):
         )
         self.app.processEvents()
 
-        self.assertEqual([item.region["id"] for item in canvas._regions], ["keep"])
-        self.assertEqual([region["id"] for region in emitted[-1]], ["keep"])
+        self.assertEqual([item.region["id"] for item in canvas._regions if item.isSelected()], ["delete"])
+        self.assertEqual(len(canvas._regions), 2)
+        self.assertEqual(emitted, [])
         canvas.close()
 
     def test_manual_box_resize_keeps_current_font_size(self) -> None:
@@ -663,7 +664,7 @@ class UIWorkflowTests(unittest.TestCase):
         original_position = QPointF(text_item.pos())
 
         with (
-            patch.object(canvas, "_preview_text_reflow") as reflow,
+            patch.object(canvas, "_make_text_item") as reflow,
             patch.object(canvas, "_position_text_item") as reposition,
         ):
             for offset in range(1, 101):
@@ -766,14 +767,18 @@ class UIWorkflowTests(unittest.TestCase):
         with patch("ui.canvas_view.text_layout_geometry") as balloon_detector:
             QTest.mouseMove(canvas.viewport(), narrower, delay=10)
             balloon_detector.assert_not_called()
-        self.assertIs(canvas._text_items[0], original_item)
-        self.assertLess(original_item.textWidth(), original_width)
+        preview = canvas._text_items[0]
+        self.assertLess(preview.textWidth(), original_width)
         preview_width = canvas._regions[0].region["width"]
-        self.assertEqual(original_item.data(0), (preview_width, 170))
+        self.assertEqual(preview.data(0), (preview_width, 170))
+        shown = (preview.toPlainText(), preview.font().toString(), preview.pos())
 
         QTest.mouseRelease(canvas.viewport(), Qt.LeftButton, pos=narrower)
         self.app.processEvents()
         self.assertEqual(canvas._regions[0].region["width"], preview_width)
+        canvas.update_text_layers([0], [region["applied_text"]], [canvas._regions[0].region])
+        final = canvas._text_items[0]
+        self.assertEqual((final.toPlainText(), final.font().toString(), final.pos()), shown)
         canvas.close()
 
     def test_dragged_balloon_box_controls_the_final_text_layout(self) -> None:
@@ -1144,12 +1149,12 @@ class UIWorkflowTests(unittest.TestCase):
         panel.show()
         QApplication.processEvents()
 
-        self.assertTrue(panel.composition_section.is_expanded())
-        self.assertFalse(panel.font_section.is_expanded())
+        self.assertFalse(panel.composition_section.is_expanded())
+        for always in (panel.family, panel.size, panel.alignment_choice):
+            self.assertTrue(always.isVisible())
         self.assertFalse(panel.advanced_section.is_expanded())
-        self.assertLess(panel.composition_section.y(), panel.font_section.y())
         self.assertEqual(panel.horizontalScrollBar().maximum(), 0)
-        self.assertEqual(panel.size_label.text(), "TAMAÑO MÁXIMO")
+        self.assertEqual(panel.size_label.text(), "Tamaño máximo")
         self.assertTrue(panel.balloon_padding.isEnabled())
 
         panel.btn_dialogue.click()
@@ -1165,7 +1170,7 @@ class UIWorkflowTests(unittest.TestCase):
         self.assertFalse(panel.auto_scale.isEnabled())
         panel.size.setValue(panel.size.value() + 1)
         self.assertFalse(panel.auto_fit.isChecked())
-        self.assertEqual(panel.size_label.text(), "TAMAÑO FIJO")
+        self.assertEqual(panel.size_label.text(), "Tamaño fijo")
         panel.close()
 
     def test_sfx_perspective_corners_are_free_and_clear_when_disabled(self) -> None:
@@ -1656,7 +1661,7 @@ class UIWorkflowTests(unittest.TestCase):
         ocr_page = panel.pages.widget(panel._mode_index["ocr"])
         labels = {button.text() for button in ocr_page.findChildren(QPushButton)}
         self.assertNotIn("Abrir imágenes", labels)
-        self.assertIn("Detectar cajas de la página", labels)
+        self.assertIn("Detectar cajas", panel.detect_button.text())
         self.assertNotIn("Pincel máscara", labels)
 
     def test_comparison_divider_clips_clean_result_to_the_right(self) -> None:
@@ -1776,14 +1781,15 @@ class UIWorkflowTests(unittest.TestCase):
         canvas.set_regions([region])
         canvas.add_text(["Texto"], [region])
         original_item = canvas._text_items[0]
+        original_position = QPointF(original_item.pos())
 
         canvas._regions[0].region.update({"x": 90, "y": 100})
         canvas._preview_region_geometry(canvas._regions[0])
 
         self.assertIs(canvas._text_items[0], original_item)
-        self.assertGreaterEqual(canvas._text_items[0].x(), 90)
+        self.assertEqual(canvas._text_items[0].pos(), original_position + QPointF(50, 50))
 
-    def test_resizing_region_defers_expensive_text_rebuild_until_release(self) -> None:
+    def test_resizing_region_never_reads_the_page(self) -> None:
         canvas = CanvasView()
         image = QImage(500, 400, QImage.Format_RGB888); image.fill(255); canvas.set_image(image)
         region = {
@@ -1797,7 +1803,9 @@ class UIWorkflowTests(unittest.TestCase):
         with patch("ui.canvas_view.text_layout_geometry") as detector:
             for _ in range(100):
                 canvas._preview_region_geometry(canvas._regions[0])
-        self.assertIs(canvas._text_items[0], original)
+        # Composed once for the new size, not once per mouse event.
+        self.assertIsNot(canvas._text_items[0], original)
+        self.assertIsNot(canvas._text_items[0].scene(), None)
         self.assertAlmostEqual(canvas._text_items[0].textWidth(), 324.0)
         detector.assert_not_called()
 

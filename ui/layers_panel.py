@@ -3,11 +3,15 @@ from __future__ import annotations
 from PySide6.QtCore import QPoint, QItemSelectionModel, QSize, QTimer, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QMenu, QScrollArea, QSizePolicy, QSlider, QVBoxLayout,
+    QListView, QListWidget, QListWidgetItem, QMenu, QScrollArea, QSizePolicy, QVBoxLayout,
     QWidget, QToolButton,
 )
 
-from ui.widgets.controls import CollapsibleSection, ModernButton, SectionTitle
+from ui.theme import color
+from ui.widgets.controls import (
+    CollapsibleSection, ElidedText, EmptyFilter, LinkedRow, ModernButton, PanelHeading, SectionTitle, ValueSlider,
+    WheelGuard, restyle,
+)
 from ui.widgets.icons import icon
 
 
@@ -59,8 +63,8 @@ class ImageLayerItem(QFrame):
         if self.editable:
             self.setCursor(Qt.PointingHandCursor)
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(5 if self.editable else 9, 7, 5 if self.editable else 9, 7)
-        outer.setSpacing(7)
+        outer.setContentsMargins(4, 4, 4, 6)
+        outer.setSpacing(4)
         layout = QHBoxLayout()
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4 if self.editable else 7)
@@ -68,32 +72,35 @@ class ImageLayerItem(QFrame):
 
         glyph = QLabel()
         glyph.setObjectName("ImageLayerGlyph")
-        glyph.setPixmap(icon(icon_name, "#4AD9E7", 16).pixmap(16, 16))
+        glyph.setPixmap(icon(icon_name, color("text2"), 16).pixmap(16, 16))
         glyph.setAlignment(Qt.AlignCenter)
-        glyph.setFixedSize(22 if self.editable else 28, 28)
+        glyph.setFixedSize(24, 28)
         layout.addWidget(glyph)
 
         details = QVBoxLayout()
         details.setSpacing(1)
-        self.title = QLabel(name)
+        self.title = ElidedText(name)
         self.title.setObjectName("LayerName")
         self.title.setToolTip(name)
         self.title.setMinimumWidth(0)
         self.title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.subtitle = QLabel(description)
+        self.subtitle = ElidedText(description)
         self.subtitle.setObjectName("Caption")
         self.subtitle.setToolTip(description)
         self.subtitle.setMinimumWidth(0)
         self.subtitle.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         details.addWidget(self.title)
         details.addWidget(self.subtitle)
+        if not self.editable:
+            self.title.setToolTip(description)
+            self.subtitle.hide()
         layout.addLayout(details, 1)
 
-        self.opacity = QSlider(Qt.Horizontal)
+        self.opacity = ValueSlider(100)
         self.opacity.setRange(0, 100)
         self.opacity.setValue(100)
         self.opacity.setMinimumWidth(0)
-        self.opacity.setToolTip(f"Opacidad de {name.lower()}")
+        self.opacity.setAccessibleName(f"Opacidad de {name.lower()}")
         self.opacity.valueChanged.connect(self._opacity_changed)
         self.percent = QLabel("100%")
         self.percent.setObjectName("LayerOpacity")
@@ -103,6 +110,11 @@ class ImageLayerItem(QFrame):
             self.opacity.hide()
             self.percent.hide()
 
+        if not self.editable:
+            self.opacity.setFixedWidth(48)
+            self.percent.hide()  # nothing to read while it is whole
+            layout.addWidget(self.opacity)
+            layout.addWidget(self.percent)
         self.eye = ModernButton("", icon_name="eye")
         self.eye.setObjectName("LayerEye")
         self.eye.setFixedSize(23 if self.editable else 27, 27)
@@ -115,15 +127,6 @@ class ImageLayerItem(QFrame):
             self.lock_button.setFixedSize(23, 27)
             self.lock_button.clicked.connect(self._toggle_lock)
             layout.addWidget(self.lock_button)
-        else:
-            opacity_row = QHBoxLayout()
-            opacity_row.setSpacing(8)
-            caption = QLabel("OPACIDAD")
-            caption.setObjectName("Caption")
-            opacity_row.addWidget(caption)
-            opacity_row.addWidget(self.opacity, 1)
-            opacity_row.addWidget(self.percent)
-            outer.addLayout(opacity_row)
         self.patch_count = 0
 
     def set_state(self, available: bool, visible: bool, opacity: int, locked: bool = False) -> None:
@@ -134,7 +137,7 @@ class ImageLayerItem(QFrame):
         self.opacity.blockSignals(True)
         self.opacity.setValue(value)
         self.opacity.blockSignals(False)
-        self.percent.setText(f"{value}%")
+        self._show_percent(value)
         self.opacity.setEnabled(self.available)
         self.eye.setEnabled(self.available)
         lock_button = getattr(self, "lock_button", None)
@@ -173,8 +176,12 @@ class ImageLayerItem(QFrame):
         self._refresh()
         self.lock_changed.emit(self.key, self.locked)
 
-    def _opacity_changed(self, value: int) -> None:
+    def _show_percent(self, value: int) -> None:
         self.percent.setText(f"{value}%")
+        self.percent.setVisible(not self.editable and value < 100)
+
+    def _opacity_changed(self, value: int) -> None:
+        self._show_percent(value)
         self.opacity_changed.emit(self.key, value)
 
     def _toggle_visibility(self) -> None:
@@ -184,19 +191,20 @@ class ImageLayerItem(QFrame):
         self.visibility_changed.emit(self.key, self.visible)
 
     def _refresh(self) -> None:
-        self.eye.setIcon(icon("eye" if self.visible else "eye-off", "#AAB8C5", 16))
+        self.eye.setIcon(icon("eye" if self.visible else "eye-off", color("text2"), 16))
         self.eye.setToolTip("Ocultar capa" if self.visible else "Mostrar capa")
         if hasattr(self, "lock_button"):
-            self.lock_button.setIcon(icon("lock" if self.locked else "unlock", "#FFB84D" if self.locked else "#AAB8C5", 16))
+            self.lock_button.setIcon(icon("lock" if self.locked else "unlock", color("accent_text" if self.locked else "text2"), 16))
             self.lock_button.setToolTip("Desbloquear capa" if self.locked else "Bloquear capa")
-        self.style().unpolish(self)
-        self.style().polish(self)
+        restyle(self)
 
 
-class LayerItem(QFrame):
+class LayerItem(LinkedRow, QFrame):
     activated = Signal(int, object)
     visibility_changed = Signal(int, bool)
     lock_changed = Signal(int, bool)
+    hovered = Signal(int, bool)
+    HEIGHT = 36
 
     def __init__(self, index: int, region: dict) -> None:
         super().__init__()
@@ -207,22 +215,23 @@ class LayerItem(QFrame):
         self.setProperty("active", False)
         self.setProperty("hidden", not self.visible)
         self.setProperty("locked", self.locked)
+        self.setFixedHeight(self.HEIGHT)
         self.setCursor(Qt.PointingHandCursor)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(7, 6, 6, 6)
-        layout.setSpacing(7)
+        layout.setContentsMargins(6, 2, 4, 2)
+        layout.setSpacing(8)
         number = int(region.get("number", index + 1))
         self.badge = QLabel(f"{number:02}")
         self.badge.setObjectName("LayerBadge")
-        self.badge.setFixedSize(27, 27)
+        self.badge.setFixedSize(24, 24)
         self.badge.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.badge)
 
         details = QVBoxLayout()
         details.setContentsMargins(0, 0, 0, 0)
-        details.setSpacing(2)
-        self.name_label = QLabel(_layer_name(index, region))
+        details.setSpacing(0)
+        self.name_label = ElidedText(_layer_name(index, region))
         self.name_label.setObjectName("LayerName")
         self.name_label.setProperty("kuro_i18n_ignore", True)
         self.name_label.setMinimumWidth(0)
@@ -233,32 +242,35 @@ class LayerItem(QFrame):
         confidence = float(region.get("confidence", 1.0))
         source = "Manual" if region.get("label") == "manual" else "YOLO"
         opacity = max(0, min(100, int(region.get("opacity", 100))))
-        metadata = QLabel(
-            f"{source} · {int(region.get('width', 0))}×{int(region.get('height', 0))} px"
-            f" · {confidence:.0%} · {opacity}%"
-        )
+        size = f"{int(region.get('width', 0))}×{int(region.get('height', 0))} px"
+        # Only a problem is written in the row; the tooltip carries the data.
+        metadata = ElidedText(size)
         metadata.setObjectName("Caption")
         metadata.setMinimumWidth(0)
         metadata.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        metadata.setToolTip(metadata.text())
+        metadata.setToolTip(f"{size} · {source} · {confidence:.0%} · {opacity}%")
         details.addWidget(metadata)
         self.metadata = metadata
         layout.addLayout(details, 1)
 
-        self.eye = ModernButton("", icon_name="eye")
-        self.eye.setObjectName("LayerEye")
-        self.eye.setFixedSize(27, 27)
-        self.eye.clicked.connect(self._toggle_visibility)
-        layout.addWidget(self.eye)
+        # The lock comes and goes; the eyes stay in one column.
         self.lock_button = ModernButton("", icon_name="lock" if self.locked else "unlock")
         self.lock_button.setObjectName("LayerEye")
         self.lock_button.setFixedSize(27, 27)
         self.lock_button.clicked.connect(self._toggle_lock)
         layout.addWidget(self.lock_button)
+        self.eye = ModernButton("", icon_name="eye")
+        self.eye.setObjectName("LayerEye")
+        self.eye.setFixedSize(27, 27)
+        self.eye.clicked.connect(self._toggle_visibility)
+        layout.addWidget(self.eye)
         self._refresh_buttons()
         self._overflow = None
         self.set_overflow(bool(region.get("text_overflow", False)))
         self._region_signature = _layer_row_signature(index, region)
+
+    def sizeHint(self) -> QSize:
+        return QSize(super().sizeHint().width(), self.HEIGHT)
 
     def update_region(self, index: int, region: dict) -> None:
         """Refresh one existing row instead of rebuilding the complete list."""
@@ -280,10 +292,8 @@ class LayerItem(QFrame):
         confidence = float(region.get("confidence", 1.0))
         source = "Manual" if region.get("label") == "manual" else "YOLO"
         opacity = max(0, min(100, int(region.get("opacity", 100))))
-        metadata = (
-            f"{source} · {int(region.get('width', 0))}×{int(region.get('height', 0))} px"
-            f" · {confidence:.0%} · {opacity}%"
-        )
+        size = f"{int(region.get('width', 0))}×{int(region.get('height', 0))} px"
+        metadata = f"{size} · {source} · {confidence:.0%} · {opacity}%"
         overflow = bool(region.get("text_overflow", False))
         visible = bool(region.get("visible", True))
         locked = bool(region.get("locked", False))
@@ -295,7 +305,7 @@ class LayerItem(QFrame):
         current_base = self.metadata.toolTip().split(" · ⚠")[0]
         if current_base != metadata:
             self.metadata.setToolTip(metadata)
-            self.metadata.setText(metadata)
+            self.metadata.setText(size)
             self._overflow = None
         self.set_overflow(overflow)
         if state_changed:
@@ -307,22 +317,34 @@ class LayerItem(QFrame):
         if self._overflow is overflow:
             return
         self._overflow = overflow
+        self.metadata.setVisible(overflow)
         self.metadata.setProperty("overflow", bool(overflow))
-        self.metadata.setStyleSheet("color:#FF9A62;" if overflow else "")
-        base = self.metadata.toolTip().split(" · ⚠")[0]
-        self.metadata.setText(base + (" · ⚠ Desborde" if overflow else ""))
-        self.metadata.setToolTip(self.metadata.text())
+        self.metadata.setProperty("state", "warning" if overflow else "")
+        restyle(self.metadata)
+        mark = " · ⚠ Desborde" if overflow else ""
+        self.metadata.setText(self.metadata.text().split(" · ⚠")[0] + mark)
+        self.metadata.setToolTip(self.metadata.toolTip().split(" · ⚠")[0] + mark)
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.LeftButton:
             self.activated.emit(self.index, event.modifiers())
         super().mousePressEvent(event)
 
+    def enterEvent(self, event) -> None:
+        super().enterEvent(event)
+        self.hovered.emit(self.index, True)
+
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        self.hovered.emit(self.index, False)
+
     def _refresh_buttons(self) -> None:
-        self.eye.setIcon(icon("eye" if self.visible else "eye-off", "#AAB8C5", 16))
+        self.eye.setIcon(icon("eye" if self.visible else "eye-off", color("text2"), 16))
         self.eye.setToolTip("Ocultar capa" if self.visible else "Mostrar capa")
-        self.lock_button.setIcon(icon("lock" if self.locked else "unlock", "#FFB84D" if self.locked else "#AAB8C5", 16))
+        self.lock_button.setIcon(icon("lock" if self.locked else "unlock", color("accent_text" if self.locked else "text2"), 16))
         self.lock_button.setToolTip("Desbloquear geometría" if self.locked else "Bloquear geometría")
+        # An open lock is the normal case: it shows on the row being used.
+        self.lock_button.setVisible(self.locked or bool(self.property("active")))
 
     def _toggle_visibility(self) -> None:
         self.visible = not self.visible
@@ -339,19 +361,23 @@ class LayerItem(QFrame):
         self.lock_changed.emit(self.index, self.locked)
 
     def _refresh_style(self) -> None:
-        self.style().unpolish(self)
-        self.style().polish(self)
+        restyle(self)
 
     def set_active(self, active: bool) -> None:
         if bool(self.property("active")) == bool(active):
             return
         self.setProperty("active", active)
+        self.lock_button.setVisible(self.locked or bool(active))
         self._refresh_style()
 
 
 class LayersPanel(QFrame):
     detect_requested = Signal()
     region_selected = Signal(int)
+    reveal_requested = Signal(int)
+    delete_all_requested = Signal()
+    merge_requested = Signal(object)
+    row_hovered = Signal(int, bool)
     visibility_changed = Signal(int, bool)
     lock_changed = Signal(int, bool)
     opacity_changed = Signal(int, int)
@@ -380,44 +406,40 @@ class LayersPanel(QFrame):
         self.setObjectName("Panel")
         self._regions: list[dict] = []
         self._source_signature: tuple | None = None
-        self._layer_row_height = 53
+        self._layer_row_height = LayerItem.HEIGHT
         self._realized_layer_rows: set[int] = set()
         self._layer_filter_query = ""
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(11, 10, 11, 9)
-        layout.setSpacing(7)
+        layout.setContentsMargins(16, 10, 16, 8)
+        layout.setSpacing(8)
 
         header = QHBoxLayout()
-        header.addWidget(SectionTitle("Capas"))
-        header.addStretch()
+        header.addWidget(PanelHeading("Capas"))
         self.count_label = QLabel("0")
         self.count_label.setObjectName("LayerCount")
-        header.addWidget(self.count_label)
+        self.count_label.hide()
+        header.addWidget(self.count_label, 0, Qt.AlignVCenter)
         layout.addLayout(header)
 
-        layout.addWidget(SectionTitle("Imagen"))
         self.original_layer = ImageLayerItem("original", "Imagen original", "Base · resolución original", "images")
-        self.clean_layer = ImageLayerItem("clean", "Imagen limpia", "Parches de limpieza · no destructivo", "sparkles")
+        self.clean_layer = ImageLayerItem("clean", "Imagen limpia", "Parches de limpieza · no destructivo", "eraser")
         for image_layer in (self.original_layer, self.clean_layer):
             image_layer.visibility_changed.connect(self.image_visibility_changed)
             image_layer.opacity_changed.connect(self.image_opacity_changed)
-        layout.addWidget(self.original_layer)
         # Master result remains available for quick original/clean comparison;
         # the rows below expose the individual non-destructive contributors.
-        layout.addWidget(self.clean_layer)
         self.retouch_section = CollapsibleSection("Retoque · 0 parches", expanded=False)
         self.retouch_section.header.setToolTip(
             "Mostrar u ocultar las capas no destructivas de limpieza y restauración"
         )
         self.retouch_section.header.setMinimumWidth(0)
         self.retouch_section.header.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        layout.addWidget(self.retouch_section)
         self._active_retouch = "automatic"
 
         self.retouch_rows: dict[str, ImageLayerItem] = {
-            "automatic": ImageLayerItem("automatic", "Limpieza automática", "Sin parches", "sparkles", True),
+            "automatic": ImageLayerItem("automatic", "Limpieza automática", "Sin parches", "eraser", True),
             "paint": ImageLayerItem("paint", "Pintura manual", "Sin parches", "brush", True),
-            "restore": ImageLayerItem("restore", "Restauración original", "Sin parches", "refresh", True),
+            "restore": ImageLayerItem("restore", "Restauración original", "Sin parches", "history", True),
         }
         for row in self.retouch_rows.values():
             row.activated.connect(self._set_active_retouch)
@@ -438,7 +460,7 @@ class LayersPanel(QFrame):
         self.retouch_active_label.setMinimumWidth(0)
         self.retouch_active_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         retouch_controls.addWidget(self.retouch_active_label, 1)
-        self.retouch_opacity = QSlider(Qt.Horizontal)
+        self.retouch_opacity = ValueSlider(100)
         self.retouch_opacity.setRange(0, 100)
         self.retouch_opacity.setFixedWidth(62)
         self.retouch_opacity.valueChanged.connect(self._retouch_opacity_changed)
@@ -466,7 +488,6 @@ class LayersPanel(QFrame):
         self.retouch_section.body_layout.addWidget(self.retouch_inspector)
 
         self.psd_title = SectionTitle("Capas PSD")
-        layout.addWidget(self.psd_title)
         self.psd_sync_bar = QFrame()
         self.psd_sync_bar.setObjectName("PsdSyncBar")
         psd_sync_layout = QHBoxLayout(self.psd_sync_bar)
@@ -487,7 +508,6 @@ class LayersPanel(QFrame):
         self.psd_sync_button.setToolTip("Sincronizar PSD ahora")
         self.psd_sync_button.clicked.connect(self.psd_sync_requested)
         psd_sync_layout.addWidget(self.psd_sync_button)
-        layout.addWidget(self.psd_sync_bar)
         self.psd_layers = QScrollArea()
         self.psd_layers.setObjectName("PsdLayers")
         self.psd_layers.setWidgetResizable(True)
@@ -498,19 +518,14 @@ class LayersPanel(QFrame):
         self.psd_layers_layout.setContentsMargins(0, 0, 0, 0)
         self.psd_layers_layout.setSpacing(4)
         self.psd_layers.setWidget(self.psd_layers_content)
-        layout.addWidget(self.psd_layers)
-
-        layout.addWidget(SectionTitle("Texto"))
-
         self.search = QLineEdit()
         self.search.setObjectName("LayerSearch")
         self.search.setPlaceholderText("Buscar por nombre o texto…")
         self.search.setClearButtonEnabled(True)
+        self.search.hide()
         self.search.textChanged.connect(self._filter_rows)
         layout.addWidget(self.search)
 
-        toolbar = QHBoxLayout()
-        toolbar.setSpacing(7)
         self.rename_button = self._tool_button("edit", "Renombrar capa", self._rename_current)
         self.duplicate_button = self._tool_button("copy", "Duplicar capa", self._duplicate_current)
         self.visibility_button = self._tool_button("eye", "Mostrar u ocultar selección", self._toggle_selected_visibility)
@@ -518,30 +533,26 @@ class LayersPanel(QFrame):
         self.up_button = self._tool_button("arrow-up", "Subir en el orden", lambda: self._move_current(-1))
         self.down_button = self._tool_button("arrow-down", "Bajar en el orden", lambda: self._move_current(1))
         self.delete_button = self._tool_button("trash", "Eliminar capa", self._delete_current, danger=True)
-        self.rename_button.setText("Renombrar")
-        self.rename_button.setFixedHeight(34)
-        self.rename_button.setMinimumWidth(0)
-        self.rename_button.setMaximumWidth(16777215)
-        self.rename_button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        toolbar.addWidget(self.rename_button, 1)
         self.more_button = QToolButton()
         self.more_button.setObjectName("LayerMore")
-        self.more_button.setText("Más")
-        self.more_button.setIcon(icon("more", "#D5DEEA", 16))
-        self.more_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.more_button.setIcon(icon("more", color("text2"), 16))
+        self.more_button.setToolButtonStyle(Qt.ToolButtonIconOnly)
         self.more_button.setPopupMode(QToolButton.InstantPopup)
-        self.more_button.setFixedHeight(34)
-        self.more_button.setFixedWidth(72)
+        self.more_button.setFixedSize(30, 28)
+        self.more_button.setAccessibleName("Más acciones de capa")
         self.more_button.setToolTip("Más acciones de capa")
         self.more_menu = QMenu(self.more_button)
         self.more_actions = {}
         for key, title, callback in (
+            ("rename", "Renombrar capa…", self._rename_current),
             ("duplicate", "Duplicar capa", self._duplicate_current),
             ("visibility", "Mostrar u ocultar", self._toggle_selected_visibility),
             ("lock", "Bloquear o desbloquear", self._toggle_selected_lock),
+            ("merge", "Unir cajas", self._merge_selected),
             ("up", "Subir capa", lambda: self._move_current(-1)),
             ("down", "Bajar capa", lambda: self._move_current(1)),
             ("delete", "Eliminar capa", self._delete_current),
+            ("delete_all", "Eliminar todas las cajas…", self.delete_all_requested.emit),
         ):
             if key == "delete":
                 self.more_menu.addSeparator()
@@ -549,16 +560,19 @@ class LayersPanel(QFrame):
             action.triggered.connect(callback)
             self.more_actions[key] = action
         self.more_button.setMenu(self.more_menu)
-        toolbar.addWidget(self.more_button)
-        layout.addLayout(toolbar)
+        header.addStretch()
+        header.addWidget(self.more_button)
 
         self.layers = QListWidget()
         self.layers.setObjectName("LayersList")
-        self.layers.setMinimumHeight(170)
+        self.layers.setMinimumHeight(110)
         self.layers.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.layers.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.layers.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.layers.setSpacing(4)
+        self.layers.setSpacing(1)
+        # Rows follow the panel: without this they keep the width they were
+        # created with, and the eye and the lock ended up outside.
+        self.layers.setResizeMode(QListView.Adjust)
         self.layers.currentRowChanged.connect(self._set_active_row)
         self.layers.currentRowChanged.connect(self.region_selected)
         self.layers.itemSelectionChanged.connect(self._selection_changed)
@@ -571,6 +585,9 @@ class LayersPanel(QFrame):
             lambda _value: self._layer_realize_timer.start()
         )
         layout.addWidget(self.layers, 1)
+        self.no_matches = EmptyFilter("Ninguna capa con esa búsqueda")
+        self.no_matches.cleared.connect(self.search.clear)
+        layout.addWidget(self.no_matches, 1)
 
         self.empty_state = QFrame()
         self.empty_state.setObjectName("LayerEmptyState")
@@ -583,7 +600,7 @@ class LayersPanel(QFrame):
         self.empty_label.setAlignment(Qt.AlignCenter)
         self.empty_label.setWordWrap(True)
         empty_layout.addWidget(self.empty_label)
-        self.empty_action = ModernButton("Detectar cajas", "Primary", icon_name="scan")
+        self.empty_action = ModernButton("Detectar cajas", "Accent", icon_name="scan")
         self.empty_action.setMinimumWidth(0)
         self.empty_action.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.empty_action.setToolTip("Buscar cajas de texto en la página actual")
@@ -592,11 +609,13 @@ class LayersPanel(QFrame):
         empty_layout.addStretch()
         layout.addWidget(self.empty_state, 1)
 
-        opacity_row = QHBoxLayout()
-        opacity_label = QLabel("OPACIDAD")
+        self.opacity_row = QWidget()
+        opacity_row = QHBoxLayout(self.opacity_row)
+        opacity_row.setContentsMargins(0, 0, 0, 0)
+        opacity_label = QLabel("Opacidad")
         opacity_label.setObjectName("Caption")
         opacity_row.addWidget(opacity_label)
-        self.opacity = QSlider(Qt.Horizontal)
+        self.opacity = ValueSlider(100)
         self.opacity.setRange(0, 100)
         self.opacity.setValue(100)
         self.opacity.valueChanged.connect(self._opacity_changed)
@@ -605,7 +624,13 @@ class LayersPanel(QFrame):
         self.opacity_value.setObjectName("LayerOpacity")
         self.opacity_value.setFixedWidth(34)
         opacity_row.addWidget(self.opacity_value)
-        layout.addLayout(opacity_row)
+        # Next to what it changes, not at the far end of the panel.
+        layout.insertWidget(layout.indexOf(self.layers), self.opacity_row)
+        # From front to back, as they are painted: the text, what was cleaned
+        # and the image under everything.
+        for widget in (self.retouch_section, self.clean_layer, self.original_layer,
+                       self.psd_title, self.psd_sync_bar, self.psd_layers):
+            layout.addWidget(widget)
         if count:
             self.set_regions([{"confidence": 1.0} for _ in range(count)])
         else:
@@ -614,6 +639,7 @@ class LayersPanel(QFrame):
 
         self.set_image_layers(False, False, {})
         self.set_source_layers([], {})
+        self._wheel_guard = WheelGuard(self)
 
     def set_image_layers(
         self, original_available: bool, clean_available: bool, state: dict | None = None,
@@ -635,6 +661,7 @@ class LayersPanel(QFrame):
         self.clean_layer.set_state(
             clean_available, clean.get("visible", True), clean.get("opacity", 100),
         )
+        self.clean_layer.setVisible(bool(clean_available))
         counts = retouch_counts or {}
         layer_states = retouch_states or {}
         attention_by_layer: dict[str, int] = {key: 0 for key in self.retouch_rows}
@@ -656,6 +683,9 @@ class LayersPanel(QFrame):
         if attention:
             label += f" · {attention} por revisar"
         self.retouch_section.header.setText(label)
+        # A locked layer without patches must stay reachable to unlock it.
+        self.retouch_section.setVisible(
+            total_patches > 0 or any(row.locked for row in self.retouch_rows.values()))
         self._refresh_retouch_inspector()
 
     def _set_active_retouch(self, key: str) -> None:
@@ -802,6 +832,9 @@ class LayersPanel(QFrame):
         if structure_unchanged:
             self.layers.clearSelection()
         self.count_label.setText(str(len(regions)))
+        self.count_label.setVisible(bool(regions))
+        # Looking for a row makes sense once they no longer fit at a glance.
+        self.search.setVisible(len(regions) > 8 or bool(self.search.text()))
         self.empty_state.setVisible(not regions)
         self.layers.setVisible(bool(regions))
         selected_row = -1
@@ -856,6 +889,7 @@ class LayersPanel(QFrame):
         widget.activated.connect(self._activate_row)
         widget.visibility_changed.connect(self.visibility_changed)
         widget.lock_changed.connect(self.lock_changed)
+        widget.hovered.connect(self.row_hovered)
         widget.set_active(item.isSelected())
         item.setSizeHint(widget.sizeHint())
         self.layers.setItemWidget(item, widget)
@@ -912,6 +946,14 @@ class LayersPanel(QFrame):
                 item.setSelected(True)
         else:
             self.layers.setCurrentRow(index)
+            self.reveal_requested.emit(index)
+
+    def set_linked(self, index: int) -> None:
+        """Light up the row of the box under the pointer; the list stays where it is."""
+        for row in self._realized_layer_rows:
+            widget = self.layers.itemWidget(self.layers.item(row))
+            if isinstance(widget, LayerItem) and (row == index or widget._link):
+                widget.set_linked(row == index)
 
     def _selection_changed(self) -> None:
         selected = {
@@ -942,6 +984,9 @@ class LayersPanel(QFrame):
                 str(region.get("applied_text", "")),
             )).casefold()
             item.setHidden(bool(query and query not in haystack))
+        nothing = bool(query) and all(self.layers.item(row).isHidden() for row in range(self.layers.count()))
+        self.no_matches.setVisible(nothing and bool(self._regions))
+        self.layers.setVisible(bool(self._regions) and not nothing)
         if hasattr(self, "_layer_realize_timer"):
             self._layer_realize_timer.start()
 
@@ -972,14 +1017,24 @@ class LayersPanel(QFrame):
         self.up_button.setEnabled(enabled and len(selected) <= 1 and row > 0)
         self.down_button.setEnabled(enabled and len(selected) <= 1 and row < len(self._regions) - 1)
         self.opacity.setEnabled(enabled)
+        self.opacity_row.setVisible(bool(self._regions))
+        self.more_button.setVisible(bool(self._regions))
         for key, button in (
-            ("duplicate", self.duplicate_button),
+            ("rename", self.rename_button), ("duplicate", self.duplicate_button),
             ("visibility", self.visibility_button), ("lock", self.lock_button),
             ("up", self.up_button), ("down", self.down_button),
             ("delete", self.delete_button),
         ):
             self.more_actions[key].setEnabled(button.isEnabled())
+        self.more_actions["delete_all"].setEnabled(bool(self._regions))
+        # One box has its eye and its lock in its own row.
+        for key in ("merge", "visibility", "lock"):
+            self.more_actions[key].setEnabled(len(selected) > 1)
+            self.more_actions[key].setVisible(len(selected) > 1)
         self.more_button.setEnabled(any(action.isEnabled() for action in self.more_actions.values()))
+
+    def _merge_selected(self) -> None:
+        self.merge_requested.emit(self.selected_indices())
 
     def _rename_current(self) -> None:
         row = self.current_index()

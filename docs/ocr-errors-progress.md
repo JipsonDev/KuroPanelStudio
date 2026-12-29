@@ -47,7 +47,7 @@ sobrescriben el progreso de una tarea posterior.
 Las operaciones por capítulo informan la página y etapa en curso. **Cancelar**
 detiene los siguientes pasos al llegar a un punto de cancelación y descarta el
 resultado de la tarea; las llamadas remotas ya enviadas pueden tardar en
-finalizar. El panel Páginas permite filtrar errores y pendientes para revisarlos.
+finalizar. La tira de páginas permite filtrar errores y pendientes para revisarlos.
 
 ![Progreso en ventana pequeña](images/ocr-progress.png)
 

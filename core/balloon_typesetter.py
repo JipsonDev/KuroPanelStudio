@@ -100,26 +100,16 @@ def text_layout_geometry(
 ) -> tuple[tuple[int, int, int, int], np.ndarray]:
     """Resolve the layout area relative to a page crop.
 
-    An untouched OCR box may use the full balloon. Once a user moves or
-    resizes the box, the same balloon mask is clipped to that box so the
-    handles actually control where the text can be drawn.
+    An untouched OCR box may use the full balloon. Once a user resizes the
+    box, the box alone rules: a bigger box never gives smaller letters, and
+    letting it go changes nothing of what was seen while dragging.
     """
     x, y, width, height = (int(value) for value in text_box)
+    if manual_box:
+        return (x, y, width, height), _safe_rectangle(height, width, padding)
     full = detect_full_balloon(search_rgb, text_box, padding, page_sides)
-    if full is not None and not manual_box:
-        return full
     if full is not None:
-        (bx, by, bw, bh), full_mask = full
-        left, top = max(x, bx), max(y, by)
-        right, bottom = min(x + width, bx + bw), min(y + height, by + bh)
-        if right > left and bottom > top:
-            constrained = np.zeros((height, width), np.uint8)
-            constrained[top - y:bottom - y, left - x:right - x] = full_mask[
-                top - by:bottom - by, left - bx:right - bx
-            ]
-            constrained = cv2.bitwise_and(constrained, _safe_rectangle(height, width, padding))
-            if np.count_nonzero(constrained) >= max(24, width * height * .08):
-                return (x, y, width, height), constrained
+        return full
     # NumPy's negative slicing wraps around the crop and can produce a zero-
     # width mask for a box moved across a page edge. A partial crop also changes
     # the user's layout dimensions. Keep that box's full safe rectangle instead

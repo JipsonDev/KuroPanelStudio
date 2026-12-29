@@ -23,9 +23,10 @@ from core.glyph_completion import (
     spare_coloured_ornaments,
 )
 from core.bubble_mask import colour_connected_balloon_mask, protect_flat_balloon_border
+from core.mask_training import REPORT, USER_MODEL, USER_MODEL_INT8, installed_report, retrain
 from core.ai_text_mask import (
     SEGMENT_MARGIN, ComicTextSegmenter, build_ai_text_mask, coarse_scales, complete_dashes, fit_balloon_gradient,
-    guard_flat_balloon, keep_components_near, paper_around_letters, protect_drawn_lines,
+    grow_mask, guard_flat_balloon, keep_components_near, paper_around_letters, protect_drawn_lines,
     render_balloon_gradient,
 )
 
@@ -79,6 +80,10 @@ class CleaningManager:
         # heuristic pipeline runs unchanged.
         self.ai_text_mask = True
         self.ai_text_mask_error = ""
+        # The network retrained with the user's masks, and which one it is.
+        self._user_mask_folder: Path | None = None
+        self._user_mask_version = ""
+        self._bad_user_mask_version = None
         # Set when the model fails to load or run. It survives the per-request
         # settings, so a broken file is not reloaded for every page; a new
         # cleaning process (app restart) tries again.
@@ -152,6 +157,29 @@ class CleaningManager:
 
     def set_ai_text_mask(self, enabled: bool) -> None:
         self.ai_text_mask = bool(enabled)
+
+    def set_user_mask_folder(self, folder) -> None:
+        """Use the retrained network of ``folder`` when it has a valid one."""
+        folder = Path(folder) if folder else None
+        version = ""
+        if folder is not None and installed_report(folder, self.paths.text_segmenter) is not None:
+            version = str((folder / REPORT).stat().st_mtime_ns)
+        if version == self._bad_user_mask_version:
+            version = ""  # it did not load: do not try again on every page
+        if version != self._user_mask_version:
+            with self._session_lock:
+                self._text_segmenter = None
+        self._user_mask_folder, self._user_mask_version = folder, version
+
+    def train_text_mask(self, samples, progress, cancelled) -> dict:
+        """Retrain with the corrected masks and start using the result."""
+        if self._user_mask_folder is None:
+            raise RuntimeError("No hay una carpeta donde guardar la IA reentrenada.")
+        base, int8 = self.paths.validate("text_segmenter"), self.paths.text_segmenter_int8
+        report = retrain(base, Path(samples), self._user_mask_folder, progress=progress, cancelled=cancelled,
+                         int8_path=int8 if _real_model_file(int8) else None)
+        self.set_user_mask_folder(self._user_mask_folder)
+        return report
 
     def ai_text_mask_active(self) -> bool:
         return (
@@ -342,7 +370,11 @@ class CleaningManager:
     def _text_segmenter_path(self) -> Path:
         """INT8 copy on CPU (several times faster); FP32 on GPU."""
         int8 = self.paths.text_segmenter_int8
-        if _real_model_file(int8) and not self._gpu_inference_available():
+        on_cpu = _real_model_file(int8) and not self._gpu_inference_available()
+        if self._user_mask_version:
+            own = self._user_mask_folder / USER_MODEL_INT8
+            return own if on_cpu and own.is_file() else self._user_mask_folder / USER_MODEL
+        if on_cpu:
             return int8
         return self.paths.validate("text_segmenter")
 
@@ -350,9 +382,16 @@ class CleaningManager:
         if self._text_segmenter is None:
             with self._session_lock:
                 if self._text_segmenter is None:
-                    self._text_segmenter = ComicTextSegmenter(
-                        self._create_session(self._text_segmenter_path())
-                    )
+                    try:
+                        session = self._create_session(self._text_segmenter_path())
+                    except Exception:  # noqa: BLE001 - any ORT load failure
+                        if not self._user_mask_version:
+                            raise
+                        # A damaged retrained file must not cost the AI mask.
+                        self._bad_user_mask_version = self._user_mask_version
+                        self._user_mask_version = ""
+                        session = self._create_session(self._text_segmenter_path())
+                    self._text_segmenter = ComicTextSegmenter(session)
         return self._text_segmenter
 
     def warm_up(
@@ -2995,14 +3034,21 @@ class CleaningManager:
         return (
             str(image_path.resolve()).casefold(), stat.st_mtime_ns, stat.st_size,
             self.MASK_PIPELINE_VERSION, int(self.aggressiveness), state_signature(source_states),
-            self.ai_text_mask_active(),
+            self._user_mask_version, self.ai_text_mask_active(),
         )
+
+    @staticmethod
+    def _growth_key(region: dict) -> tuple:
+        """Learned mask margins of a box; empty without them, as before."""
+        growth = region.get("mask_growth") or {}
+        return tuple(sorted((str(name), int(value)) for name, value in growth.items() if int(value) > 0))
 
     def _mask_cache_key(
         self, image_path: Path, regions: list[dict], source_states: dict[str, dict] | None = None,
     ) -> tuple:
         boxes = tuple(
-            (int(region["x"]), int(region["y"]), int(region["width"]), int(region["height"]))
+            (int(region["x"]), int(region["y"]), int(region["width"]), int(region["height"]),
+             *CleaningManager._growth_key(region))
             for region in regions
         )
         return (*self._mask_source_key(image_path, source_states), boxes)
@@ -3046,7 +3092,9 @@ class CleaningManager:
             ))
 
         source_key = self._mask_source_key(image_path, source_states)
-        entry_cache_keys = [(*source_key, box) for box in target_boxes]
+        entry_cache_keys = [
+            (*source_key, box, *self._growth_key(region)) for box, region in zip(target_boxes, regions)
+        ]
         cached_entries: dict[int, dict | None] = {}
         fresh_indices: list[int] = []
         with self._mask_cache_lock:
@@ -3476,6 +3524,33 @@ class CleaningManager:
             }
             return index, built_entry
 
+        def build_grown_entry(index: int) -> tuple[int, dict | None]:
+            index, entry = build_fresh_entry(index)
+            growth = regions[index].get("mask_growth") or {}
+            # A gradient balloon has no recognised interior to stay inside of.
+            if entry is None or not growth or entry["method"] == "gradient_fill":
+                return index, entry
+            flat = entry["method"] == "solid_fill"
+            pixels = int(growth.get("flat" if flat else "art", 0))
+            if pixels <= 0:
+                return index, entry
+            cx1, cy1, cx2, cy2 = context_boxes[index]
+            x1, y1, x2, y2 = target_boxes[index]
+            mask = np.zeros((cy2 - cy1, cx2 - cx1), np.uint8)
+            top, left = entry["y"] - cy1, entry["x"] - cx1
+            height, width = entry["mask"].shape
+            mask[top:top + height, left:left + width] = entry["mask"]
+            selection = np.zeros_like(mask)
+            selection[y1 - cy1:y2 - cy1, x1 - cx1:x2 - cx1] = 255
+            mask = grow_mask(page[cy1:cy2, cx1:cx2], mask, selection, pixels,
+                             entry["fill_color"] if flat else None)
+            left, top, width, height = cv2.boundingRect(mask)
+            return index, {
+                **entry, "x": cx1 + left, "y": cy1 + top,
+                "mask": np.ascontiguousarray(mask[top:top + height, left:left + width]),
+                "learned_growth": pixels,
+            }
+
         # Colour recovery, contour guards and component validation are CPU
         # operations. Build independent boxes concurrently after the single
         # neural batch instead of serialising dozens of OpenCV pipelines.
@@ -3485,7 +3560,7 @@ class CleaningManager:
                 max_workers=min(workers, max(1, len(fresh_indices)))
             ) as executor:
                 for completed, (index, built_entry) in enumerate(
-                    executor.map(build_fresh_entry, fresh_indices), start=1,
+                    executor.map(build_grown_entry, fresh_indices), start=1,
                 ):
                     if cancelled():
                         return {"entries": [], "targets": [], "cached": False}
@@ -3727,6 +3802,7 @@ class CleaningManager:
                     "fill_color": entry.get("fill_color"),
                     "gradient": entry.get("gradient"),
                     "gradient_origin": entry.get("gradient_origin"),
+                    "learned_growth": int(entry.get("learned_growth", 0)),
                 }
                 for entry in plan.get("entries", [])
             ],

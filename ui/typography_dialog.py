@@ -20,8 +20,8 @@ class TypographyDialog(QDialog):
         self.preset.currentTextChanged.connect(self._load_preset); form.addRow("Estilo reutilizable", self.preset)
         self.family = QComboBox(); configure_searchable_font_combo(self.family); form.addRow("Fuente", self.family)
         self.weight = QComboBox()
-        for label, value in (("Normal", 400), ("Medium", 500), ("Seminegrita", 600),
-                             ("Negrita (Bold)", 700), ("Extra negrita", 800), ("Black", 900)):
+        for label, value in (("Normal", 400), ("Media", 500), ("Seminegrita", 600),
+                             ("Negrita", 700), ("Extra negrita", 800), ("Negra", 900)):
             self.weight.addItem(label, value)
         form.addRow("Peso", self.weight)
         emphasis = QHBoxLayout()

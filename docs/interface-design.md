@@ -1,48 +1,44 @@
 # Diseño y estructura del editor
 
-El editor organiza el trabajo alrededor del lienzo. La referencia de esta
-iteración usa azul marino oscuro, selección dorada y confirmaciones verdes.
+El editor organiza el trabajo alrededor del lienzo. Usa superficies
+oscuras separadas por líneas finas, selección coral y confirmaciones verdes; los colores, medidas y animaciones
+están en [DESIGN.md](../DESIGN.md).
 Las capturas provienen de la ventana Qt real con una página de muestra original.
 
 ![Editor de escritorio](images/workspace-redesign.png)
 
 ## Distribución
 
-- Una barra lateral de ocho destinos permite pasar entre Editar, Páginas,
-  Capas, Procesar, Guión, Texto, Efectos y SFX. **Páginas y Capas** comparten
-  un panel a la izquierda; la segunda fila de pestañas se eliminó porque
-  repetía esos accesos. **Editar** abre el Inspector; **Procesar** abre OCR,
-  Traducir y Limpiar. La selección lateral sigue la pestaña o herramienta activa.
-- Páginas ofrece miniaturas que se decodifican en segundo plano, vista de lista
-  o cuadrícula, búsqueda, filtro por rotulación y orden inverso. La selección
+- La columna de herramientas de la izquierda tiene cuatro destinos:
+  Procesar, Guión, Texto y SFX, y Capas en ventanas bajas. Cada uno abre su panel a la derecha, con Capas
+  siempre debajo salvo en Guión. **Texto** incluye los efectos; **Guión** edita
+  textos y OCR y tiene al final lo que actúa sobre toda la página; **Procesar**
+  abre OCR, Traducir y Limpiar.
+- Las páginas forman una columna junto a las herramientas, siempre visible. Las miniaturas se
+  decodifican en segundo plano. El menú de tres puntos las muestra en dos
+  columnas o invierte el orden; con más de ocho páginas aparecen buscar y filtrar. La selección
   conserva el índice real del capítulo al invertir el orden.
-- **Herramientas e Inspector** comparten pestañas a la derecha.
 - OCR, Traducir y Limpiar mantienen la misma jerarquía: estado, proveedor,
   alcance, acción principal y tarjetas de ajustes. Cada tarjeta alinea icono,
-  título y descripción; los tres modos permanecen visibles arriba.
+  título y flecha, con la descripción al pasar el cursor; los tres modos permanecen visibles arriba.
 - OCR, traducción y limpieza muestran un selector de alcance (globo, página o
   capítulo) y una acción principal fijos al pie del panel, accesibles incluso
   en ventanas bajas. Proveedores, modelos y retoque manual están en secciones
   plegables; los controles de revisión aparecen al preparar una máscara.
 - La limpieza distingue «Preparar limpieza» para revisar una página o globo de
   «Limpiar capítulo», que ejecuta el procesamiento del capítulo directamente.
-- Por debajo de 1180 píxeles de ancho, Páginas y Capas pasan a la pestaña
-  **Documento** del panel derecho. Se conservan los mismos widgets y su estado.
-- En esa distribución, el botón de panel del lienzo oculta o recupera el panel
-  derecho. Al seleccionar Páginas, Capas o Procesar desde la barra lateral, el
-  panel vuelve a abrirse. Esto permite revisar páginas pequeñas con un lienzo
-  más ancho sin activar el modo de enfoque completo.
-- En ventanas bajas la barra lateral conserva icono y nombre en cada destino;
-  se desplaza verticalmente para alcanzar los ocho sin superponerlos.
-- Capas usa desplazamiento vertical en ventanas bajas. La opacidad individual
-  ocupa una segunda línea dentro de cada capa y sigue siendo editable. La
-  acción **Renombrar** permanece visible y **Más** agrupa duplicar, mostrar,
-  bloquear, ordenar y eliminar con nombres claros. Sin cajas de texto, el panel
+- Por debajo de 1180 píxeles de ancho, el botón de panel del lienzo oculta o
+  recupera el panel derecho. Al elegir una herramienta, el panel vuelve a abrirse.
+- Al estrechar la ventana, las acciones de la cabecera pasan a icono con nombre
+  accesible y descripción emergente. Por debajo de 900 píxeles de ancho las
+  miniaturas son más pequeñas, y en ventanas bajas las herramientas muestran solo el icono.
+- Capas usa desplazamiento vertical en ventanas bajas. Cada capa ocupa una línea.
+  El menú de tres puntos agrupa renombrar, duplicar, mostrar, bloquear, ordenar
+  y eliminar; un doble clic también renombra. La imagen limpia, los retoques y el
+  buscador aparecen cuando existen o hacen falta. Sin cajas de texto, el panel
   ofrece **Detectar cajas** en cuanto hay una página abierta.
-- Los nombres largos de página se acortan visualmente, conservando el nombre
-  completo en la descripción emergente. Los estados secundarios se ocultan si
-  la fila no tiene ancho suficiente. El panel puede reducirse a 220 píxeles sin
-  que el pie o el filtro obliguen a recortar las miniaturas.
+- Los nombres largos de página se acortan por el centro para conservar el número;
+  el nombre completo y las dimensiones están en la descripción emergente.
 - Las tareas largas muestran una barra de progreso real con operación, porcentaje,
   página y etapa, tiempo y resultado o error. **Cancelar** detiene la tarea
   cuando esta comprueba la señal de cancelación; los resultados cancelados no
@@ -50,15 +46,15 @@ Las capturas provienen de la ventana Qt real con una página de muestra original
 - Páginas puede filtrar por detección, OCR, traducción, limpieza y errores.
   **Siguiente pendiente** (`Ctrl+Alt+N`) avanza en orden del capítulo incluso
   cuando la vista de miniaturas está invertida.
-- La barra inferior muestra actividad y página; el botón **Detalles** ofrece
-  RAM, CPU, GPU y tiempos de operación sin llenar el pie de cifras.
+- **Detalles del sistema**, en el menú del engranaje, muestra la página, RAM,
+  CPU, GPU y tiempos de operación. No hay barra inferior.
 - **Enfoque** oculta los paneles auxiliares para ampliar el lienzo. Se activa
   desde la barra superior o con `Ctrl+Shift+F`; al salir recupera la distribución.
 - La barra superior mantiene Abrir, Guardar, historial, Exportar y el menú de
   configuración. En ventanas pequeñas algunas acciones muestran solo su icono,
   con nombre accesible y descripción emergente.
-- La bienvenida permite abrir un capítulo o un PSD/PSB y aceptar rutas locales
-  arrastradas al editor.
+- La bienvenida permite abrir una carpeta, un proyecto o un PSD/PSB y aceptar rutas
+  locales arrastradas al editor. Hasta entonces no se muestran las herramientas.
 
 ![Distribución compacta](images/workspace-compact.png)
 
@@ -72,12 +68,25 @@ Las capturas provienen de la ventana Qt real con una página de muestra original
 
 ![Modo Limpiar](images/workspace-clean.png)
 
+## Una caja, el mismo sitio en todas partes
+
+Lienzo, Capas y Guión muestran las mismas cajas. Elegir una en cualquiera la
+elige en los otros dos, y pasar el ratón la ilumina sin elegirla ni mover la
+vista. Ir a una caja de otra página abre primero esa página.
+
+`ui/region_navigation.py` reúne esos recorridos. `core/region_merge.py` une
+cajas y `core/chapter_review.py` calcula qué falta por limpiar, traducir o
+ajustar antes de exportar; ninguno depende de Qt.
+
 ## Organización del código
 
 | Archivo | Responsabilidad |
 | --- | --- |
 | `ui/workspace.py` | Distribución adaptable, paneles y modo de enfoque. |
 | `ui/welcome_panel.py` | Bienvenida, acciones de apertura y recepción de rutas. |
+| `ui/tool_nav.py` | Columna de herramientas. |
+| `ui/style_panel.py` | Letras y efectos en un solo panel. |
+| `ui/page_text_tools.py` | Texto de toda la página y eliminar varias cajas, dentro de Guión. |
 | `ui/topbar.py` | Acciones principales y adaptación de la cabecera. |
 | `ui/main_window.py` | Conexión de las acciones con las operaciones del editor. |
 | `ui/canvas_view.py` | Lienzo y cambio entre bienvenida y página cargada. |
@@ -85,7 +94,7 @@ Las capturas provienen de la ventana Qt real con una página de muestra original
 | `ui/layers_panel.py` | Filas de capas y opacidad con distribución adaptable. |
 | `ui/ai_panel.py` | Herramientas OCR y de limpieza con ajustes plegables. |
 | `ui/task_progress.py` | Progreso de tareas y errores visibles. |
-| `assets/styles/dark_theme.qss` | Paleta, espaciado y estados visuales compartidos. |
+| `assets/styles/theme.qss` | Paleta, espaciado y estados visuales compartidos. |
 
 La hoja de estilos sustituye las sucesivas sobreescrituras de colores por reglas
 agrupadas para controles, paneles, capas, mensajes y bienvenida.

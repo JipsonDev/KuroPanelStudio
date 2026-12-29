@@ -151,7 +151,7 @@ def test_process_chapter_runs_each_step_and_stops_on_a_problem():
     from ui.main_window import MainWindow
     ran = []
     window = window_stub(current_task=None, _toast=lambda *a, **k: None,
-                         inspector=SimpleNamespace(set_stage=lambda *a: None), PIPELINE_STEPS=MainWindow.PIPELINE_STEPS)
+                         PIPELINE_STEPS=MainWindow.PIPELINE_STEPS)
     for _label, name in MainWindow.PIPELINE_STEPS:
         setattr(window, name, lambda step=name: ran.append(step))
     window._pipeline = [name for _label, name in MainWindow.PIPELINE_STEPS]

@@ -1,17 +1,20 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QFrame,
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont
+from PySide6.QtWidgets import (QApplication, QColorDialog, QComboBox, QFrame,
                                QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSpinBox,
                                QSizePolicy, QVBoxLayout, QWidget)
 
+from core.font_profile_manager import role_of_alias
 from core.typography_manager import TypographyManager, QUICK_TYPOGRAPHY_PRESETS
 from ui.font_utils import (
     FontFamilyModel, commit_font_combo_text, configure_searchable_font_combo,
     select_font_family,
 )
-from ui.widgets.controls import CollapsibleSection, ModernButton, SectionTitle
+from ui.i18n import translate_text
+from ui.widgets.controls import CollapsibleSection, ModernButton, PanelHeading, SegmentedChoice, Switch, field_row
+from ui.widgets.icons import swatch_icon
 
 
 class TextOptionsPanel(QScrollArea):
@@ -24,6 +27,10 @@ class TextOptionsPanel(QScrollArea):
     font_role_selected = Signal(str, str, str, object)
     balloon_kind_selected = Signal(str)
     fit_requested = Signal()
+    profile_setup_requested = Signal()
+    learned_apply_requested = Signal()
+    learned_chapter_requested = Signal()
+    learned_ignore_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -37,29 +44,67 @@ class TextOptionsPanel(QScrollArea):
         self._font_file = ""
         self._font_role_changing = False
         self._fonts_loaded = False
+        # What the controls showed before the user's last change.
+        self._shown_style: dict = {}
+        self._mixed: set[str] = set()  # left blank: they differ between the chosen boxes
+        self._preset_applied = False
+        self.previewing = False  # a font under the pointer, not chosen yet
         self._color_buttons: dict[QLineEdit, ModernButton] = {}
         content = QFrame()
         content.setObjectName("AIPanel")
         content.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.setWidget(content)
         root = QVBoxLayout(content)
-        root.setContentsMargins(12, 14, 12, 16)
-        root.setSpacing(13)
+        root.setContentsMargins(16, 10, 16, 16)
+        root.setSpacing(8)
 
-        root.addWidget(SectionTitle("Herramientas de texto"))
         self.layer_label = QLabel("Selecciona una capa de texto")
         self.layer_label.setObjectName("TextSelectionStatus")
         self.layer_label.setWordWrap(True)
         root.addWidget(self.layer_label)
+        root.insertWidget(0, PanelHeading("Texto"))
+
+        self.learned_row = QFrame()
+        self.learned_row.setObjectName("LearnedRow")
+        learned_layout = QVBoxLayout(self.learned_row)
+        learned_layout.setContentsMargins(12, 8, 12, 8)
+        learned_layout.setSpacing(8)
+        self.learned_label = QLabel("")
+        self.learned_label.setWordWrap(True)
+        self.learned_label.setTextFormat(Qt.PlainText)
+        learned_layout.addWidget(self.learned_label)
+        learned_buttons = QHBoxLayout(); learned_buttons.setSpacing(8)
+        self.learned_apply = ModernButton("Aplicar", "Primary")
+        self.learned_apply.clicked.connect(self.learned_apply_requested.emit)
+        self.learned_chapter = ModernButton("En el capítulo")
+        self.learned_chapter.setToolTip(
+            "Aplica lo aprendido a todas las cajas del capítulo que no hayas editado a mano. Se deshace con Ctrl+Z."
+        )
+        self.learned_chapter.clicked.connect(self.learned_chapter_requested.emit)
+        self.learned_ignore = ModernButton("Ignorar")
+        self.learned_ignore.clicked.connect(self.learned_ignore_requested.emit)
+        for button in (self.learned_apply, self.learned_chapter, self.learned_ignore):
+            button.setMinimumWidth(0)
+            learned_buttons.addWidget(button)
+        learned_layout.addLayout(learned_buttons)
+        self.learned_row.hide()
+        root.addWidget(self.learned_row)
 
         quick_card = QFrame()
         quick_card.setObjectName("TextQuickCard")
         quick_grid = QVBoxLayout(quick_card)
-        quick_grid.setContentsMargins(11, 11, 11, 12)
+        quick_grid.setContentsMargins(0, 0, 0, 0)
         quick_grid.setSpacing(8)
-        kind_label = QLabel("TIPO DE GLOBO")
-        kind_label.setObjectName("Caption")
-        quick_grid.addWidget(kind_label)
+        self.font_role = QComboBox()
+        self.font_role.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.font_role.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon); self.font_role.setMinimumContentsLength(8)
+        self.font_role.setToolTip("Fuente del proyecto: diálogo, grito, narración… Cada rol trae su fuente, tamaño y color.")
+        self.font_role.setAccessibleName("Fuente del proyecto")
+        self.font_role.currentIndexChanged.connect(self._font_role_changed)
+        quick_grid.addWidget(self.font_role)
+        self.choose_project_button = ModernButton("Elegir proyecto de fuentes…", "Secondary", icon_name="folder")
+        self.choose_project_button.clicked.connect(self._show_project_section)
+        quick_grid.addWidget(self.choose_project_button)
         self.balloon_kind = QComboBox()
         self.balloon_kind.addItem("Automático", "auto")
         self.balloon_kind.addItem("Diálogo · ovalado", "dialogue")
@@ -70,23 +115,23 @@ class TextOptionsPanel(QScrollArea):
         self.balloon_kind.setProperty("kuro_i18n_choices", True)
         self.balloon_kind.setToolTip("Elige el tipo de esta caja. Automático analiza el contorno; una elección manual tiene prioridad.")
         self.balloon_kind.currentIndexChanged.connect(self._emit_balloon_kind)
-        quick_grid.addWidget(self.balloon_kind)
         self.balloon_kind_hint = QLabel("Usa la fuente asignada a ese tipo en el proyecto.")
         self.balloon_kind_hint.setObjectName("Muted")
         self.balloon_kind_hint.setWordWrap(True)
-        quick_grid.addWidget(self.balloon_kind_hint)
-        quick_header = QLabel("ESTILOS RÁPIDOS")
-        quick_header.setObjectName("Caption")
-        quick_grid.addWidget(quick_header)
+        # What was detected is told by the tooltip of the choice itself.
+        self.balloon_kind_hint.setParent(quick_card)
+        self.balloon_kind_hint.hide()
+        self.quick_section = CollapsibleSection("Estilos", False)
+        styles = self.quick_section.body_layout
         row1 = QHBoxLayout(); row1.setSpacing(8)
         self.btn_dialogue = ModernButton("Diálogo", "Secondary", icon_name="text")
         self.btn_dialogue.setToolTip("Estilo estándar para globos de diálogo (centrado, seminegrita, contorno)")
         self.btn_dialogue.clicked.connect(lambda: self._apply_quick_preset("dialogue"))
-        self.btn_shout = ModernButton("Grito", "Secondary", icon_name="sparkles")
+        self.btn_shout = ModernButton("Grito", "Secondary", icon_name="burst")
         self.btn_shout.setToolTip("Estilo enérgico con mayúsculas y doble trazo para acción o gritos")
         self.btn_shout.clicked.connect(lambda: self._apply_quick_preset("shout"))
         row1.addWidget(self.btn_dialogue, 1); row1.addWidget(self.btn_shout, 1)
-        quick_grid.addLayout(row1)
+        styles.addLayout(row1)
         row2 = QHBoxLayout(); row2.setSpacing(8)
         self.btn_thought = ModernButton("Pensamiento", "Secondary", icon_name="moon")
         self.btn_thought.setToolTip("Estilo cursiva suave con resplandor para pensamientos")
@@ -95,14 +140,13 @@ class TextOptionsPanel(QScrollArea):
         self.btn_whisper.setToolTip("Estilo ligero y suave para susurros o voces bajas")
         self.btn_whisper.clicked.connect(lambda: self._apply_quick_preset("whisper"))
         row2.addWidget(self.btn_thought, 1); row2.addWidget(self.btn_whisper, 1)
-        quick_grid.addLayout(row2)
+        styles.addLayout(row2)
         self.btn_narrator = ModernButton("Narración", "Secondary", icon_name="script")
         self.btn_narrator.setToolTip("Estilo para cuadros de narración y carteles")
         self.btn_narrator.clicked.connect(lambda: self._apply_quick_preset("narrator"))
-        quick_grid.addWidget(self.btn_narrator)
+        styles.addWidget(self.btn_narrator)
         for button in (self.btn_dialogue, self.btn_shout, self.btn_thought, self.btn_whisper, self.btn_narrator):
-            button.setMinimumHeight(40)
-            button.setIconSize(QSize(17, 17))
+            button.setMinimumHeight(30)
             button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             button.setCheckable(True)
         self._quick_buttons = {
@@ -112,41 +156,36 @@ class TextOptionsPanel(QScrollArea):
         }
         root.addWidget(quick_card)
 
-        self.profile_section = CollapsibleSection("Proyecto y roles", False)
+        self.profile_section = CollapsibleSection("Proyecto de fuentes", False)
         profile_layout = self.profile_section.body_layout
         self.profile_summary = QLabel("Sin proyecto tipográfico")
         self.profile_summary.setObjectName("ProfileSummary")
         self.profile_summary.setWordWrap(True)
         profile_layout.addWidget(self.profile_summary)
-        self.profile_hint = QLabel("Elige la biblioteca, el proyecto y luego el rol que usará esta capa.")
+        self.profile_hint = QLabel("Elige la biblioteca y el proyecto. La fuente de cada caja se elige arriba.")
         self.profile_hint.setObjectName("Muted")
         self.profile_hint.setWordWrap(True)
         profile_layout.addWidget(self.profile_hint)
-        profile_layout.addWidget(QLabel("BIBLIOTECA"))
+        profile_layout.addWidget(QLabel("Biblioteca"))
         self.project_type = QComboBox()
         self.project_type.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.project_type.currentIndexChanged.connect(self._project_type_changed)
         profile_layout.addWidget(self.project_type)
-        profile_layout.addWidget(QLabel("PROYECTO ACTIVO"))
+        profile_layout.addWidget(QLabel("Proyecto activo"))
         self.profile = QComboBox()
         self.profile.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.profile.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon); self.profile.setMinimumContentsLength(8)
         self.profile.currentIndexChanged.connect(self._profile_changed)
         profile_layout.addWidget(self.profile)
-        profile_layout.addWidget(QLabel("ROL PARA ESTA CAPA"))
-        self.font_role = QComboBox()
-        self.font_role.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        self.font_role.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon); self.font_role.setMinimumContentsLength(8)
-        self.font_role.currentIndexChanged.connect(self._font_role_changed)
-        profile_layout.addWidget(self.font_role)
 
-        self.font_section = CollapsibleSection("Fuente y color", False)
-        font_layout = self.font_section.body_layout
+        # What is touched for every box is always in sight, without a section.
+        font_layout = quick_grid
         self.font_source_label = QLabel("Fuente manual · Segoe UI")
         self.font_source_label.setObjectName("FontSourceBadge")
         self.font_source_label.setWordWrap(True)
         self.font_source_label.setToolTip("Puedes reemplazar la fuente aunque la capa tenga un perfil asignado.")
-        font_layout.addWidget(self.font_source_label)
+        self.font_source_label.setParent(quick_card)
+        self.font_source_label.hide()
         self.family = QComboBox()
         self.family.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.family.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon); self.family.setMinimumContentsLength(8)
@@ -154,29 +193,40 @@ class TextOptionsPanel(QScrollArea):
         self.family.setInsertPolicy(QComboBox.NoInsert)
         self.family.setToolTip("Despliega el menú o escribe parte del nombre para filtrar las fuentes")
         self.family.addItem("Segoe UI")
-        font_layout.addWidget(QLabel("FUENTE"))
-        font_layout.addWidget(self.family)
-        font_layout.addWidget(QLabel("ESTILO DE LA FUENTE"))
+        self.family.setAccessibleName("Fuente")
+        face_row = QHBoxLayout(); face_row.setSpacing(8)
+        face_row.addWidget(self.family, 3)
+        font_layout.addLayout(face_row)
         self.weight = QComboBox()
         self.weight.addItem("Normal", 400)
-        self.weight.addItem("Medium", 500)
+        self.weight.addItem("Media", 500)
         self.weight.addItem("Seminegrita", 600)
-        self.weight.addItem("Negrita (Bold)", 700)
+        self.weight.addItem("Negrita", 700)
         self.weight.addItem("Extra negrita", 800)
-        self.weight.addItem("Black", 900)
+        self.weight.addItem("Negra", 900)
         self.weight.setProperty("kuro_i18n_choices", True)
-        font_layout.addWidget(self.weight)
-        self.size_label = QLabel("TAMAÑO MÁXIMO")
-        self.size = self._spin(6, 300, " px")
-        self.auto_fit = QCheckBox("Ajustar fuente automáticamente")
-        self.fit_now = ModernButton("Ajustar texto ahora", "Primary", icon_name="scan")
+        self.weight.setAccessibleName("Estilo de la fuente")
+        self.weight.setToolTip("Estilo de la fuente")
+        self.weight.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        face_row.addWidget(self.weight, 2)
+        self.size_label = QLabel("Tamaño máximo")
+        self.size_label.setParent(quick_card)
+        self.size_label.hide()
+        self.size = self._spin(6, 300, " pt")
+        self.size.setAccessibleName("Tamaño")
+        self.size.lineEdit().setPlaceholderText("Varios")
+        size_row = QHBoxLayout(); size_row.setSpacing(8)
+        size_row.addWidget(self.size, 1)
+        font_layout.addLayout(size_row)
+        self.auto_fit = Switch("Ajustar el tamaño al globo")
+        self.fit_now = ModernButton("Ajustar texto ahora", icon_name="scan")
         self.fit_now.setToolTip("Calcula una vez el mayor tamaño que cabe y vuelve inmediatamente al modo manual.")
         self.fit_now.clicked.connect(self.fit_requested.emit)
-        self.text_color = self._color_control("Color del texto", "#111111", font_layout)
+        self.text_color = self._color_control("Color del texto", "#111111", size_row)
 
         self.advanced_section = CollapsibleSection("Opciones avanzadas", False)
         advanced_layout = self.advanced_section.body_layout
-        preview_caption = QLabel("VISTA PREVIA DE LA FUENTE")
+        preview_caption = QLabel("Vista previa de la fuente")
         preview_caption.setObjectName("Caption")
         advanced_layout.addWidget(preview_caption)
         self.font_preview = QLabel("Diálogo  ·  GRITOS  ·  Aa 123")
@@ -187,14 +237,14 @@ class TextOptionsPanel(QScrollArea):
         advanced_layout.addWidget(self.font_preview)
         emphasis = QVBoxLayout()
         emphasis.setSpacing(7)
-        self.italic = QCheckBox("Cursiva")
-        self.underline = QCheckBox("Subrayado")
-        self.strikeout = QCheckBox("Tachado")
+        self.italic = Switch("Cursiva")
+        self.underline = Switch("Subrayado")
+        self.strikeout = Switch("Tachado")
         emphasis.addWidget(self.italic)
         emphasis.addWidget(self.underline)
         emphasis.addWidget(self.strikeout)
         advanced_layout.addLayout(emphasis)
-        advanced_layout.addWidget(QLabel("FORMATO DE TEXTO"))
+        advanced_layout.addWidget(QLabel("Formato de texto"))
         self.text_case = QComboBox()
         self.text_case.addItem("Como fue escrito", "original")
         self.text_case.addItem("TODO MAYÚSCULAS", "upper")
@@ -202,40 +252,38 @@ class TextOptionsPanel(QScrollArea):
         self.text_case.setProperty("kuro_i18n_choices", True)
         advanced_layout.addWidget(self.text_case)
 
-        self.composition_section = CollapsibleSection("Ajuste al globo", True)
+        self.composition_section = CollapsibleSection("Ajuste al globo", False)
         composition_layout = self.composition_section.body_layout
-        composition_layout.addWidget(self.size_label)
-        composition_layout.addWidget(self.size)
+        field_row(composition_layout, "Tipo de globo", self.balloon_kind, 176)
         composition_layout.addWidget(self.auto_fit)
         self.spacing = self._spin(-10, 100, " px")
-        self.balloon_fit = QCheckBox("Seguir contorno del globo")
+        self.balloon_fit = Switch("Seguir contorno del globo")
         self.balloon_fit.setToolTip("Centra el texto dentro del área detectada y adapta cada línea al ancho seguro del globo.")
         composition_layout.addWidget(self.balloon_fit)
         self.layout_hint = QLabel("El texto se centra y mantiene distancia del borde detectado.")
         self.layout_hint.setObjectName("Muted")
         self.layout_hint.setWordWrap(True)
-        composition_layout.addWidget(self.layout_hint)
-        self.balloon_shape_label = QLabel("FORMA DE ADAPTACIÓN")
-        composition_layout.addWidget(self.balloon_shape_label)
+        self.layout_hint.setParent(self.composition_section)
+        self.layout_hint.hide()
+        self.balloon_shape_label = QLabel("Forma de adaptación")
+        advanced_layout.addWidget(self.balloon_shape_label)
         self.balloon_shape = QComboBox()
         self.balloon_shape.addItem("Automático (según el globo)", "auto")
         self.balloon_shape.addItem("Ovalado / Elipse (Diálogo)", "ellipse")
         self.balloon_shape.addItem("Diamante / Puntiagudo (Gritos)", "diamond")
         self.balloon_shape.addItem("Rectangular (Cuadros)", "rectangle")
         self.balloon_shape.setProperty("kuro_i18n_choices", True)
-        composition_layout.addWidget(self.balloon_shape)
-        self.balloon_padding_label = QLabel("MARGEN MÍNIMO DEL GLOBO")
-        composition_layout.addWidget(self.balloon_padding_label)
+        advanced_layout.addWidget(self.balloon_shape)
+        self.balloon_padding_label = QLabel("Margen mínimo del globo")
         self.balloon_padding = self._spin(2, 80, " px")
         self.balloon_padding.setToolTip("El programa aumenta este margen en globos grandes o con contornos gruesos para que las letras no toquen el borde.")
-        composition_layout.addWidget(self.balloon_padding)
-        self.optical_center = QCheckBox("Centrado óptico")
-        composition_layout.addWidget(self.optical_center)
+        field_row(advanced_layout, self.balloon_padding_label, self.balloon_padding)
+        self.optical_center = Switch("Centrado óptico")
+        advanced_layout.addWidget(self.optical_center)
         composition_layout.addWidget(self.fit_now)
-        advanced_layout.addWidget(QLabel("INTERLINEADO"))
-        advanced_layout.addWidget(self.spacing)
+        field_row(advanced_layout, "Interlineado", self.spacing)
 
-        advanced_layout.addWidget(QLabel("REGLAS DEL IDIOMA"))
+        advanced_layout.addWidget(QLabel("Reglas del idioma"))
         self.language = QComboBox()
         self.language.addItem("Detectar automáticamente", "auto")
         self.language.addItem("Español", "es")
@@ -244,25 +292,22 @@ class TextOptionsPanel(QScrollArea):
         self.language.addItem("Coreano", "ko")
         self.language.setProperty("kuro_i18n_choices", True)
         advanced_layout.addWidget(self.language)
-        self.hyphenation = QCheckBox("Separar palabras largas con guion")
-        self.orphan_control = QCheckBox("Evitar palabras huérfanas")
-        self.hanging_punctuation = QCheckBox("Puntuación colgante")
+        self.hyphenation = Switch("Separar palabras largas con guion")
+        self.orphan_control = Switch("Evitar palabras huérfanas")
+        self.hanging_punctuation = Switch("Puntuación colgante")
         advanced_layout.addWidget(self.hyphenation)
         advanced_layout.addWidget(self.orphan_control)
         advanced_layout.addWidget(self.hanging_punctuation)
 
-        advanced_layout.addWidget(QLabel("ESCALA MANUAL"))
-        self.auto_scale = QCheckBox("Comprimir antes de reducir")
+        advanced_layout.addWidget(QLabel("Escala manual"))
+        self.auto_scale = Switch("Comprimir antes de reducir")
         self.max_horizontal_compression = self._spin(0, 20, " %")
         self.scale_x = self._spin(50, 200, " %")
         self.scale_y = self._spin(50, 200, " %")
         advanced_layout.addWidget(self.auto_scale)
-        advanced_layout.addWidget(QLabel("COMPRESIÓN MÁXIMA"))
-        advanced_layout.addWidget(self.max_horizontal_compression)
-        advanced_layout.addWidget(QLabel("ESCALA HORIZONTAL"))
-        advanced_layout.addWidget(self.scale_x)
-        advanced_layout.addWidget(QLabel("ESCALA VERTICAL"))
-        advanced_layout.addWidget(self.scale_y)
+        field_row(advanced_layout, "Compresión máxima", self.max_horizontal_compression)
+        field_row(advanced_layout, "Escala horizontal", self.scale_x)
+        field_row(advanced_layout, "Escala vertical", self.scale_y)
 
         self.alignment = QComboBox(); self.alignment.addItem("Izquierda", "left"); self.alignment.addItem("Centro", "center"); self.alignment.addItem("Derecha", "right")
         self.vertical_alignment = QComboBox(); self.vertical_alignment.addItem("Arriba", "top"); self.vertical_alignment.addItem("Centro", "center"); self.vertical_alignment.addItem("Abajo", "bottom")
@@ -270,19 +315,18 @@ class TextOptionsPanel(QScrollArea):
         self.vertical_alignment.setProperty("kuro_i18n_choices", True)
         self.alignment.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.vertical_alignment.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        advanced_layout.addWidget(QLabel("ALINEACIÓN HORIZONTAL"))
-        advanced_layout.addWidget(self.alignment)
-        advanced_layout.addWidget(QLabel("POSICIÓN VERTICAL"))
+        self.alignment_choice = SegmentedChoice(self.alignment)
+        self.alignment_choice.setToolTip("Alineación horizontal")
+        font_layout.addWidget(self.alignment_choice)
+        advanced_layout.addWidget(QLabel("Posición vertical"))
         advanced_layout.addWidget(self.vertical_alignment)
         self.rotation = self._spin(-180, 180, "°")
-        self.vertical = QCheckBox("Texto vertical")
+        self.vertical = Switch("Texto vertical")
         self.vertical.setToolTip("Componer el texto verticalmente")
-        advanced_layout.addWidget(QLabel("ROTACIÓN"))
-        advanced_layout.addWidget(self.rotation)
+        field_row(advanced_layout, "Rotación", self.rotation)
         advanced_layout.addWidget(self.vertical)
         self.margin = self._spin(0, 200, " px")
-        advanced_layout.addWidget(QLabel("MARGEN INTERIOR DE CAJA"))
-        advanced_layout.addWidget(self.margin)
+        field_row(advanced_layout, "Margen interior de caja", self.margin)
         self.overflow_warning = QLabel("⚠ El texto no cabe dentro del globo")
         self.overflow_warning.setObjectName("WarningText")
         self.overflow_warning.setWordWrap(True)
@@ -294,8 +338,11 @@ class TextOptionsPanel(QScrollArea):
         self.stroke = self._spin(0, 20, " px")
         self.stroke.hide()
 
-        self.preset_section = CollapsibleSection("Estilos guardados", False)
-        preset_layout = self.preset_section.body_layout
+        # The built-in styles and the saved ones are the same thing to choose.
+        preset_layout = self.quick_section.body_layout
+        saved_caption = QLabel("Guardados")
+        saved_caption.setObjectName("Caption")
+        preset_layout.addWidget(saved_caption)
         self.preset = QComboBox()
         self.preset.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.preset.addItem("Personalizado")
@@ -305,20 +352,20 @@ class TextOptionsPanel(QScrollArea):
         self.preset_name = QLineEdit()
         self.preset_name.setMinimumWidth(0)
         self.preset_name.setPlaceholderText("Personaje o narrador")
-        save_preset = ModernButton("Guardar", "Primary")
+        save_preset = ModernButton("Guardar", "Accent")
         save_preset.clicked.connect(self._save_preset)
         preset_row.addWidget(self.preset_name, 1)
         preset_row.addWidget(save_preset)
         preset_layout.addLayout(preset_row)
         for section in (
-            self.composition_section, self.font_section, self.advanced_section,
-            self.profile_section, self.preset_section,
+            self.composition_section, self.quick_section, self.advanced_section,
+            self.profile_section,
         ):
             root.addWidget(section)
 
         for section in (
-            self.profile_section, self.font_section, self.composition_section,
-            self.advanced_section, self.preset_section,
+            self.profile_section, self.composition_section,
+            self.advanced_section, self.quick_section,
         ):
             section.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             section.header.setMinimumWidth(0)
@@ -349,7 +396,7 @@ class TextOptionsPanel(QScrollArea):
             self.balloon_padding, self.optical_center, self.language, self.hyphenation,
             self.orphan_control, self.hanging_punctuation, self.auto_scale,
             self.max_horizontal_compression, self.scale_x, self.scale_y,
-            self.alignment, self.vertical_alignment, self.text_color,
+            self.alignment, self.alignment_choice, self.vertical_alignment, self.text_color,
             self.stroke_color, self.stroke, self.margin, self.rotation, self.vertical,
             *self._color_buttons.values(),
         ]
@@ -383,14 +430,25 @@ class TextOptionsPanel(QScrollArea):
             widget.setEnabled(balloon)
         self.auto_scale.setEnabled(balloon)
         self.max_horizontal_compression.setEnabled(balloon and self.auto_scale.isChecked())
-        self.size_label.setText("TAMAÑO MÁXIMO" if self.auto_fit.isChecked() else "TAMAÑO FIJO")
+        self.size_label.setText("Tamaño máximo" if self.auto_fit.isChecked() else "Tamaño fijo")
+        self.size.setToolTip(self.size_label.text())
+        # It is a limit, not the size the letters have now.
+        translator = getattr(QApplication.instance(), "_kuro_ui_translator", None)
+        self.size.setPrefix(translate_text("Máx.", getattr(translator, "language", "es")) + " "
+                            if self.auto_fit.isChecked() and "font_size" not in self._mixed else "")
+        self.size.setSuffix("" if "font_size" in self._mixed else " pt")
+        if "font_size" in self._mixed:
+            self.size.lineEdit().clear()
         if vertical:
             hint = "El texto vertical usa la caja; el ajuste al globo queda en pausa."
         elif balloon:
             hint = "El texto se centra y mantiene distancia del borde detectado."
         else:
             hint = "El texto usa la caja rectangular y su margen interior."
+        # While the size follows the text there is nothing to adjust by hand.
+        self.fit_now.setVisible(not self.auto_fit.isChecked())
         self.layout_hint.setText(hint)
+        self.balloon_fit.setToolTip(hint)
 
     def _apply_quick_preset(self, preset_key: str) -> None:
         if self._loading or self._layer_index < 0:
@@ -400,6 +458,7 @@ class TextOptionsPanel(QScrollArea):
             return
         merged = {**self.values(), **preset}
         self.set_layer(self._layer_index, merged, preset.get("name", "Personalizado"))
+        self._preset_applied = True
         self.style_changed.emit(self.values())
         kind = {"dialogue": "dialogue", "shout": "shout", "narrator": "caption"}.get(preset_key)
         if kind:
@@ -414,23 +473,23 @@ class TextOptionsPanel(QScrollArea):
         field = QSpinBox()
         field.setRange(low, high)
         field.setSuffix(suffix)
-        field.setMinimumHeight(36)
+        field.setMinimumHeight(30)
         field.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         field.setMinimumWidth(0)
         return field
 
-    def _color_control(self, label: str, initial: str, layout: QVBoxLayout) -> QLineEdit:
+    def _color_control(self, label: str, initial: str, layout: QVBoxLayout | QHBoxLayout) -> QLineEdit:
         field = QLineEdit(initial)
         field.hide()
-        short_label = "Texto" if label == "Color del texto" else "Contorno"
-        button = ModernButton(f"{short_label}  {initial}")
+        button = ModernButton(initial, "Swatch")
         button.setToolTip(label)
         button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         button.setMinimumWidth(0)
-        button.setProperty("color_label", short_label)
+        button.setAccessibleName(label)
+        button.setIcon(swatch_icon(initial))
         button.clicked.connect(lambda: self._pick_color(field))
         self._color_buttons[field] = button
-        layout.addWidget(button)
+        layout.addWidget(button, 1)
         return field
 
     def _pick_color(self, field: QLineEdit) -> None:
@@ -444,10 +503,8 @@ class TextOptionsPanel(QScrollArea):
         button = self._color_buttons.get(field)
         if button is None:
             return
-        label = button.property("color_label")
-        button.setText(f"{label}  {value}")
-        swatch = QPixmap(16, 16); swatch.fill(QColor(value)); button.setIcon(QIcon(swatch))
-        button.setStyleSheet("text-align:left;")
+        button.setText(value)
+        button.setIcon(swatch_icon(value))
 
     def set_presets(self, presets: dict[str, dict]) -> None:
         current = self.preset.currentText()
@@ -476,6 +533,8 @@ class TextOptionsPanel(QScrollArea):
         type_index = self.project_type.findData(active_type)
         self.project_type.setCurrentIndex(max(0, type_index))
         self.project_type.setEnabled(not locked)
+        # Once fixed for the chapter there is nothing to choose in there.
+        self.profile_section.setVisible(not (locked and entries))
         self.profile.clear()
         self.profile.addItem("Selecciona un proyecto…", "")
         for project in projects:
@@ -493,7 +552,7 @@ class TextOptionsPanel(QScrollArea):
             role_size = int(role_style.get("font_size", 36))
             role_color = str(role_style.get("text_color", "#111111")).upper()
             self.font_role.addItem(
-                f"{alias}  —  {entry['family']}  ·  {role_size} px  ·  {role_color}",
+                f"{alias}  —  {entry['family']}  ·  {role_size} pt  ·  {role_color}",
                 entry["family"],
             )
             index = self.font_role.count() - 1
@@ -503,13 +562,21 @@ class TextOptionsPanel(QScrollArea):
             self.font_role.setItemData(index, alias, Qt.UserRole + 1)
             self.font_role.setItemData(index, entry.get("file", ""), Qt.UserRole + 2)
             self.font_role.setItemData(index, dict(entry.get("style", {})), Qt.UserRole + 3)
+        self.font_role.setVisible(bool(entries))
+        # What the list of project fonts already offers is not repeated below.
+        offered = {role_of_alias(alias) for alias in entries}
+        for key, button in self._quick_buttons.items():
+            button.setVisible({"narrator": "caption"}.get(key, key) not in offered)
+        self.choose_project_button.setVisible(not entries)
+        self.choose_project_button.setText(
+            "Elegir proyecto de fuentes…" if project_types else "Crear proyecto de fuentes…")
         if active_type and active:
             state = "Fijo para este capítulo" if locked else "Listo para usar"
             self.profile_summary.setText(f"{active_type}  ›  {active}\n{state}")
             self.profile_summary.setProperty("active", True)
             self.profile_hint.setText(
-                "Elige el rol para la capa seleccionada. El proyecto no cambiará durante este capítulo."
-                if locked else "Ahora elige el rol que usará la capa seleccionada."
+                "La fuente de cada caja se elige arriba. El proyecto no cambiará durante este capítulo."
+                if locked else "Ahora elige arriba la fuente de cada caja."
             )
         else:
             self.profile_summary.setText("Sin proyecto tipográfico\nConfigúralo antes de comenzar el capítulo")
@@ -522,8 +589,10 @@ class TextOptionsPanel(QScrollArea):
     def set_layer(self, index: int, style: dict, preset_name: str = "") -> None:
         self._loading = True
         self._layer_index = index
+        self._mixed = set()
         self._set_editing_enabled(True)
         self.layer_label.setText(f"Editando capa {index + 1:02} · los cambios se ven en tiempo real")
+        self.layer_label.hide()
         normalized = TypographyManager.normalized(style)
         select_font_family(self.family, normalized["font_family"])
         self._font_file = str(normalized.get("font_file", ""))
@@ -561,10 +630,39 @@ class TextOptionsPanel(QScrollArea):
         self._update_font_preview(normalized["font_family"])
         self._loading = False
         self._sync_control_state()
+        self._shown_style = self.values()
+        self._preset_applied = False
+
+    def take_changes(self, style: dict) -> dict:
+        """Only what the user changed in the controls since they were last shown.
+
+        With several boxes selected the controls show one of them; writing all
+        of its values gave every box the same font, weight and shape. A preset
+        is a complete look and is applied whole.
+        """
+        whole, self._preset_applied = self._preset_applied, False
+        blank = self._still_mixed()
+        changes = {name: value for name, value in style.items()
+                   if name not in blank and (whole or self._shown_style.get(name) != value)}
+        if not self.previewing:
+            if self._mixed != blank - {"font_file"}:
+                self._mixed = blank - {"font_file"}
+                self._sync_control_state()
+            self._shown_style = {name: value for name, value in style.items() if name not in blank}
+        return changes
+
+    def show_learned(self, text: str, can_apply: bool = True) -> None:
+        self.learned_label.setText(text)
+        self.learned_apply.setVisible(can_apply)
+        self.learned_chapter.setVisible(can_apply)
+        self.learned_ignore.setText("Ignorar" if can_apply else "Quitar")
+        self.learned_row.setVisible(bool(text))
 
     def clear_layer(self) -> None:
         self._layer_index = -1
+        self.show_learned("")
         self.layer_label.setText("Selecciona una capa de texto")
+        self.layer_label.show()
         self._show_quick_preset("")
         self.set_balloon_kind("dialogue", False)
         self._set_editing_enabled(False)
@@ -578,11 +676,52 @@ class TextOptionsPanel(QScrollArea):
             "Usa la fuente asignada a ese tipo en el proyecto."
             if manual else f"Detectado: {names.get(kind, 'Diálogo')} · puedes corregirlo aquí."
         )
+        self.balloon_kind.setToolTip(self.balloon_kind_hint.text())
         self._loading = False
 
     def _emit_balloon_kind(self, *_args) -> None:
         if not self._loading and self._layer_index >= 0:
             self.balloon_kind_selected.emit(str(self.balloon_kind.currentData() or "auto"))
+
+    def _show_project_section(self) -> None:
+        if self.project_type.count() <= 1:
+            self.profile_setup_requested.emit()  # there is nothing to choose from yet
+            return
+        self.profile_section.set_expanded(True)
+        QTimer.singleShot(0, lambda: self._scroll_to(self.profile_section))
+
+    def _scroll_to(self, widget: QWidget) -> None:
+        area = self
+        while area is not None and not (isinstance(area, QScrollArea) and area.isAncestorOf(widget)):
+            area = area.parentWidget()
+        if area is not None:
+            area.ensureWidgetVisible(widget, 0, 12)
+
+    def show_mixed(self, names: set[str]) -> None:
+        """What differs between the chosen boxes is left blank, not shown as if
+        it were the same in all: any choice, also the first, applies."""
+        self._mixed = names & {"font_family", "font_weight", "font_size"}
+        fields = {"font_role": self.font_role, "font_family": self.family, "font_weight": self.weight}
+        for name, field in fields.items():
+            if name in names:
+                field.blockSignals(True)
+                if field.isEditable():
+                    field.lineEdit().setPlaceholderText("Varias fuentes")
+                else:
+                    field.setPlaceholderText("Varias fuentes" if name == "font_role" else "Varios")
+                field.setCurrentIndex(-1)
+                if field.isEditable():
+                    field.setEditText("")
+                field.blockSignals(False)
+        self._sync_control_state()  # the size
+        self._shown_style = {name: value for name, value in self.values().items() if name not in self._still_mixed()}
+
+    def _still_mixed(self) -> set[str]:
+        """The blank ones nobody has filled in yet."""
+        blank = {"font_family": not self.family.currentText().strip(), "font_weight": self.weight.currentIndex() < 0,
+                 "font_size": not self.size.lineEdit().text().strip()}
+        names = {name for name in self._mixed if blank[name]}
+        return names | {"font_file"} if "font_family" in names else names
 
     def set_font_role(self, alias: str) -> None:
         self._loading = True
@@ -715,7 +854,11 @@ class TextOptionsPanel(QScrollArea):
         preview = self.values()
         preview["font_family"] = family
         preview["font_file"] = ""
-        self.style_changed.emit(preview)
+        self.previewing = True
+        try:
+            self.style_changed.emit(preview)
+        finally:
+            self.previewing = False
 
     def _family_editing_finished(self) -> None:
         family = commit_font_combo_text(self.family)
@@ -740,9 +883,9 @@ class TextOptionsPanel(QScrollArea):
             self.project_type_selected.emit(str(self.project_type.currentData() or ""))
 
     def _font_role_changed(self, index: int) -> None:
-        if self._loading:
+        if self._loading or index < 0:
             return
-        if index <= 0:
+        if index == 0:
             self._font_file = ""
             self.font_source_label.setText(f"Fuente manual  ·  {self.family.currentText() or 'Segoe UI'}")
             self.font_source_label.setProperty("profile", False)
@@ -774,12 +917,14 @@ class TextOptionsPanel(QScrollArea):
             self.size.setValue(normalized["font_size"])
             self._set_color(self.text_color, normalized["text_color"])
             self._loading = False
+            self._shown_style = self.values()
             self.font_role_selected.emit(alias, family, file_name, role_style)
 
     def _preset_selected(self, name: str) -> None:
         if self._loading or name not in getattr(self, "_presets", {}):
             return
         self.set_layer(max(0, self._layer_index), self._presets[name], name)
+        self._preset_applied = True
         self.style_changed.emit(self.values())
 
     def _save_preset(self) -> None:
