@@ -187,16 +187,22 @@ def warm_native_image_ops() -> None:
         pass
 
 
-def one_run_at_a_time(session):
-    """DirectML sessions crash the whole process if two threads run them at once.
+_directml_lock = RLock()
 
-    CUDA and CPU sessions accept it, and keep doing so.
+
+def one_run_at_a_time(session):
+    """DirectML crashes the whole process if two threads use it at once.
+
+    That includes two different sessions, so the lock is one for all of them.
+    CUDA and CPU sessions accept it, and keep doing so. Unloading LaMa also
+    breaks a YOLO session of the same process, lock or not: detection and
+    cleaning must stay in separate processes, as the application has them.
     """
     if "DmlExecutionProvider" in (session.get_providers() or []):
-        lock, run = RLock(), session.run
+        run = session.run
 
         def locked_run(*args, **kwargs):
-            with lock:
+            with _directml_lock:
                 return run(*args, **kwargs)
         session.run = locked_run
     return session

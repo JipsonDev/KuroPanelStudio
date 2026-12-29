@@ -40,6 +40,15 @@ def test_directml_never_runs_twice_at_once():
     assert many(one_run_at_a_time(Session("CPUExecutionProvider"))) > 1
 
 
+def test_two_directml_sessions_take_turns():
+    counter = Session("DmlExecutionProvider")
+    first, second = (one_run_at_a_time(SimpleNamespace(get_providers=counter.get_providers, run=counter.run))
+                     for _ in range(2))
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda n: (first, second)[n % 2].run(None, {"image": [0]}), range(8)))
+    assert counter.together == 1
+
+
 def test_several_boxes_go_to_directml_in_batches(tmp_path):
     session = one_run_at_a_time(Session("DmlExecutionProvider", "CPUExecutionProvider"))
     manager = CleaningManager(tmp_path)
