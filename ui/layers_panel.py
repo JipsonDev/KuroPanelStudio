@@ -600,6 +600,7 @@ class LayersPanel(QFrame):
         self.empty_label.setAlignment(Qt.AlignCenter)
         self.empty_label.setWordWrap(True)
         empty_layout.addWidget(self.empty_label)
+        self._original_available, self._busy = True, False
         self.empty_action = ModernButton("Detectar cajas", "Accent", icon_name="scan")
         self.empty_action.setMinimumWidth(0)
         self.empty_action.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
@@ -641,6 +642,11 @@ class LayersPanel(QFrame):
         self.set_source_layers([], {})
         self._wheel_guard = WheelGuard(self)
 
+    def set_busy(self, busy: bool) -> None:
+        """Detecting cannot start while another task runs."""
+        self._busy = bool(busy)
+        self.empty_action.setEnabled(self._original_available and not self._busy)
+
     def set_image_layers(
         self, original_available: bool, clean_available: bool, state: dict | None = None,
         retouch_counts: dict[str, int] | None = None,
@@ -653,7 +659,8 @@ class LayersPanel(QFrame):
         self.original_layer.set_state(
             original_available, original.get("visible", True), original.get("opacity", 100),
         )
-        self.empty_action.setEnabled(original_available)
+        self._original_available = bool(original_available)
+        self.empty_action.setEnabled(self._original_available and not self._busy)
         self.empty_label.setText(
             "Aún no hay cajas de texto" if original_available
             else "Abre una página para detectar texto"

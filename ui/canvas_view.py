@@ -2721,9 +2721,13 @@ class CanvasView(QGraphicsView):
             if generation != self._text_render_generation:
                 self._text_batch_active = False
                 return
-            batch = candidates[:self._text_batch_size]
-            del candidates[:len(batch)]
-            for index in batch:
+            # Laying out one text costs from one to twenty milliseconds: stop
+            # by the clock, so scrolling keeps its frames.
+            deadline = perf_counter() + self.TEXT_FRAME_SECONDS
+            for _ in range(self._text_batch_size):
+                if not candidates or perf_counter() >= deadline:
+                    break
+                index = candidates.pop(0)
                 if not 0 <= index < len(self._text_items) or index >= len(self._regions):
                     continue
                 self.scene.removeItem(self._text_items[index])
@@ -2741,6 +2745,8 @@ class CanvasView(QGraphicsView):
                 ])
 
         render_next()
+
+    TEXT_FRAME_SECONDS = 0.012
 
     def add_text_batched(self, lines: list[str], regions: list[dict]) -> None:
         """Render a heavy page progressively while keeping Qt responsive."""
@@ -2815,9 +2821,11 @@ class CanvasView(QGraphicsView):
             # Balloon segmentation and effects for six boxes in one event used
             # to freeze the window on long pages.
             batch_limit = 1 if first_batch else (2 if heavy_layout else self._text_batch_size)
-            batch = pending[:batch_limit]
-            del pending[:len(batch)]
-            for index in batch:
+            deadline = perf_counter() + self.TEXT_FRAME_SECONDS
+            for _ in range(batch_limit):
+                if not pending or perf_counter() >= deadline:
+                    break
+                index = pending.pop(0)
                 if not 0 <= index < len(self._text_items) or index >= len(regions):
                     continue
                 self.scene.removeItem(self._text_items[index])

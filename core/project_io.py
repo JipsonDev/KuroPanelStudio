@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 import uuid
 import zipfile
 from pathlib import Path
@@ -27,6 +28,26 @@ def _relative_path(path: Path, root: Path | None) -> str | None:
         return path.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
         return None
+
+
+def _encode_patch(patch: dict) -> tuple[bytes | None, bytes]:
+    """PNG files of a patch and of its residue; OpenCV releases the GIL here."""
+    pixels = np.ascontiguousarray(patch["pixels"])
+    mask = patch.get("mask")
+    if mask is not None:
+        rgba = np.dstack((pixels, np.ascontiguousarray(mask))).astype(np.uint8)
+        encoded_pixels = cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGRA)
+    else:
+        encoded_pixels = cv2.cvtColor(pixels, cv2.COLOR_RGB2BGR)
+    success, encoded = cv2.imencode(".png", encoded_pixels)
+    residual = b""
+    residual_mask = patch.get("residual_mask")
+    if success and residual_mask is not None:
+        residual_mask = np.ascontiguousarray(residual_mask, dtype=np.uint8)
+        if residual_mask.ndim == 2 and np.any(residual_mask):
+            residual_success, residual_encoded = cv2.imencode(".png", residual_mask)
+            residual = residual_encoded.tobytes() if residual_success else b""
+    return (encoded.tobytes() if success else None), residual
 
 
 def save_project_bundle(
@@ -65,36 +86,30 @@ def save_project_bundle(
     }
     temporary = destination.with_name(destination.name + ".tmp")
     try:
-        with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as bundle:
+        with ThreadPoolExecutor(max_workers=4) as encoders, zipfile.ZipFile(
+            temporary, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6,
+        ) as bundle:
             if watermark_payload:
                 bundle.writestr("assets/watermark.png", watermark_payload)
             for page_index, page in enumerate(pages):
                 key = page_key(page)
                 patches_meta = []
-                for patch_index, patch in enumerate(clean_results.get(key, {}).get("patches", [])):
+                patches = clean_results.get(key, {}).get("patches", [])
+                for patch_index, (patch, (encoded, residual)) in enumerate(
+                    zip(patches, encoders.map(_encode_patch, patches))
+                ):
                     patch_id = str(patch.get("id") or uuid.uuid4().hex)
                     patch["id"] = patch_id
-                    pixels = np.ascontiguousarray(patch["pixels"])
-                    mask = patch.get("mask")
-                    if mask is not None:
-                        rgba = np.dstack((pixels, np.ascontiguousarray(mask))).astype(np.uint8)
-                        encoded_pixels = cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGRA)
-                    else:
-                        encoded_pixels = cv2.cvtColor(pixels, cv2.COLOR_RGB2BGR)
-                    success, encoded = cv2.imencode(".png", encoded_pixels)
-                    if not success:
+                    if encoded is None:
                         raise RuntimeError(f"No se pudo codificar el parche {patch_index + 1} de {page.name}.")
+                    # A PNG is compressed already: deflating it again took most
+                    # of the time of saving and gave nothing back.
                     asset = f"patches/{page_index:04d}/{patch_id}.png"
-                    bundle.writestr(asset, encoded.tobytes())
+                    bundle.writestr(asset, encoded, zipfile.ZIP_STORED)
                     residual_asset = ""
-                    residual_mask = patch.get("residual_mask")
-                    if residual_mask is not None:
-                        residual_mask = np.ascontiguousarray(residual_mask, dtype=np.uint8)
-                        if residual_mask.ndim == 2 and np.any(residual_mask):
-                            success, residual_encoded = cv2.imencode(".png", residual_mask)
-                            if success:
-                                residual_asset = f"patches/{page_index:04d}/{patch_id}-residual.png"
-                                bundle.writestr(residual_asset, residual_encoded.tobytes())
+                    if residual:
+                        residual_asset = f"patches/{page_index:04d}/{patch_id}-residual.png"
+                        bundle.writestr(residual_asset, residual, zipfile.ZIP_STORED)
                     patches_meta.append({
                         "id": patch_id,
                         "x": int(patch["x"]),
@@ -143,7 +158,7 @@ def _local_file(path: Path) -> bool:
 
 
 def load_project_bundle(source: Path) -> dict:
-    with zipfile.ZipFile(source, "r") as bundle:
+    with ThreadPoolExecutor(max_workers=4) as decoders, zipfile.ZipFile(source, "r") as bundle:
         manifest = json.loads(bundle.read("project.json").decode("utf-8"))
         if int(manifest.get("version", 0)) > PROJECT_VERSION:
             raise RuntimeError("El proyecto fue creado con una versión más reciente del editor.")
@@ -181,9 +196,12 @@ def load_project_bundle(source: Path) -> dict:
             page_texts[key] = str(page_data.get("text", ""))
             page_styles[key] = dict(page_data.get("styles", {}))
             patches = []
-            for patch_data in page_data.get("patches", []):
-                encoded = np.frombuffer(bundle.read(patch_data["asset"]), dtype=np.uint8)
-                decoded = cv2.imdecode(encoded, cv2.IMREAD_UNCHANGED)
+            patches_data = page_data.get("patches", [])
+            images = decoders.map(
+                lambda encoded: cv2.imdecode(np.frombuffer(encoded, dtype=np.uint8), cv2.IMREAD_UNCHANGED),
+                [bundle.read(patch_data["asset"]) for patch_data in patches_data],
+            )
+            for patch_data, decoded in zip(patches_data, images):
                 if decoded is None:
                     raise RuntimeError(f"El parche {patch_data['asset']} está dañado.")
                 patch = {

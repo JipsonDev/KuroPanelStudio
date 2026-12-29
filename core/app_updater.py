@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-import requests
+from core.ocr_manager import requests
 
 
 OWNER = "JipsonDev"

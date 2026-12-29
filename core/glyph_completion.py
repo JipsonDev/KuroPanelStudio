@@ -2,6 +2,8 @@
 import cv2
 import numpy as np
 
+from core.channel_ops import channels_max, channels_min, channels_norm
+
 
 def complete_soft_text_halos(rgb, mask, selection):
     """Complete faint fringes immediately beside confirmed ink on flat colour.
@@ -24,7 +26,7 @@ def complete_soft_text_halos(rgb, mask, selection):
     if np.count_nonzero(background_pixels) < max(96, np.count_nonzero(selected) * .15):
         return mask
     background = np.median(image[background_pixels], axis=0)
-    difference = np.max(np.abs(image - background), axis=2)
+    difference = channels_max(np.abs(image - background))
     # A real flat-colour peak, rather than a broad gradient or screentone.
     if np.mean(difference[background_pixels] <= 3) < .68:
         return mask
@@ -88,7 +90,7 @@ def complete_outlined_lettering(rgb, mask, selection):
         return mask
     masked = mask > 0
     additions = np.zeros_like(mask)
-    polarities = (rgb.max(axis=2) <= 70, rgb.min(axis=2) >= 215)
+    polarities = (channels_max(rgb) <= 70, channels_min(rgb) >= 215)
     for polarity in polarities:
         count, labels, stats, _ = cv2.connectedComponentsWithStats(polarity.astype(np.uint8), 8)
         for label in np.unique(labels[masked]):
@@ -144,7 +146,7 @@ def cover_lettering_halo(rgb, mask, selection):
     pixels = rgb.astype(np.int16)
     for band, tolerance in ((ring, 26), (inner, 12)):
         halo = np.median(pixels[band], axis=0)
-        alike = np.max(np.abs(pixels - halo), axis=2) <= tolerance
+        alike = channels_max(np.abs(pixels - halo)) <= tolerance
         if np.mean(alike[band]) >= .6 and np.mean(alike[far]) <= .3:
             break
     else:
@@ -177,10 +179,10 @@ def spare_coloured_ornaments(rgb, mask, selection):
     if np.count_nonzero(ring) < 16:
         return mask
     background = np.median(pixels[ring], axis=0)
-    ink = masked & (np.max(np.abs(pixels - background), axis=2) > 60)
+    ink = masked & (channels_max(np.abs(pixels - background)) > 60)
     if np.count_nonzero(ink) < 40:
         return mask
-    chroma = pixels.max(axis=2) - pixels.min(axis=2)
+    chroma = channels_max(pixels) - channels_min(pixels)
     dominant = np.median(pixels[ink], axis=0)
     if dominant.max() - dominant.min() >= 40:
         return mask
@@ -226,7 +228,7 @@ def complete_boundary_glyphs(rgb, mask, selection, locator=None):
     height, width = selection.shape
     x1, y1 = max(0, x - pad), max(0, y - pad)
     x2, y2 = min(width, x + w + pad), min(height, y + h + pad)
-    distance = np.linalg.norm(rgb.astype(np.float32) - background, axis=2)
+    distance = channels_norm(rgb.astype(np.float32) - background)
     ink = np.where(distance > 22, 255, 0).astype(np.uint8)
     count, labels, stats, _ = cv2.connectedComponentsWithStats(ink, 8)
     reference = mask if locator is None else cv2.bitwise_or(mask, locator)
@@ -291,7 +293,7 @@ def complete_anchored_glyph_fragments(rgb, mask, selection):
     background = np.median(samples, axis=0)
     if np.mean(np.max(np.abs(samples - background), axis=1) <= 10) < .68:
         return mask
-    difference = np.max(np.abs(rgb.astype(np.float32) - background), axis=2)
+    difference = channels_max(np.abs(rgb.astype(np.float32) - background))
     dark = (difference > 12).astype(np.uint8)
     count, labels, stats, _ = cv2.connectedComponentsWithStats(dark, 8)
     additions = np.zeros_like(mask)

@@ -225,6 +225,25 @@ def adaptive_gpu_batch(free_vram_mb: int | float | None) -> tuple[int, int]:
     return 8, 10_000_000
 
 
+class RecentValue(Generic[T]):
+    """Keep a slow reading for a few seconds.
+
+    ``nvidia-smi`` starts a process each time, and one page asked for the free
+    memory in detection, in the text mask and in every LaMa batch.
+    """
+
+    def __init__(self, seconds: float = 10.0) -> None:
+        self._seconds = seconds
+        self._value: T | None = None
+        self._expires = 0.0
+
+    def get(self, read) -> T | None:
+        if perf_counter() >= self._expires:
+            self._value = read()
+            self._expires = perf_counter() + self._seconds
+        return self._value
+
+
 def cuda_memory_mb() -> tuple[int, int] | None:
     """Return CUDA free/total MiB without reserving new GPU memory."""
     # Query the driver first. Importing PyTorch only to ask for two integers

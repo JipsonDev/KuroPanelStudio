@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.workflow_status import page_workflow_status
+from ui.motion import gliding
 from ui.widgets.controls import (
     CollapsibleSection, ElidedText, EmptyFilter, LinkedRow, ModernButton, PanelHeading, Switch, restyle,
 )
@@ -540,7 +541,8 @@ class ScriptPanel(QScrollArea):
             is_match = (rid == self._active_region_id)
             card.set_active(is_match)
             if is_match:
-                self.ensureWidgetVisible(card)
+                with gliding(self.verticalScrollBar()):
+                    self.ensureWidgetVisible(card)
 
     def update_region_text(self, region_id: str, text: str) -> None:
         card = self._cards.get(str(region_id))

@@ -9,6 +9,8 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+from core.channel_ops import channels_max
+
 
 def protect_flat_balloon_border(
     rgb: np.ndarray, mask: np.ndarray, selection: np.ndarray, colour,
@@ -25,7 +27,7 @@ def protect_flat_balloon_border(
     masked = int(np.count_nonzero(mask))
     if not masked or not np.any(selection):
         return mask
-    difference = np.max(np.abs(rgb.astype(np.int16) - np.asarray(colour, np.int16)), axis=2)
+    difference = channels_max(np.abs(rgb.astype(np.int16) - np.asarray(colour, np.int16)))
     foreground = np.where(difference > 12, 255, 0).astype(np.uint8)
     scale = min(mask.shape)
     gap_size = max(5, min(41, int(round(scale * .045)) | 1))
@@ -154,7 +156,7 @@ def colour_connected_balloon_mask(rgb: np.ndarray, selection: np.ndarray):
         if histogram[code] < max(32, samples.shape[0] * .1):
             continue
         colour = np.median(samples[codes == code], axis=0)
-        difference = np.max(np.abs(rgb.astype(np.int16) - colour), axis=2)
+        difference = channels_max(np.abs(rgb.astype(np.int16) - colour))
         # ATN Grow tolerance = 3. Keep tiny antialiasing holes for reconstruction.
         background = np.where(difference <= 3, 255, 0).astype(np.uint8)
         count, labels, stats, _ = cv2.connectedComponentsWithStats(background, 8)
@@ -197,7 +199,7 @@ def colour_connected_balloon_mask(rgb: np.ndarray, selection: np.ndarray):
             beyond = cv2.subtract(cv2.dilate(full, np.ones((13, 13), np.uint8)),
                                   cv2.dilate(full, np.ones((7, 7), np.uint8))) > 0
             ring_colour = np.median(rgb[beyond if np.any(beyond) else ring].astype(np.int16), axis=0)
-            if np.mean(np.max(np.abs(samples.astype(np.int16) - ring_colour), axis=1) <= 8) >= .35:
+            if np.mean(channels_max(np.abs(samples.astype(np.int16) - ring_colour)) <= 8) >= .35:
                 continue
             local_diff = difference[y:y+h, x:x+w]
             # A glyph touching the outline is a concavity of the background,
@@ -218,23 +220,24 @@ def colour_connected_balloon_mask(rgb: np.ndarray, selection: np.ndarray):
             allowed = allowed[y:y+h, x:x+w] > 0
             for item in range(1, n):
                 hx, hy, hw, hh, pixels = (int(v) for v in hole_stats[item])
-                component_pixels = hole_labels == item
                 if pixels < 2 or pixels > interior_area * .2:
                     continue
-                in_pocket = np.count_nonzero(component_pixels & (pockets > 0)) >= pixels * .5
+                area_of_hole = np.s_[hy:hy+hh, hx:hx+hw]
+                component_pixels = hole_labels[area_of_hole] == item
+                in_pocket = np.count_nonzero(component_pixels & (pockets[area_of_hole] > 0)) >= pixels * .5
                 if not in_pocket:
-                    near_contour = np.count_nonzero(component_pixels & (inner_distance < 2.5))
+                    near_contour = np.count_nonzero(component_pixels & (inner_distance[area_of_hole] < 2.5))
                     # An enclosed island is separated from the outline by real
                     # background. Skip specks and slivers hugging the contour,
                     # but keep a glyph that merely sits close to it.
                     if near_contour and (min(hw, hh) < 6 or near_contour > pixels * .15):
                         continue
-                if np.count_nonzero(component_pixels & allowed) < pixels * .95:
+                if np.count_nonzero(component_pixels & allowed[area_of_hole]) < pixels * .95:
                     continue
                 # Reject line-art spanning much of the balloon.
                 if (hw > w * .7 and hh < 6) or (hh > h * .7 and hw < 6):
                     continue
-                text[component_pixels] = 255
+                text[area_of_hole][component_pixels] = 255
             if not np.any(text) or np.count_nonzero(text) > interior_area * .35:
                 continue
             # A feather on bare ink leaves grey fringes. First cover the full

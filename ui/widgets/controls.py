@@ -70,6 +70,12 @@ class ButtonFeedback:
         self._ripple = value
         self.update()
 
+    def pulse(self) -> None:
+        """The same wave for a shortcut: the key answers on its button."""
+        if self.isVisible():
+            self._touch = QPointF(self.rect().center())
+            animate(self, "ripple", 1.0, 0.0, 220, self._set_ripple)
+
     def focusInEvent(self, event) -> None:
         if event.reason() not in _RETURNING_FOCUS:
             self._ring = event.reason() in _KEYBOARD_FOCUS
@@ -986,13 +992,17 @@ class ToastNotification(QFrame):
         self.setFixedHeight(max(44, self.heightForWidth(width)))
 
     def place(self, x: int, y: int) -> None:
-        self._home = (int(x), int(y))
+        here, self._home = self.y(), (int(x), int(y))
+        if self.isVisible() and here != self._home[1] + self._offset:
+            # A neighbour came or went: slide there from where it is now.
+            animate(self, "enter", here - self._home[1], 0.0, 160, self._shift)
+        else:
+            self.move(self._home[0], self._home[1] + self._offset)
+
+    def _shift(self, value: float) -> None:
+        self._offset = int(round(value))
         self.move(self._home[0], self._home[1] + self._offset)
 
     def enter(self) -> None:
         """Rise into place; the layout may move it meanwhile."""
-        def draw(value: float) -> None:
-            self._offset = int(round(value))
-            self.move(self._home[0], self._home[1] + self._offset)
-
-        animate(self, "enter", 12.0, 0.0, 160, draw)
+        animate(self, "enter", 12.0, 0.0, 160, self._shift)

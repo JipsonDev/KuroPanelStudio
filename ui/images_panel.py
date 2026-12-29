@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QHBoxLayout
 from core.image_manager import ImageManager
 from core.project_manager import Page
 from ui.theme import color
-from ui.motion import animate
+from ui.motion import animate, gliding
 from ui.widgets.controls import EmptyFilter, ModernButton, StatusBadge, restyle
 from ui.widgets.icons import icon
 
@@ -28,7 +28,8 @@ class ProjectImageList(QListWidget):
 
     def setCurrentRow(self, source_index: int) -> None:
         # MainWindow works in chapter order even when this view is reversed.
-        super().setCurrentRow(self.source_to_row.get(source_index, source_index))
+        with gliding(self.verticalScrollBar()):
+            super().setCurrentRow(self.source_to_row.get(source_index, source_index))
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -110,7 +111,15 @@ class PageThumbnail(QLabel):
     """The picture of a page: dimmed, lit under the pointer, outlined if current."""
 
     _light = 0.0
+    _cover = 0.0
     current = False
+
+    def arrive(self) -> None:
+        """The picture clears over its empty frame instead of popping in."""
+        def draw(value: float) -> None:
+            self._cover = value
+            self.update()
+        animate(self, "cover", 1.0 if self.isVisible() else 0.0, 0.0, 160, draw)
 
     def set_lit(self, lit: bool) -> None:
         def draw(value: float) -> None:
@@ -125,6 +134,12 @@ class PageThumbnail(QLabel):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         area = QRectF(self.rect())
+        if self._cover:
+            veil = QColor(color("bg3"))
+            veil.setAlphaF(self._cover)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(veil)
+            painter.drawRoundedRect(area, 4, 4)
         if self._light and not self.current:
             # The page comes a little closer, inside its own frame.
             shape = QPainterPath()
@@ -195,6 +210,7 @@ class ImageListItem(QWidget):
             badge.setAccessibleName(tooltip)
             badge.setObjectName("PageStatusBadge")
             badge.setProperty("done", False)
+            badge.setProperty("error", False)
             if key == "error":
                 # Not only a colour: a mark on the corner of the picture.
                 badge.setText("!")
@@ -271,8 +287,11 @@ class ImageListItem(QWidget):
         painter.setClipPath(shape)
         painter.drawPixmap(QPointF((size.width() - filled.width() / scale) / 2, 0), filled)
         painter.end()
+        first = not self.thumbnail.property("loaded")
         self.thumbnail.setProperty("loaded", True)
         self.thumbnail.setPixmap(picture)
+        if first:
+            self.thumbnail.arrive()
 
     def set_status(self, status: dict[str, bool | str]) -> None:
         state = tuple(bool(status.get(key, False)) for key in self.status_badges)
@@ -319,7 +338,7 @@ class ImagesPanel(QFrame):
         controls = QWidget()
         self._controls = controls
         outer.addWidget(controls)
-        layout = QVBoxLayout(controls); layout.setContentsMargins(12, 8, 6, 6); layout.setSpacing(6)
+        layout = QVBoxLayout(controls); layout.setContentsMargins(8, 8, 8, 6); layout.setSpacing(6)
         self.title = QLabel(f"Páginas ({len(pages)})")
         self.title.setObjectName("PagesHeading")
         heading = QHBoxLayout(); heading.setSpacing(6)
@@ -363,7 +382,7 @@ class ImagesPanel(QFrame):
         self._filter_row = QWidget(); self._filter_row.setLayout(filters)
         layout.addWidget(self._filter_row)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Buscar página…")
+        self.search.setPlaceholderText("Buscar…")
         self.search.setAccessibleName("Buscar página")
         self.search.textChanged.connect(self._filter_edited)
         layout.addWidget(self.search)
@@ -406,10 +425,19 @@ class ImagesPanel(QFrame):
         self._thumbnail_timer.setSingleShot(True)
         self._thumbnail_timer.timeout.connect(self.request_visible_thumbnails)
         self._reverse = False
+        self._status_paths: list = []
+        self._cards_pending: deque[int] = deque()
+        self._card_timer = QTimer(self)
+        self._card_timer.setSingleShot(True)
+        self._card_timer.timeout.connect(lambda: self._build_cards(3))
         self._arrange()
         self.refresh_pages(pages)
 
     def refresh_pages(self, pages: list[Page]) -> None:
+        if [page.path for page in pages] != self._status_paths:
+            # The marks of one chapter say nothing about another.
+            self._statuses = []
+        self._status_paths = [page.path for page in pages]
         self.pages = pages
         self._show_title()
         if pages and pages[0].path:
@@ -426,15 +454,14 @@ class ImagesPanel(QFrame):
         if self._reverse:
             self._display_to_source.reverse()
         self.list.source_to_row = {source: row for row, source in enumerate(self._display_to_source)}
-        for index in self._display_to_source:
-            page = pages[index]
+        for _index in self._display_to_source:
             item = QListWidgetItem()
-            widget = ImageListItem(page)
-            widget.set_short(self._short)
-            widget.more.clicked.connect(lambda _, row=index: self._show_row_menu(row))
             item.setSizeHint(self._cell())
             self.list.addItem(item)
-            self.list.setItemWidget(item, widget)
+        # A card takes some milliseconds: the first screens now, the rest
+        # between events, so a long chapter opens without freezing.
+        self._cards_pending = deque(self._display_to_source)
+        self._build_cards(self.FIRST_CARDS)
         if pages:
             self.list.setCurrentRow(0)
             self.list.scrollToItem(self.list.item(self.list.currentRow()))
@@ -442,6 +469,24 @@ class ImagesPanel(QFrame):
         self._mark_current(self.list.currentRow())
         self._apply_filter()
         self._arrange()
+
+    FIRST_CARDS = 24
+
+    def _build_cards(self, amount: int) -> None:
+        for _ in range(min(amount, len(self._cards_pending))):
+            self._build_card(self._cards_pending.popleft())
+        if self._cards_pending:
+            self._card_timer.start(0)
+
+    def _build_card(self, index: int) -> None:
+        row = self.list.source_to_row[index]
+        widget = ImageListItem(self.pages[index])
+        widget.set_short(self._short)
+        widget.more.clicked.connect(lambda _, row=index: self._show_row_menu(row))
+        if index < len(self._statuses):
+            widget.set_status(self._statuses[index])
+        self.list.setItemWidget(self.list.item(row), widget)
+        widget.set_current(row == self.list.currentRow())
 
     def _mark_current(self, row: int) -> None:
         for index in range(self.list.count()):
@@ -467,6 +512,9 @@ class ImagesPanel(QFrame):
             index = self._thumbnail_candidates.popleft()
             if index in self._loaded_thumbnails:
                 continue
+            if index in self._cards_pending:  # scrolled there before its turn
+                self._cards_pending.remove(index)
+                self._build_card(index)
             self._loaded_thumbnails.add(index)
             page = self.pages[index]
             if page.path:
@@ -602,9 +650,9 @@ class ImagesPanel(QFrame):
         for row in range(self.list.count()):
             item = self.list.item(row)
             widget = self.list.itemWidget(item)
+            item.setSizeHint(cell)  # its card may still be waiting to be built
             if isinstance(widget, ImageListItem):
                 widget.set_short(self._short)
-                item.setSizeHint(cell)
         if self.list.currentItem() is not None:
             QTimer.singleShot(0, self, lambda: self.list.scrollToItem(self.list.currentItem())
                               if self.list.currentItem() is not None else None)

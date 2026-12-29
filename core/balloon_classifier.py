@@ -4,6 +4,8 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+from core.channel_ops import channels_min
+
 from core.balloon_geometry import enclosed_balloon_mask
 from core.balloon_typesetter import balloon_search_rect
 
@@ -41,7 +43,7 @@ def is_sound_effect(rgb: np.ndarray) -> bool:
         rgb = cv2.resize(rgb, (max(1, round(rgb.shape[1] * scale)), max(1, round(rgb.shape[0] * scale))),
                          interpolation=cv2.INTER_AREA)
     hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
-    white = rgb.min(axis=2) > 220
+    white = channels_min(rgb) > 220
     fill = (hsv[..., 1] > 110) & (hsv[..., 2] > 50)
     if fill.mean() < .10 or not .04 <= white.mean() <= .5:
         return False

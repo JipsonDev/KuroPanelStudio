@@ -12,9 +12,10 @@ from time import monotonic
 import numpy as np
 from PIL import Image
 
+from core.channel_ops import channels_max
 from core.model_paths import ModelPaths
 from core.performance_manager import (
-    adaptive_gpu_batch, cuda_memory_mb, normalize_device_mode, one_run_at_a_time,
+    RecentValue, adaptive_gpu_batch, cuda_memory_mb, normalize_device_mode, one_run_at_a_time,
     preload_onnx_cuda, register_cuda_dll_directories,
 )
 from core.psd_manager import load_source_image, state_signature
@@ -176,6 +177,7 @@ class DetectionManager:
 
     def __init__(self, models_root: Path, confidence: float = 0.25, tile_height: int = 2000, tile_overlap: int = 300) -> None:
         self.paths = ModelPaths(models_root)
+        self._gpu_memory: RecentValue = RecentValue()
         self.confidence = confidence
         self.tile_height = tile_height
         self.tile_overlap = tile_overlap
@@ -332,7 +334,7 @@ class DetectionManager:
                 ThreadPoolExecutor(max_workers=1) as geometry_pool:
             width, height = image.size
             starts = self._tile_starts(height, self.tile_height, self.tile_overlap)
-            memory = cuda_memory_mb() if self._device != "cpu" else None
+            memory = self._gpu_memory.get(cuda_memory_mb) if self._device != "cpu" else None
             if isinstance(model, _OnnxTextDetector):
                 if memory:
                     batch_limit = adaptive_gpu_batch(memory[0])[0]
@@ -459,7 +461,7 @@ class DetectionManager:
         crop = np.asarray(image.crop((candidate.x, candidate.y, candidate.x + candidate.width,
                                       candidate.y + candidate.height)).convert("RGB"))
         background = np.median(crop.reshape(-1, 3), axis=0)
-        return bool(np.mean(np.max(np.abs(crop.astype(np.float32) - background), axis=2) <= 10) >= .65)
+        return bool(np.mean(channels_max(np.abs(crop.astype(np.float32) - background)) <= 10) >= .65)
 
     @staticmethod
     def _drop_seam_fragments(regions: list[TextRegion], cut_by_seam: set[int]) -> list[TextRegion]:
@@ -534,7 +536,7 @@ class DetectionManager:
                               interpolation=cv2.INTER_AREA)
             height, width = crop.shape[:2]
         background = np.median(crop.reshape(-1, 3), axis=0)
-        difference = np.max(np.abs(crop.astype(np.int16) - background), axis=2)
+        difference = channels_max(np.abs(crop.astype(np.int16) - background))
         if np.mean(difference <= 12) < .55:
             return False
         ink = (difference > 60).astype(np.uint8)

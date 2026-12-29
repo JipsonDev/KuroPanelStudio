@@ -58,6 +58,16 @@ class TaskProgress(QFrame):
         self.timer = QTimer(self)
         self.timer.setInterval(250)
         self.timer.timeout.connect(self._tick)
+        # What went well leaves by itself; a warning or an error waits to be read.
+        self._leave = QTimer(self)
+        self._leave.setSingleShot(True)
+        self._leave.setInterval(1600)
+        self._leave.timeout.connect(self.hide)
+        # Something this short needs no bar: it only pushed the page down and up.
+        self._arrive = QTimer(self)
+        self._arrive.setSingleShot(True)
+        self._arrive.setInterval(300)
+        self._arrive.timeout.connect(self.show)
         self._text = ""
         self._error = ""
         self._explanation = ""
@@ -69,6 +79,7 @@ class TaskProgress(QFrame):
         self.hide()
 
     def start(self, title: str, stage: str = "", owner: str = "foreground"):
+        self._leave.stop()
         self._owner = owner
         self._title = title.removesuffix(" completado")
         self._stage = stage or "Preparando…"
@@ -88,7 +99,11 @@ class TaskProgress(QFrame):
         self.bar.setRange(0, 0)
         self._tick()
         self.timer.start()
-        self.show()
+        if owner.startswith("folder:") and self.isHidden():
+            self._arrive.start()
+        else:
+            self._arrive.stop()
+            self.show()
         self.active_changed.emit(True)
 
     def update_progress(self, value: int, owner: str = "foreground"):
@@ -161,6 +176,12 @@ class TaskProgress(QFrame):
         self._owner = None
         self._set_state(state)
         self._refresh_label()
+        waiting = self._arrive.isActive()
+        self._arrive.stop()
+        if state == "done":
+            self._leave.start()
+        elif waiting:
+            self.show()
         self.active_changed.emit(False)
 
     def _set_state(self, state: str) -> None:

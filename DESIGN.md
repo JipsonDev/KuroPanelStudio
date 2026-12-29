@@ -81,6 +81,10 @@ No se escriben colores sueltos en los paneles.
 | Interruptor | 120 ms | confirma el cambio |
 | Abrir una sección | 140 ms | de dónde sale el contenido |
 | Entrada de un aviso | 160 ms | se nota sin destellos |
+| Avisos que se recolocan | 160 ms | cuál se fue |
+| Llegada de una miniatura | 160 ms | la página ya cargó |
+| Lista que viaja a otra página o caja | 180 ms | no perder el sitio; la rueda la detiene |
+| Botón de Deshacer o Rehacer con el teclado | 220 ms | la tecla llegó, sin aviso encima |
 | Barra de progreso | 200 ms | sin saltos |
 | Paso completado en una página | 240 ms | qué página terminó |
 | Guardar y copiar | marca durante 1,2 s | confirma la acción |
@@ -89,8 +93,8 @@ No se escriben colores sueltos en los paneles.
 
 Nunca se anima el lienzo, el zoom, el cambio de página, las cajas, los
 pinceles, el tamaño de los paneles, los errores ni lo que se cierra. Se apaga
-con los efectos de animación de Windows desactivados, con el perfil de bajo
-consumo y en las pruebas (`KUROPANEL_MOTION=1` o `0` lo fuerza).
+con los efectos de animación de Windows desactivados, si se elige el perfil
+de bajo consumo (no cuando lo asigna «Automático») y en las pruebas (`KUROPANEL_MOTION=1` o `0` lo fuerza).
 
 ## Un lugar por acción
 
