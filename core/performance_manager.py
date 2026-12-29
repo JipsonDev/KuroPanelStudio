@@ -58,6 +58,10 @@ def register_cuda_dll_directories(*extra_directories: Path) -> tuple[str, ...]:
 
 def preload_onnx_cuda(ort_module, *extra_directories: Path) -> bool:
     """Load CUDA/cuDNN through ONNX Runtime's supported preload API."""
+    # An update can leave the CUDA libraries of an older edition behind: over a
+    # gigabyte that this runtime would load for nothing.
+    if "CUDAExecutionProvider" not in ort_module.get_available_providers():
+        return False
     registered = register_cuda_dll_directories(*extra_directories)
     preload = getattr(ort_module, "preload_dlls", None)
     for directory in registered:
@@ -181,6 +185,27 @@ def warm_native_image_ops() -> None:
         cv2.connectedComponentsWithStats(np.full((32, 32), 255, np.uint8), 8)
     except (ImportError, AttributeError, RuntimeError):
         pass
+
+
+_directml_lock = RLock()
+
+
+def one_run_at_a_time(session):
+    """DirectML crashes the whole process if two threads use it at once.
+
+    That includes two different sessions, so the lock is one for all of them.
+    CUDA and CPU sessions accept it, and keep doing so. Unloading LaMa also
+    breaks a YOLO session of the same process, lock or not: detection and
+    cleaning must stay in separate processes, as the application has them.
+    """
+    if "DmlExecutionProvider" in (session.get_providers() or []):
+        run = session.run
+
+        def locked_run(*args, **kwargs):
+            with _directml_lock:
+                return run(*args, **kwargs)
+        session.run = locked_run
+    return session
 
 
 def adaptive_gpu_batch(free_vram_mb: int | float | None) -> tuple[int, int]:

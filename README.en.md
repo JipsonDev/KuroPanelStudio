@@ -11,15 +11,16 @@
 Desktop editor for OCR, translation, cleaning and typesetting of manhua, manhwa
 and manga. Built with Python, PySide6, OpenCV and ONNX Runtime.
 
-**Version 0.3.1** brings a dark interface with Text, Effects and Layers in view,
+**Version 0.3.2** brings a dark interface with Text, Effects and Layers in view,
 boxes that keep their layout when resized, and learning from your translation,
 typesetting and cleaning corrections.
 
-[Download the Windows x64 installer](https://github.com/JipsonDev/KuroPanelStudio/releases/download/v0.3.1/KuroPanelStudio-Setup-0.3.1-Windows-x64.exe)
+[Download the Windows x64 installer](https://github.com/JipsonDev/KuroPanelStudio/releases/download/v0.3.2/KuroPanelStudio-Setup-0.3.2-Windows-x64.exe)
 · [Latest release](https://github.com/JipsonDev/KuroPanelStudio/releases/latest)
 · [Changelog (Spanish)](CHANGELOG.md)
 
-The installer bundles the local models and runs on CPU. You don't need to
+The installer bundles the local models and uses your graphics card (NVIDIA, AMD
+or Intel with DirectX 12), or the CPU without one. You don't need to
 install Python. API-based OCR and translation require credentials from the
 provider you configure.
 
@@ -157,7 +158,7 @@ public posts, make sure you have the necessary rights.
   tested with Python 3.14.
 - 8 GB of RAM minimum; 16 GB or more recommended for long strips.
 - About 4 GB of free space for environment, models and caches.
-- Optional NVIDIA GPU. CPU mode remains available without CUDA.
+- Optional DirectX 12 graphics card: cleaning and detection are much faster.
 - Git LFS to download the models stored in the repository.
 
 ## Installing on Windows with the `.exe` installer (recommended)
@@ -274,14 +275,14 @@ failures including OS, hardware, steps and a sample you can legally share.
 ## Building for Windows
 
 ```powershell
-.\build_windows.ps1 -Version 0.3.1          # installable app
+.\build_windows.ps1 -Version 0.3.2          # installable app
 .\build_windows_compact.ps1                  # compact CPU-first edition
-.\build_installer.ps1 -Version 0.3.1        # x64 installer with Inno Setup 6
+.\build_installer.ps1 -Version 0.3.2        # x64 installer with Inno Setup 6
 ```
 
-The GitHub installer is generated in `github-release/KuroPanelStudio-v0.3.1/`.
+The GitHub installer is generated in `github-release/KuroPanelStudio-v0.3.2/`.
 Use `-LocalOnly` in both commands to build a local installer in
-`local-builds/KuroPanelStudio-v0.3.1/`. On GitHub, pushing a `vX.Y.Z` tag
+`local-builds/KuroPanelStudio-v0.3.2/`. On GitHub, pushing a `vX.Y.Z` tag
 starts the Windows workflow that tests, builds and attaches the installer and
 release notes to the Release.
 

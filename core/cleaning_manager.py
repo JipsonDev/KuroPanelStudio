@@ -34,7 +34,7 @@ from core.ai_text_mask import (
 # outlined sound effect over artwork (only its outline is the fill colour).
 MIN_PAPER_AROUND_LETTERS = 0.75
 from core.performance_manager import (
-    adaptive_gpu_batch, cuda_memory_mb, normalize_device_mode,
+    adaptive_gpu_batch, cuda_memory_mb, normalize_device_mode, one_run_at_a_time,
     preload_onnx_cuda, register_cuda_dll_directories,
 )
 from core.psd_manager import load_source_image, state_signature
@@ -323,13 +323,14 @@ class CleaningManager:
                 providers.insert(0, ("DmlExecutionProvider", {"device_id": 0, "enable_dynamic_graph_fusion": "1"}))
         if not providers or providers[0] == "CPUExecutionProvider":
             options.enable_mem_pattern = True
-        session = ort.InferenceSession(str(model_path), sess_options=options, providers=providers)
+        session = one_run_at_a_time(ort.InferenceSession(
+            str(model_path), sess_options=options, providers=providers))
         self.provider_name = session.get_providers()[0]
         active = session.get_providers()
         self.runtime_label = (
             "GPU CUDA + respaldo CPU"
             if active and active[0] == "CUDAExecutionProvider"
-            else "GPU DirectML (AMD/Intel) + respaldo CPU"
+            else "GPU DirectML + respaldo CPU"
             if active and active[0] == "DmlExecutionProvider"
             else "CPU optimizada · núcleos físicos"
         )
@@ -874,7 +875,8 @@ class CleaningManager:
 
         session = self._get_lama_session()
         providers = session.get_providers() or []
-        gpu = bool(any(p in ("CUDAExecutionProvider", "TensorrtExecutionProvider") for p in providers))
+        gpu = any(provider in ("CUDAExecutionProvider", "TensorrtExecutionProvider", "DmlExecutionProvider")
+                  for provider in providers)
         if not gpu:
             # ORT's CPU batch path did not improve this model. Two concurrent
             # runs reduce multi-box latency.

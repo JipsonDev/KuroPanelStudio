@@ -8,4 +8,6 @@ numpy>=1.26
 opencv-python>=4.10
 requests>=2.31
 pyphen>=0.16
-onnxruntime>=1.19
+# DirectML uses any DirectX 12 graphics card, and the CPU where there is none.
+# Never install it together with onnxruntime or onnxruntime-gpu.
+onnxruntime-directml>=1.24,<1.25
