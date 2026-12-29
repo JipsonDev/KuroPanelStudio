@@ -1,6 +1,6 @@
 param(
     [ValidatePattern('^\d+\.\d+\.\d+$')]
-    [string]$Version = "0.3.1",
+    [string]$Version = "0.3.2",
     [switch]$LocalOnly,
     # Carpeta con paginas de muestra para calibrar la copia INT8 (mas rapida
     # en CPU) del modelo de mascara de texto. Sin ella solo se genera FP32.
@@ -59,6 +59,11 @@ try {
     & $python -m PyInstaller --noconfirm --clean "ManhuaSuiteEditor.spec"
     if ($LASTEXITCODE -ne 0) {
         throw "PyInstaller termino con codigo $LASTEXITCODE."
+    }
+    # Without its library the app would quietly go back to the CPU.
+    & $python -c "import sys, onnxruntime; sys.exit(0 if 'DmlExecutionProvider' in onnxruntime.get_available_providers() else 3)"
+    if ($LASTEXITCODE -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $projectRoot "dist\KuroPanelStudio\_internal\onnxruntime\capi\DirectML.dll"))) {
+        throw "Falta DirectML.dll en la aplicacion compilada."
     }
     # ``build`` contains PyInstaller's intermediate EXE. It is not portable
     # and fails because its neighboring ``_internal`` runtime is deliberately

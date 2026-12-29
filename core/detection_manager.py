@@ -14,7 +14,7 @@ from PIL import Image
 
 from core.model_paths import ModelPaths
 from core.performance_manager import (
-    adaptive_gpu_batch, cuda_memory_mb, normalize_device_mode,
+    adaptive_gpu_batch, cuda_memory_mb, normalize_device_mode, one_run_at_a_time,
     preload_onnx_cuda, register_cuda_dll_directories,
 )
 from core.psd_manager import load_source_image, state_signature
@@ -68,7 +68,8 @@ class _OnnxTextDetector:
         if use_dml and not use_cuda:
             options.enable_mem_pattern = False
             options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-        self.session = ort.InferenceSession(str(path), sess_options=options, providers=providers)
+        self.session = one_run_at_a_time(ort.InferenceSession(
+            str(path), sess_options=options, providers=providers))
         model_input = self.session.get_inputs()[0]
         self.input_name = model_input.name
         shape = getattr(model_input, "shape", [None, 3, 640, 640])

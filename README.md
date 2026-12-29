@@ -11,13 +11,14 @@
 Editor de escritorio para OCR, traducción, limpieza y typpeo de manhua, manhwa
 y manga. Está construido con Python, PySide6, OpenCV y ONNX Runtime.
 
-**Versión 0.3.1** estrena una interfaz oscura con Texto, Efectos y Capas a la vista, cajas que no se desordenan al estirarlas y aprendizaje de tus correcciones de traducción, typeo y borrado.
+**Versión 0.3.2** estrena una interfaz oscura con Texto, Efectos y Capas a la vista, cajas que no se desordenan al estirarlas y aprendizaje de tus correcciones de traducción, typeo y borrado.
 
-[Descargar instalador para Windows x64](https://github.com/JipsonDev/KuroPanelStudio/releases/download/v0.3.1/KuroPanelStudio-Setup-0.3.1-Windows-x64.exe)
+[Descargar instalador para Windows x64](https://github.com/JipsonDev/KuroPanelStudio/releases/download/v0.3.2/KuroPanelStudio-Setup-0.3.2-Windows-x64.exe)
 · [Última versión](https://github.com/JipsonDev/KuroPanelStudio/releases/latest)
 · [Historial de cambios](CHANGELOG.md)
 
-El instalador incluye los modelos locales y funciona en CPU. No necesitas
+El instalador incluye los modelos locales y usa tu tarjeta gráfica (NVIDIA,
+AMD o Intel con DirectX 12); si no hay, funciona en CPU. No necesitas
 instalar Python para utilizarlo. OCR y traducción mediante API requieren las
 credenciales del proveedor que configures.
 
@@ -163,7 +164,7 @@ traducción.
   desarrollo actual se prueba con Python 3.14.
 - 8 GB de RAM como mínimo; 16 GB o más son recomendables para tiras largas.
 - Aproximadamente 4 GB libres para entorno, modelos y cachés.
-- GPU NVIDIA opcional. El modo CPU continúa disponible sin CUDA.
+- Tarjeta gráfica con DirectX 12 opcional: limpiar y detectar es mucho más rápido.
 - Git LFS para descargar los modelos almacenados en el repositorio.
 
 ## Instalación en Windows con el instalador `.exe` (recomendada)
@@ -301,7 +302,7 @@ que puedas compartir legalmente.
 La aplicación instalable se construye con:
 
 ```powershell
-.\build_windows.ps1 -Version 0.3.1
+.\build_windows.ps1 -Version 0.3.2
 ```
 
 La edición compacta CPU-first se construye con:
@@ -313,12 +314,12 @@ La edición compacta CPU-first se construye con:
 Para crear el instalador x64 con Inno Setup 6:
 
 ```powershell
-.\build_installer.ps1 -Version 0.3.1
+.\build_installer.ps1 -Version 0.3.2
 ```
 
-El instalador para GitHub se genera en `github-release/KuroPanelStudio-v0.3.1/`.
+El instalador para GitHub se genera en `github-release/KuroPanelStudio-v0.3.2/`.
 Usa `-LocalOnly` en ambos comandos para generar un instalador local registrado en
-`local-builds/KuroPanelStudio-v0.3.1/`.
+`local-builds/KuroPanelStudio-v0.3.2/`.
 En GitHub, una etiqueta `vX.Y.Z` inicia el flujo de Windows que compila,
 prueba y adjunta el instalador y las notas de cambios a la Release sin subirlos manualmente.
 Consulta [la guía de publicación](docs/actualizaciones.md).

@@ -58,6 +58,10 @@ def register_cuda_dll_directories(*extra_directories: Path) -> tuple[str, ...]:
 
 def preload_onnx_cuda(ort_module, *extra_directories: Path) -> bool:
     """Load CUDA/cuDNN through ONNX Runtime's supported preload API."""
+    # An update can leave the CUDA libraries of an older edition behind: over a
+    # gigabyte that this runtime would load for nothing.
+    if "CUDAExecutionProvider" not in ort_module.get_available_providers():
+        return False
     registered = register_cuda_dll_directories(*extra_directories)
     preload = getattr(ort_module, "preload_dlls", None)
     for directory in registered:
@@ -181,6 +185,21 @@ def warm_native_image_ops() -> None:
         cv2.connectedComponentsWithStats(np.full((32, 32), 255, np.uint8), 8)
     except (ImportError, AttributeError, RuntimeError):
         pass
+
+
+def one_run_at_a_time(session):
+    """DirectML sessions crash the whole process if two threads run them at once.
+
+    CUDA and CPU sessions accept it, and keep doing so.
+    """
+    if "DmlExecutionProvider" in (session.get_providers() or []):
+        lock, run = RLock(), session.run
+
+        def locked_run(*args, **kwargs):
+            with lock:
+                return run(*args, **kwargs)
+        session.run = locked_run
+    return session
 
 
 def adaptive_gpu_batch(free_vram_mb: int | float | None) -> tuple[int, int]:

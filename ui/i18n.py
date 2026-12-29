@@ -599,8 +599,8 @@ ES_TO_EN = {
         "Current and nearby pages · progressive visible composition · 2 I/O tasks.",
     "Hasta 2 páginas vecinas por lado · cachés amplias · precarga y mayor paralelismo.":
         "Up to 2 nearby pages per side · larger caches · preloading and more parallelism.",
-    "Automático usa CUDA cuando está disponible. Los lotes se ajustan a la VRAM libre y los modelos inactivos se descargan sin borrar OCR ni máscaras.":
-        "Automatic uses CUDA when available. Batches adapt to free VRAM and idle models unload without deleting OCR or masks.",
+    "Automático usa la tarjeta gráfica cuando está disponible. Los lotes se ajustan a la VRAM libre y los modelos inactivos se descargan sin borrar OCR ni máscaras.":
+        "Automatic uses the graphics card when available. Batches adapt to free VRAM and idle models unload without deleting OCR or masks.",
     "Perfiles de fuentes": "Font profiles",
     "Escribe el identificador del modelo OCR.": "Enter the OCR model ID.",
     "Configuración OCR": "OCR settings",

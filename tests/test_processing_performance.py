@@ -107,6 +107,7 @@ def test_static_rectangular_onnx_metadata_and_directml_options():
     session = SimpleNamespace(
         get_inputs=lambda: [SimpleNamespace(name="images", shape=[1, 3, 320, 640])],
         get_providers=lambda: ["DmlExecutionProvider", "CPUExecutionProvider"],
+        run=lambda *_: [],
     )
     with (patch("core.detection_manager.preload_onnx_cuda"),
           patch("core.detection_manager.register_cuda_dll_directories"),

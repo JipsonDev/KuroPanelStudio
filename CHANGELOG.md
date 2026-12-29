@@ -1,5 +1,10 @@
 # Historial de cambios
 
+## 0.3.2 — limpiar y detectar con la tarjeta gráfica
+
+- **El instalador usa tu tarjeta gráfica** (NVIDIA, AMD o Intel con DirectX 12). Antes solo usaba el procesador. En una RTX 4060, cada pasada de LaMa bajó de 21 s a 1 s, y detectar cajas, de 0,19 s a 0,015 s.
+- Limpiar varias cajas a la vez con DirectML ya no puede cerrar el programa.
+
 ## 0.3.1 — abrir capítulos vuelve a funcionar
 
 - Corregido: en la 0.3.0 no se podía abrir ningún capítulo, ni al arrastrar imágenes ni con *Abrir* ni desde un PSD.

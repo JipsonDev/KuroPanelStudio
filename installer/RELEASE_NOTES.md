@@ -1,6 +1,6 @@
 # KuroPanel Studio @VERSION@
 
-**Corrige un fallo de la 0.3.0**, que no dejaba abrir capítulos al arrastrar imágenes, con *Abrir* ni desde un PSD.
+**Limpiar y detectar es mucho más rápido**: el instalador ya usa tu tarjeta gráfica (NVIDIA, AMD o Intel con DirectX 12). Antes solo usaba el procesador. Sin tarjeta compatible, sigue funcionando con el procesador.
 
 Novedades de la 0.3:
 

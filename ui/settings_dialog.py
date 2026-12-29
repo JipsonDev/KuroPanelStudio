@@ -179,7 +179,7 @@ class SettingsDialog(QDialog):
         self.profile_summary.setWordWrap(True); self.profile_summary.setObjectName("Muted")
         performance_form.addRow("Comportamiento", self.profile_summary)
         performance_note = QLabel(
-            "Automático usa CUDA cuando está disponible. Los lotes se ajustan a la VRAM libre y "
+            "Automático usa la tarjeta gráfica cuando está disponible. Los lotes se ajustan a la VRAM libre y "
             "los modelos inactivos se descargan sin borrar OCR ni máscaras."
         )
         performance_note.setWordWrap(True); performance_note.setObjectName("Muted")
