@@ -283,10 +283,7 @@ class TextEffectsPanel(QScrollArea):
     def set_layer(self, index: int, style: dict, selected_count: int = 1) -> None:
         self._loading = True; self._layer_index = index
         normalized = TypographyManager.normalized(style)
-        self.layer_label.setText(
-            f"Editando {selected_count} capas" if selected_count > 1 else f"Editando capa {index + 1:02}"
-        )
-        self.layer_label.setVisible(selected_count > 1)
+        self.layer_label.hide()  # Texto, right above, says how many there are
         self.stroke_enabled.setChecked(normalized["stroke_width"] > 0)
         self.stroke_width.setValue(max(1, normalized["stroke_width"] or 2))
         self.stroke2_enabled.setChecked(normalized["stroke2_enabled"])

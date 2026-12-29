@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import uuid
 import math
 from collections import OrderedDict
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsPixmapItem, QGraph
                                QStyle, QStyleOptionGraphicsItem,
                                QHBoxLayout, QLabel, QStackedLayout, QVBoxLayout, QWidget)
 
+from core.shown_text import edited_pieces, written_pieces
 from core.stroke_engine import StrokeEngine
 from core.retouch_layers import normalized_layer_states, patch_layer
 from core.balloon_typesetter import (
@@ -273,6 +275,11 @@ class TextRegionItem(QGraphicsRectItem):
     BORDER_COLOR = theme_color("accent")
     HANDLE_SIZE = 14.0
     MINIMUM_SIZE = 12.0
+    # What a resize changes in the box besides its geometry.
+    LOOK = ("style", "font_size", "typeset_box_manual", "balloon_layout_snapshot", "layout_snapshot",
+            "text_render_snapshot", "text_overflow")
+    # Below this zoom the tab of a box shrinks with the page.
+    TAB_LIMIT = 10.0
 
     def __init__(self, region: dict, on_changed, on_deleted, on_preview=None,
                  on_moved=None, on_kind_change=None, on_hyphenation_change=None,
@@ -296,6 +303,7 @@ class TextRegionItem(QGraphicsRectItem):
         self._initial_text_scene_origin: QPointF | None = None
         self._initial_text_scale = 1.0
         self._initial_layout: dict | None = None  # lines at the start of a resize
+        self._initial_look: dict | None = None  # to leave the box as it was
         self._selection_gesture = False
         self._hovered = False
         self.overflowing = bool(region.get("text_overflow"))
@@ -364,8 +372,11 @@ class TextRegionItem(QGraphicsRectItem):
 
     def boundingRect(self) -> QRectF:
         margin = 26.0  # half a handle at the smallest zoom, see paint()
-        above = max(margin, self.rect().height() / 3)  # the number tab
-        return super().boundingRect().adjusted(-margin, -above, margin, margin)
+        # The tab over the box, which may also be wider than it.
+        rect, floor = self.rect(), 0.8 * self.TAB_LIMIT
+        above = max(margin, 23 * max(floor, rect.height() / 57))
+        beside = max(margin, 57 * floor - rect.width())
+        return super().boundingRect().adjusted(-margin, -above, beside, margin)
 
     def _set_cursor(self, edges: tuple[bool, bool, bool, bool]) -> None:
         left, right, top, bottom = edges
@@ -437,6 +448,8 @@ class TextRegionItem(QGraphicsRectItem):
             self._scale_font_gesture = bool(event.modifiers() & Qt.ControlModifier) and sum(edges) == 2
             self._gesture_scaled = False
             self._gesture_moved = False
+            self._initial_look = copy.deepcopy({
+                name: self.region[name] for name in self.LOOK if name in self.region})
             if scene is not None and scene.views() and hasattr(scene.views()[0], "balloon_layout_of"):
                 self._initial_layout = scene.views()[0].balloon_layout_of(self)
             event.accept()
@@ -463,6 +476,17 @@ class TextRegionItem(QGraphicsRectItem):
         self._resize_edges = None
         self._gesture_moved = False
         super().mousePressEvent(event)
+
+    def _restore_look(self) -> None:
+        """Dragged and brought back: the box is as if nobody had touched it."""
+        for name in self.LOOK:
+            self.region.pop(name, None)
+        self.region.update(self._initial_look or {})
+        if self._gesture_start_geometry is not None:
+            self.region.update(zip(("x", "y", "width", "height"), self._gesture_start_geometry))
+        views = self.scene().views() if self.scene() is not None else []
+        if views and hasattr(views[0], "redraw_region_text"):
+            views[0].redraw_region_text(self)
 
     def _companions(self) -> list["TextRegionItem"]:
         """The other boxes that move with this one."""
@@ -539,10 +563,10 @@ class TextRegionItem(QGraphicsRectItem):
         previous_position = QPointF(self.pos())
         super().mouseMoveEvent(event)
         self._gesture_moved = self._gesture_moved or self.pos() != previous_position
-        self._commit_geometry(notify=False)
+        self._commit_geometry(notify=False, change_kind="move")
         if self.pos() != previous_position:
             for item in self._companions():  # Qt has moved them already
-                item._commit_geometry(notify=False)
+                item._commit_geometry(notify=False, change_kind="move")
 
     def mouseReleaseEvent(self, event) -> None:
         if self._selection_gesture:
@@ -559,12 +583,21 @@ class TextRegionItem(QGraphicsRectItem):
         change_kind = "scale" if resized and self._gesture_scaled else "resize" if resized else "move"
         if resized:
             self.region["typeset_box_manual"] = True
+        was_dragged = self._gesture_moved
         self._scale_font_gesture = False
         self._gesture_scaled = False
         self._gesture_moved = False
         if self._resize_edges and any(self._resize_edges):
             self._resize_edges = None
-            self._commit_geometry(change_kind=change_kind, notify=False)
+            if resized:
+                self._commit_geometry(change_kind=change_kind, notify=False)
+            elif was_dragged:
+                self._restore_look()
+            # On whole pixels, like what is stored: the next press must not
+            # find another size.
+            place = self.pos()
+            self.setRect(QRectF(self.region["x"] - place.x(), self.region["y"] - place.y(),
+                                self.region["width"], self.region["height"]))
             changed = start is not None and tuple(int(self.region.get(name, 0)) for name in (
                 "x", "y", "width", "height",
             )) != start
@@ -572,7 +605,7 @@ class TextRegionItem(QGraphicsRectItem):
                 if change_kind == "scale" and self._on_scaled is not None:
                     self._on_scaled(self)
                 self._on_changed(change_kind)
-            self._initial_layout = None
+            self._initial_layout = self._initial_look = None
             self._gesture_size = None
             self._gesture_start_geometry = None
             self.setCursor(Qt.SizeAllCursor)
@@ -672,11 +705,11 @@ class TextRegionItem(QGraphicsRectItem):
         scene_rect = self.mapRectToScene(self.rect())
         # Edges, not sizes: the corner that is not dragged must not tremble.
         current_x, current_y = round(scene_rect.left()), round(scene_rect.top())
-        if change_kind in {"resize", "scale"}:
+        if change_kind != "move":
             current_width = max(1, round(scene_rect.right()) - current_x)
             current_height = max(1, round(scene_rect.bottom()) - current_y)
         else:
-            current_width, current_height = round(scene_rect.width()), round(scene_rect.height())
+            current_width, current_height = previous_width, previous_height
         self.region.update({
             "x": current_x, "y": current_y,
             "width": current_width, "height": current_height,
@@ -736,16 +769,19 @@ class TextRegionItem(QGraphicsRectItem):
         number = str(self.region.get("number", ""))
         if number:
             # A tab over the box, never higher than a third of it: inside, it
-            # covered the first letters. Only at the edge of the page it goes in.
+            # covered the first letters. At the edge of the page it sits on the line.
             # Amber with a mark: the text does not fit.
             overflow = self.overflowing and bool(str(self.region.get("applied_text") or "").strip())
             label = f"{number} !" if overflow else number
             size = min(1.0 * scale, rect.height() / 57, rect.width() / 48)
+            if overflow:
+                # The warning is read at any zoom and on the smallest box.
+                size = max(size, 0.8 * min(scale, self.TAB_LIMIT))
             painter.save()
             painter.translate(rect.topLeft())
             painter.scale(size, size)
             above = self.mapToScene(rect.topLeft()).y() >= 23 * size
-            text = QRectF(0 if above else 4, -23 if above else 5, max(17, 10 + 7 * len(label)), 17)
+            text = QRectF(0 if above else 8, -23 if above else -8, max(17, 10 + 7 * len(label)), 17)
             badge = text.adjusted(0, 0, 11, 0) if self.locked else text
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(theme_color("warning")) if overflow else accent if selected else QColor(theme_color("bg3")))
@@ -827,6 +863,7 @@ class CanvasView(QGraphicsView):
     def __init__(self, parent: QWidget | None = None) -> None:
         self.scene = QGraphicsScene()
         super().__init__(self.scene, parent)
+        self._fitted = self._fitting = False
         self._pixmap_item = QGraphicsPixmapItem()
         # Long webtoon pages can exceed 60,000 px.  The default alpha-mask
         # shape makes Qt inspect that complete raster while zooming even though
@@ -877,7 +914,11 @@ class CanvasView(QGraphicsView):
         self._inline_original_display_text = ""
         self._inline_reflowing = False
         self._inline_overflow_hint: QGraphicsSimpleTextItem | None = None
-        self._inline_history: list[tuple[str, int]] = []
+        # What the editor shows is broken into lines and maybe in capitals;
+        # this is the sentence behind it.
+        self._inline_written = ""
+        self._inline_shown = ""
+        self._inline_history: list[tuple[str, int, str]] = []
         self._inline_history_index = -1
         self._inline_reflow_timer = QTimer(self)
         self._inline_reflow_timer.setSingleShot(True)
@@ -1265,6 +1306,7 @@ class CanvasView(QGraphicsView):
             page = QRectF(0, 0, self._strip_pages[self._strip_active][1], self._strip_pages[self._strip_active][2])
         if page.width() <= 0:
             return
+        self._fitted = False
         center = self.mapToScene(self.viewport().rect().center())
         zoom = max(10, min(400, int((self.viewport().width() - 24) * 100 / page.width())))
         self.resetTransform()
@@ -1805,7 +1847,8 @@ class CanvasView(QGraphicsView):
             self.scene.blockSignals(False)
         target = current if current is not None else (indices[-1] if indices else -1)
         if reveal and 0 <= target < len(self._regions):
-            self.ensureVisible(self._regions[target], 24, 24)
+            box = self._regions[target]
+            self.ensureVisible(box.mapRectToScene(box.rect()), 24, 24)
 
     def clear_cleaning(self) -> None:
         self._clean_render_generation += 1
@@ -2517,6 +2560,18 @@ class CanvasView(QGraphicsView):
             return
         self._position_text_item(old_item, region)
 
+    def redraw_region_text(self, region_item: TextRegionItem) -> None:
+        if region_item not in self._regions:
+            return
+        index = self._regions.index(region_item)
+        if index >= len(self._text_items) or index >= len(self._text_values):
+            return
+        old_item = self._text_items[index]
+        self.scene.removeItem(old_item)
+        self._text_items[index] = self._make_text_item(str(self._text_values[index]), region_item.region)
+        self._text_items[index].setVisible(old_item.isVisible())
+        region_item.overflowing = bool(region_item.region.get("text_overflow"))
+
     def _cased_text(self, index: int, style: dict) -> str:
         text = str(self._text_values[index])
         if style.get("text_case") == "upper":
@@ -2954,6 +3009,8 @@ class CanvasView(QGraphicsView):
         self._inline_editor_container = container
         self._inline_editor_index = index
         self._inline_original_display_text = editor.toPlainText()
+        self._inline_written = text
+        self._inline_shown = editor.toPlainText()
         self._inline_overflow_hint = overflow_hint
         source_item.setVisible(False)
         self.scene.addItem(container)
@@ -2966,7 +3023,7 @@ class CanvasView(QGraphicsView):
             hit = editor.document().documentLayout().hitTest(local, Qt.FuzzyHit)
             cursor.setPosition(max(0, hit if hit >= 0 else len(text)))
         editor.setTextCursor(cursor)
-        self._inline_history = [(editor.toPlainText(), cursor.position())]
+        self._inline_history = [(editor.toPlainText(), cursor.position(), text)]
         self._inline_history_index = 0
         self.viewport().update()
         return True
@@ -2984,9 +3041,13 @@ class CanvasView(QGraphicsView):
         if editor is None or container is None or not 0 <= index < len(self._regions):
             return
         value = editor.toPlainText()
+        pieces = edited_pieces(self._inline_written, self._inline_shown, value)
+        written = "".join(pieces)
+        before_cursor = len("".join(pieces[:editor.textCursor().position()]))
+        self._inline_written, self._inline_shown = written, value
         if record_history and self._inline_history and value != self._inline_history[self._inline_history_index][0]:
             del self._inline_history[self._inline_history_index + 1:]
-            self._inline_history.append((value, editor.textCursor().position()))
+            self._inline_history.append((value, editor.textCursor().position(), written))
             self._inline_history_index += 1
         if not value.strip():
             if self._inline_overflow_hint is not None:
@@ -2998,10 +3059,10 @@ class CanvasView(QGraphicsView):
             return
         preview_region = dict(self._regions[index].region)
         preview_region["style"] = dict(preview_region.get("style", {}))
-        preview_region["applied_text"] = value
+        preview_region["applied_text"] = written
         self._inline_reflowing = True
         try:
-            preview = self._make_text_item(value, preview_region)
+            preview = self._make_text_item(written, preview_region)
             try:
                 overflow = bool(preview_region.get("text_overflow", False))
                 if isinstance(preview, QGraphicsTextItem):
@@ -3016,8 +3077,16 @@ class CanvasView(QGraphicsView):
                     editor.setTransformOriginPoint(preview.transformOriginPoint())
                     editor.setRotation(preview.rotation())
                     editor.setPos(container.mapFromScene(preview.scenePos()))
+                    # The caret stays after the same letter, wherever its line went.
+                    self._inline_shown = editor.toPlainText()
+                    drawn = written_pieces(written, self._inline_shown)
+                    if drawn is not None:
+                        cursor_position = reached = 0
+                        while cursor_position < len(drawn) and reached < before_cursor:
+                            reached += len(drawn[cursor_position])
+                            cursor_position += 1
                     cursor = editor.textCursor()
-                    cursor.setPosition(min(cursor_position, len(editor.toPlainText())))
+                    cursor.setPosition(min(cursor_position, len(self._inline_shown)))
                     editor.setTextCursor(cursor)
                 if self._inline_overflow_hint is not None:
                     self._inline_overflow_hint.setVisible(overflow)
@@ -3033,7 +3102,7 @@ class CanvasView(QGraphicsView):
             self._inline_reflowing = False
         if self._inline_history and self._inline_history_index >= 0:
             self._inline_history[self._inline_history_index] = (
-                editor.toPlainText(), editor.textCursor().position(),
+                editor.toPlainText(), editor.textCursor().position(), written,
             )
         self.viewport().update()
 
@@ -3046,7 +3115,8 @@ class CanvasView(QGraphicsView):
         if not 0 <= target < len(self._inline_history):
             return
         self._inline_history_index = target
-        value, position = self._inline_history[target]
+        value, position, written = self._inline_history[target]
+        self._inline_written, self._inline_shown = written, value
         self._inline_reflowing = True
         try:
             self._inline_editor.setPlainText(value)
@@ -3065,7 +3135,8 @@ class CanvasView(QGraphicsView):
         if editor is None:
             return
         self._inline_reflow_timer.stop()
-        value = editor.toPlainText()
+        shown = editor.toPlainText()
+        value = "".join(edited_pieces(self._inline_written, self._inline_shown, shown))
         original_display = self._inline_original_display_text
         # Clear state first: removing the focused item emits focusOut and can
         # otherwise schedule a second commit.
@@ -3083,7 +3154,7 @@ class CanvasView(QGraphicsView):
         if 0 <= index < len(self._text_items):
             visible = index < len(self._regions) and bool(self._regions[index].region.get("visible", True))
             self._text_items[index].setVisible(visible)
-        if commit and value != original_display and 0 <= index < len(self._regions):
+        if commit and shown != original_display and 0 <= index < len(self._regions):
             region = self._regions[index].region
             region["translation"] = value
             region["applied_text"] = value
@@ -3156,7 +3227,7 @@ class CanvasView(QGraphicsView):
         if not style.get("vertical_text", False):
             if style.get("balloon_fit", False):
                 layout = self._fit_text_to_balloon(item, display_text, region, font, style)
-                balloon_overflow = bool(layout is not None and layout.get("overflow"))
+                balloon_overflow = bool(layout is not None and layout.get("overflow") and layout.get("in_balloon"))
             if layout is None or layout["overflow"]:
                 region.pop("balloon_layout_snapshot", None)
                 item.setData(2, None)
@@ -3578,6 +3649,8 @@ class CanvasView(QGraphicsView):
         region["text_overflow"] = bool(layout["overflow"])
         if layout["overflow"]:
             region.pop("balloon_layout_snapshot", None)
+            # Without a balloon behind it the box rules, and it may still fit.
+            layout["in_balloon"] = not np.array_equal(mask, _safe_rectangle(height, width, padding))
             return layout
 
         layout["layout_rect"] = layout_rect
@@ -3872,6 +3945,7 @@ class CanvasView(QGraphicsView):
         value = max(10, min(400, value))
         if value == self._zoom:
             return
+        self._fitted = False
         self.setRenderHint(QPainter.SmoothPixmapTransform, False)
         self._pixmap_item.setTransformationMode(Qt.FastTransformation)
         current_scale = max(0.001, float(self.transform().m11()))
@@ -3904,9 +3978,20 @@ class CanvasView(QGraphicsView):
     def view_state(self) -> dict:
         """Capture navigation state independently from editable document data."""
         center = self.mapToScene(self.viewport().rect().center())
-        return {"scale": float(self.transform().m11()), "center_x": center.x(), "center_y": center.y()}
+        return {"scale": float(self.transform().m11()), "center_x": center.x(), "center_y": center.y(),
+                "fitted": self._fitted}
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        # A page adjusted to the window follows it; one with a chosen zoom does not.
+        if self._fitted and not self._fitting:
+            self.fit_image()
 
     def restore_view_state(self, state: dict) -> None:
+        if state.get("fitted") and not self._strip_enabled:
+            self.fit_image()
+            return
+        self._fitted = False
         scale = max(0.01, float(state.get("scale", 1.0)))
         self.resetTransform()
         self.scale(scale, scale)
@@ -3922,12 +4007,17 @@ class CanvasView(QGraphicsView):
         if not self._pixmap_item.pixmap().isNull():
             self._zoom_settle_timer.stop()
             self.setRenderHint(QPainter.SmoothPixmapTransform, True)
+            self._fitted = True
             page = self._image_scene_rect()
             # A little table around the page: glued to the bars it had no edge.
             room = self.viewport().size()
             scale = min(max(1, room.width() - 32) / page.width(), max(1, room.height() - 32) / page.height())
             border = 14 / max(scale, 0.01)
-            self.fitInView(page.adjusted(-border, -border, border, border), Qt.KeepAspectRatio)
+            self._fitting = True  # the scroll bars that go also resize the view
+            try:
+                self.fitInView(page.adjusted(-border, -border, border, border), Qt.KeepAspectRatio)
+            finally:
+                self._fitting = False
             self._zoom = int(self.transform().m11() * 100)
             self.zoom_changed.emit(self._zoom)
             self._schedule_visible_text_render()

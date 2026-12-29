@@ -312,7 +312,7 @@ class ScriptPanel(QScrollArea):
         self.btn_copy_all.setToolTip("Copiar textos")
         self.btn_copy_all.setAccessibleName("Copiar textos")
         self.copy_menu = QMenu(self.btn_copy_all)
-        self.copy_menu.addAction("Guión de la página").triggered.connect(self._copy_full_script)
+        self.copy_menu.addAction("Original y traducción de la página").triggered.connect(self._copy_full_script)
         self.copy_menu.addSeparator()
         for label, scope, target in (
             ("Original de la página", "page", "ocr"), ("Traducción de la página", "page", "translation"),

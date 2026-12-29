@@ -125,10 +125,10 @@ def test_pending_page_filters_and_next_navigation(app, tmp_path):
 def test_tool_bar_has_five_real_destinations_and_shrinks_to_icons(app):
     nav = ToolNav()
     assert [button.tool_name for button in nav.buttons] == [
-        "Capas", "Procesar", "Guión", "Texto", "SFX"]
+        "Procesar", "Guión", "Texto", "SFX", "Capas"]
     selected = []
     nav.tool_changed.connect(selected.append)
-    nav.buttons[0].click()
+    nav.buttons[-1].click()
     assert selected == ["Capas"]
     assert [button.tool_name for button in nav.buttons if button.isChecked()] == ["Capas"]
     wide = nav.sizeHint().width()

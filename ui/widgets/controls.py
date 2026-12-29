@@ -878,6 +878,7 @@ class ToastNotification(QFrame):
         kind = kind if kind in self._ICONS else "info"
         self.setObjectName("Toast")
         self.setProperty("kind", kind)
+        self.kind = kind
         self.message_key = (str(title), str(detail), str(kind))
         self._home = (0, 0)
         self._offset = 0

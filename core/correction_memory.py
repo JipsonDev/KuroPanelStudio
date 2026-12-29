@@ -285,7 +285,10 @@ class CorrectionMemory:
         if isinstance(machine, dict) and region.get("translation_completed"):
             source, wrong = (" ".join(str(machine.get(name) or "").split()) for name in ("source", "text"))
             right = " ".join(str(region.get("translation") or "").split())
-            if source and wrong and right and wrong != right and max(map(len, (source, wrong, right))) <= 400:
+            # Copying the original or changing only capitals and line breaks is
+            # not a correction of what it says.
+            if source and wrong and right and right.casefold() not in {
+                    wrong.casefold(), source.casefold()} and max(map(len, (source, wrong, right))) <= 400:
                 example = {"source": source, "wrong": wrong, "right": right}
         with self._lock:
             examples = self._bucket(project, "translation")

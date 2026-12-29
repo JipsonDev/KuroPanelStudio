@@ -5,14 +5,20 @@
 - **Las cajas ya no se desordenan al soltarlas.** Mientras arrastras una esquina ves el resultado final, con contorno y sombra, y al soltar no cambia nada. Antes se recalculaba con otra regla: cambiaban los saltos de línea y la letra podía pasar de 25 a 15.
   - Una caja que ajustas a mano manda sobre el globo: más grande nunca da letra más pequeña.
   - Ctrl + esquina agranda el texto con las mismas líneas.
-  - Mover una caja no cambia el número de las demás ni obliga a repetir su OCR si ya está rotulada.
+  - Mover una caja no cambia el número de las demás ni obliga a repetir su OCR si ya está traducida y rotulada.
+  - Si arrastras una esquina y la devuelves a su sitio, la caja queda como estaba.
+- **Escribir sobre la página guarda la frase**, no sus saltos de línea, guiones ni mayúsculas de dibujo.
+- **El aviso de texto que no cabe** se lee en cajas pequeñas y con la página lejos, y ya no sale en cajas sin globo cuyo texto sí cabe.
+- **La página ajustada a la ventana se vuelve a ajustar** al cambiar el tamaño. Si elegiste un zoom, se respeta.
+- **Con varias cajas elegidas**, la fuente, el estilo y el tamaño quedan en blanco si no coinciden.
+- El tamaño dice *Máx.* cuando el texto se ajusta solo, y usa puntos, su unidad real.
 - **Lados para estirar:** la caja elegida tiene un tirador en cada lado. Las cajas tienen esquinas redondas, tiradores circulares y el número en una pastilla, que se pone ámbar si el texto no cabe.
 - **Varias cajas a la vez:** elígelas con Ctrl + clic y arrastra una para moverlas todas.
-- **Avisos nuevos**, con el estado en color y una línea que muestra cuánto les queda. Esperan mientras tienes el ratón encima.
+- **Avisos nuevos**, con el estado en color y una línea que muestra cuánto les queda. Esperan mientras tienes el ratón encima. En ventanas bajas sale uno a la vez, y un error no lo quita un aviso de que algo salió bien.
 - **El traductor aprende de ti.** Cuando corriges una traducción, las siguientes peticiones llevan los ejemplos parecidos del proyecto: qué escribiste y qué descartaste. No hace peticiones de más. Se ve y se olvida en *Configuración › Perfiles de fuentes*. DeepL no admite ejemplos.
 - **Letra nueva**, Outfit, más redonda y un punto más grande. Viene con el programa y no aparece entre las fuentes de rotulación. La pantalla de carga también es oscura.
 - **Sin acciones repetidas:**
-  - *Copiar* es un solo botón en *Guión*, con el guión, el original o la traducción de la página o del capítulo.
+  - *Copiar* es un solo botón en *Guión*, con el original y la traducción juntos, el original o la traducción de la página o del capítulo.
   - *Pegar traducciones* es una sola sección: *Repartir en las cajas* o *Para cajas nuevas*.
   - Traducir la página está solo en *Procesar*. *Guión* conserva el botón de cada caja.
   - *Eliminar todas las cajas* está en el menú de *Capas*. *Eliminar última* se quita: Supr o Ctrl+Z hacen lo mismo.

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import (QColorDialog, QComboBox, QFrame,
+from PySide6.QtWidgets import (QApplication, QColorDialog, QComboBox, QFrame,
                                QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSpinBox,
                                QSizePolicy, QVBoxLayout, QWidget)
 
@@ -12,6 +12,7 @@ from ui.font_utils import (
     FontFamilyModel, commit_font_combo_text, configure_searchable_font_combo,
     select_font_family,
 )
+from ui.i18n import translate_text
 from ui.widgets.controls import CollapsibleSection, ModernButton, PanelHeading, SegmentedChoice, Switch, field_row
 from ui.widgets.icons import swatch_icon
 
@@ -45,6 +46,7 @@ class TextOptionsPanel(QScrollArea):
         self._fonts_loaded = False
         # What the controls showed before the user's last change.
         self._shown_style: dict = {}
+        self._mixed: set[str] = set()  # left blank: they differ between the chosen boxes
         self._preset_applied = False
         self.previewing = False  # a font under the pointer, not chosen yet
         self._color_buttons: dict[QLineEdit, ModernButton] = {}
@@ -197,11 +199,11 @@ class TextOptionsPanel(QScrollArea):
         font_layout.addLayout(face_row)
         self.weight = QComboBox()
         self.weight.addItem("Normal", 400)
-        self.weight.addItem("Medium", 500)
+        self.weight.addItem("Media", 500)
         self.weight.addItem("Seminegrita", 600)
-        self.weight.addItem("Negrita (Bold)", 700)
+        self.weight.addItem("Negrita", 700)
         self.weight.addItem("Extra negrita", 800)
-        self.weight.addItem("Black", 900)
+        self.weight.addItem("Negra", 900)
         self.weight.setProperty("kuro_i18n_choices", True)
         self.weight.setAccessibleName("Estilo de la fuente")
         self.weight.setToolTip("Estilo de la fuente")
@@ -210,8 +212,9 @@ class TextOptionsPanel(QScrollArea):
         self.size_label = QLabel("Tamaño máximo")
         self.size_label.setParent(quick_card)
         self.size_label.hide()
-        self.size = self._spin(6, 300, " px")
+        self.size = self._spin(6, 300, " pt")
         self.size.setAccessibleName("Tamaño")
+        self.size.lineEdit().setPlaceholderText("Varios")
         size_row = QHBoxLayout(); size_row.setSpacing(8)
         size_row.addWidget(self.size, 1)
         font_layout.addLayout(size_row)
@@ -429,6 +432,13 @@ class TextOptionsPanel(QScrollArea):
         self.max_horizontal_compression.setEnabled(balloon and self.auto_scale.isChecked())
         self.size_label.setText("Tamaño máximo" if self.auto_fit.isChecked() else "Tamaño fijo")
         self.size.setToolTip(self.size_label.text())
+        # It is a limit, not the size the letters have now.
+        translator = getattr(QApplication.instance(), "_kuro_ui_translator", None)
+        self.size.setPrefix(translate_text("Máx.", getattr(translator, "language", "es")) + " "
+                            if self.auto_fit.isChecked() and "font_size" not in self._mixed else "")
+        self.size.setSuffix("" if "font_size" in self._mixed else " pt")
+        if "font_size" in self._mixed:
+            self.size.lineEdit().clear()
         if vertical:
             hint = "El texto vertical usa la caja; el ajuste al globo queda en pausa."
         elif balloon:
@@ -542,7 +552,7 @@ class TextOptionsPanel(QScrollArea):
             role_size = int(role_style.get("font_size", 36))
             role_color = str(role_style.get("text_color", "#111111")).upper()
             self.font_role.addItem(
-                f"{alias}  —  {entry['family']}  ·  {role_size} px  ·  {role_color}",
+                f"{alias}  —  {entry['family']}  ·  {role_size} pt  ·  {role_color}",
                 entry["family"],
             )
             index = self.font_role.count() - 1
@@ -579,6 +589,7 @@ class TextOptionsPanel(QScrollArea):
     def set_layer(self, index: int, style: dict, preset_name: str = "") -> None:
         self._loading = True
         self._layer_index = index
+        self._mixed = set()
         self._set_editing_enabled(True)
         self.layer_label.setText(f"Editando capa {index + 1:02} · los cambios se ven en tiempo real")
         self.layer_label.hide()
@@ -630,10 +641,14 @@ class TextOptionsPanel(QScrollArea):
         is a complete look and is applied whole.
         """
         whole, self._preset_applied = self._preset_applied, False
+        blank = self._still_mixed()
         changes = {name: value for name, value in style.items()
-                   if whole or self._shown_style.get(name) != value}
+                   if name not in blank and (whole or self._shown_style.get(name) != value)}
         if not self.previewing:
-            self._shown_style = dict(style)
+            if self._mixed != blank - {"font_file"}:
+                self._mixed = blank - {"font_file"}
+                self._sync_control_state()
+            self._shown_style = {name: value for name, value in style.items() if name not in blank}
         return changes
 
     def show_learned(self, text: str, can_apply: bool = True) -> None:
@@ -682,12 +697,31 @@ class TextOptionsPanel(QScrollArea):
         if area is not None:
             area.ensureWidgetVisible(widget, 0, 12)
 
-    def show_mixed_roles(self) -> None:
-        """Several boxes with different fonts: any choice, also the first, applies."""
-        self.font_role.blockSignals(True)
-        self.font_role.setPlaceholderText("Varias fuentes")
-        self.font_role.setCurrentIndex(-1)
-        self.font_role.blockSignals(False)
+    def show_mixed(self, names: set[str]) -> None:
+        """What differs between the chosen boxes is left blank, not shown as if
+        it were the same in all: any choice, also the first, applies."""
+        self._mixed = names & {"font_family", "font_weight", "font_size"}
+        fields = {"font_role": self.font_role, "font_family": self.family, "font_weight": self.weight}
+        for name, field in fields.items():
+            if name in names:
+                field.blockSignals(True)
+                if field.isEditable():
+                    field.lineEdit().setPlaceholderText("Varias fuentes")
+                else:
+                    field.setPlaceholderText("Varias fuentes" if name == "font_role" else "Varios")
+                field.setCurrentIndex(-1)
+                if field.isEditable():
+                    field.setEditText("")
+                field.blockSignals(False)
+        self._sync_control_state()  # the size
+        self._shown_style = {name: value for name, value in self.values().items() if name not in self._still_mixed()}
+
+    def _still_mixed(self) -> set[str]:
+        """The blank ones nobody has filled in yet."""
+        blank = {"font_family": not self.family.currentText().strip(), "font_weight": self.weight.currentIndex() < 0,
+                 "font_size": not self.size.lineEdit().text().strip()}
+        names = {name for name in self._mixed if blank[name]}
+        return names | {"font_file"} if "font_family" in names else names
 
     def set_font_role(self, alias: str) -> None:
         self._loading = True

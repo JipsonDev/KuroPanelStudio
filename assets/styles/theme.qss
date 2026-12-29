@@ -249,7 +249,7 @@ QMenu::item:selected { background: @selected; color: @accent_text; }
 QMenu::item:disabled { color: @text3; background: transparent; }
 QMenu::separator { height: 1px; background: @float_border; margin: 4px 8px; }
 QToolTip { background: @bg3; border: 1px solid @float_border; color: @text; padding: 6px 8px; }
-QFrame#Toast { background: @bg3; border: 1px solid @float_border; border-radius: 12px; }
+QFrame#Toast { background: @bg3; border: 1px solid @float_border; border-radius: 8px; }
 QLabel#ToastTitle { font-size: 14px; font-weight: 600; }
 QLabel#ToastDetail { color: @text2; }
 QToolButton#ToastClose { background: transparent; border: 0; border-radius: 4px; }

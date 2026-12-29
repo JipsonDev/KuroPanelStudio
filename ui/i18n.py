@@ -29,7 +29,7 @@ ES_TO_EN = {
     "cajas que no hayas editado a mano y con al menos cinco correcciones que coincidan.":
         "The translator sees your similar corrections: what you wrote and what you rejected. The look only changes in "
         "boxes you have not edited by hand and with at least five corrections that agree.",
-    "Copiar textos": "Copy texts", "Guión de la página": "Script of the page",
+    "Copiar textos": "Copy texts", "Original y traducción de la página": "Original and translation of the page",
     "Original de la página": "Original text of the page", "Traducción de la página": "Translation of the page",
     "Original del capítulo": "Original text of the chapter",
     "Traducción del capítulo": "Translation of the chapter",
@@ -327,7 +327,8 @@ ES_TO_EN = {
     "Ya puedes reentrenar la IA de borrado": "You can now retrain the erasing AI",
     "Fuente del proyecto": "Project font",
     "Elegir proyecto de fuentes…": "Choose font project…",
-    "Crear proyecto de fuentes…": "Create font project…", "Varias fuentes": "Several fonts",
+    "Crear proyecto de fuentes…": "Create font project…", "Varias fuentes": "Several fonts", "Varios": "Several",
+    "Máx.": "Max.", "Media": "Medium", "Negra": "Black",
     "Sin máscara pendiente": "No pending mask", "Ctrl+Z la recupera.": "Ctrl+Z brings it back.",
     "Pinta lo que falta por borrar": "Paint what is still to be erased",
     "Hay 30 máscaras corregidas. Está en Limpiar › Motor de limpieza.":
@@ -468,7 +469,7 @@ ES_TO_EN = {
     "Puedes reemplazar la fuente aunque la capa tenga un perfil asignado.":
         "You can override the font even when the layer has a profile.",
     "Fuente manual · Segoe UI": "Manual font · Segoe UI",
-    "Negrita (Bold)": "Bold", "Extra negrita": "Extra bold",
+    "Negrita": "Bold", "Extra negrita": "Extra bold",
     "Seminegrita": "Semibold",
     "Como fue escrito": "As written", "TODO MAYÚSCULAS": "ALL CAPS",
     "todo minúsculas": "all lowercase",
@@ -719,7 +720,7 @@ ES_TO_EN = {
     "Cambios sin guardar. Revisa el nombre y pulsa Guardar.":
         "Unsaved changes. Review the name and click Save.",
     "Normal (400)": "Normal (400)", "Seminegrita (600)": "Semibold (600)",
-    "Negrita / Bold (700)": "Bold (700)",
+    "Negrita (700)": "Bold (700)",
     "Extra negrita (800)": "Extra bold (800)",
     "Prompt permanente": "Permanent prompt",
     "GLOSARIO · ORIGINAL → TRADUCCIÓN → CATEGORÍA → NOTA":
@@ -1087,6 +1088,7 @@ PATTERNS = (
     (r"^(\d+) marca\(s\) en el capítulo\. Las zonas sin espacio pueden quedar sin marca\.$",
      r"\1 watermark(s) in chapter. Areas without room may remain unmarked."),
     (r"^(\d+) traducciones pendientes$", r"\1 pending translations"),
+    (r"^(\d+) cajas: los cambios van a todas$", r"\1 boxes: changes go to all of them"),
     (r"^Editando capa (\d+) · los cambios se ven en tiempo real$",
      r"Editing layer \1 · changes appear live"),
     (r"^Fuente manual  ·  (.+)$", r"Manual font  ·  \1"),

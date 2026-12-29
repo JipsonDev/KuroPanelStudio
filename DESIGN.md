@@ -8,7 +8,7 @@ contenido del lienzo tiene prioridad sobre los controles.
 Arriba, la cabecera con el documento. Debajo, de izquierda a derecha:
 herramientas, páginas, lienzo y la columna de paneles.
 
-- Las herramientas (Procesar, Guión, Texto, SFX) están en una columna a la izquierda, con icono y nombre. Capas solo tiene botón si la ventana es baja y no cabe debajo de la herramienta.
+- Las herramientas (Procesar, Guión, Texto, SFX) están en una columna a la izquierda, con icono y nombre. Capas, la última, solo tiene botón si la ventana es baja y no cabe debajo de la herramienta: así las demás no cambian de sitio.
 - Cada acción está en un solo sitio.
 - Las páginas del capítulo quedan siempre a la vista en la columna de al lado.
   No son una herramienta: no ocupan el panel ni hay que ir a buscarlas.

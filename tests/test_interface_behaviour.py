@@ -116,7 +116,7 @@ def test_the_script_copies_and_pastes_in_one_place(window):
 
 
 def test_the_layers_button_only_exists_when_the_layers_do_not_fit(window):
-    layers = window.tool_nav.buttons[0]
+    layers = window.tool_nav.buttons[-1]
     window.resize(1440, 900)
     QApplication.processEvents()
     assert layers.isHidden() and window.layers.isVisible()

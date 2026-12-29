@@ -50,7 +50,8 @@ def window(tmp_path, monkeypatch):
 
 def click(window, index, modifier=Qt.NoModifier):
     canvas = window.canvas_shell.canvas
-    centre = canvas.mapFromScene(canvas._regions[index].sceneBoundingRect().center())
+    box = canvas._regions[index]
+    centre = canvas.mapFromScene(box.mapToScene(box.rect().center()))
     QTest.mouseClick(canvas.viewport(), Qt.LeftButton, modifier, centre)
     QApplication.processEvents()
 

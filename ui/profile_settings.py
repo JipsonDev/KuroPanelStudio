@@ -171,8 +171,8 @@ class ProfileSettingsWidget(QWidget):
         self.font_weight = QComboBox()
         self.font_weight.setProperty("kuro_i18n_choices", True)
         for label, weight in (
-            ("Normal (400)", 400), ("Seminegrita (600)", 600), ("Negrita / Bold (700)", 700),
-            ("Extra negrita (800)", 800), ("Black (900)", 900),
+            ("Normal (400)", 400), ("Seminegrita (600)", 600), ("Negrita (700)", 700),
+            ("Extra negrita (800)", 800), ("Negra (900)", 900),
         ):
             self.font_weight.addItem(label, weight)
         emphasis = QWidget()

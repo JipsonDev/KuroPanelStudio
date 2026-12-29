@@ -1426,6 +1426,9 @@ class MainWindow(RegionNavigation, QMainWindow):
             region["text"] = value
             region["ocr_completed"] = True
             region["translation"] = value
+            # Another original: what the translator had written is not for it.
+            region["translation_completed"] = False
+            region.pop("machine_translation", None)
         else:
             region["translation"] = value
             region["translation_completed"] = True
@@ -1669,10 +1672,15 @@ class MainWindow(RegionNavigation, QMainWindow):
             rid = str(region.get("id", f"region-{index}"))
             self.script_panel.select_region(rid)
         self._show_learned_suggestion(index)
-        if len({str(self.regions[item].get("font_role", "")) for item in selected if item < len(self.regions)}) > 1:
-            self.text_panel.show_mixed_roles()
         if len(selected) > 1:
-            self.text_panel.layer_label.setText(f"Editando {len(selected)} capas · los cambios de estilo se aplican en lote")
+            chosen = [self.regions[item] for item in selected if item < len(self.regions)]
+            styles = [TypographyManager.normalized(item.get("style", {})) for item in chosen]
+            mixed = {name for name in ("font_family", "font_weight", "font_size")
+                     if len({style[name] for style in styles}) > 1}
+            if len({str(item.get("font_role", "")) for item in chosen}) > 1:
+                mixed.add("font_role")
+            self.text_panel.show_mixed(mixed)
+            self.text_panel.layer_label.setText(f"{len(selected)} cajas: los cambios van a todas")
             self.text_panel.layer_label.show()
 
     def _sync_script_panel(self) -> None:
@@ -2628,9 +2636,10 @@ class MainWindow(RegionNavigation, QMainWindow):
                 self.learning.learn_translation(project, example_id(key, region.get("id", "")), region)
         self.learning.save()
 
-    def _with_lessons(self, key: str, regions: list[dict], prompt: str, context: str) -> tuple[str, str, int]:
+    def _with_lessons(self, provider: str, key: str, regions: list[dict], prompt: str,
+                      context: str) -> tuple[str, str, int]:
         """Show the translator what the user corrected before, in the same request."""
-        if not self.learning.automatic:
+        if not self.learning.automatic or provider == "DeepL":  # it takes no examples
             return prompt, context, 0
         lessons = self.learning.translation_lessons(
             self._learning_project(),
@@ -2640,10 +2649,12 @@ class MainWindow(RegionNavigation, QMainWindow):
         )
         if not lessons:
             return prompt, context, 0
-        # Qwen-MT learns from pairs instead of instructions.
-        pairs = "\n".join(f"{item['source']} → {item['right']}" for item in lessons)
-        return ((prompt or DEFAULT_TRANSLATION_PROMPT) + lessons_prompt(lessons),
-                f"{pairs}\n{context}" if context else pairs, len(lessons))
+        if provider == "Alibaba Cloud":
+            # Qwen-MT learns from pairs, twelve at most: half are for what was
+            # just translated, which keeps the thread of the conversation.
+            pairs = "\n".join(f"{item['source']} → {item['right']}" for item in lessons[:6])
+            context = f"{pairs}\n{context}" if context else pairs
+        return (prompt or DEFAULT_TRANSLATION_PROMPT) + lessons_prompt(lessons), context, len(lessons)
 
     @staticmethod
     def _take_translation(region: dict, value: str) -> None:
@@ -5040,7 +5051,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         texts = [str(region["text"]) for region in ordered]
         self._learn_typesetting()
         prompt, context, lessons = self._with_lessons(
-            self._active_key() or "", ordered, translation_profile.get("prompt", ""),
+            provider, self._active_key() or "", ordered, translation_profile.get("prompt", ""),
             self._recent_translation_context(limit=5000),
         )
 
@@ -5130,7 +5141,7 @@ class MainWindow(RegionNavigation, QMainWindow):
                 progress(int(offset), page_stage, key)
                 # Each page takes the corrections that look like its own texts.
                 prompt, context, used = self._with_lessons(
-                    key, ordered, project_prompt, "\n".join(context_blocks)[-5000:])
+                    provider, key, ordered, project_prompt, "\n".join(context_blocks)[-5000:])
                 lessons = max(lessons, used)
                 try:
                     result = self.translator.translate_with_context(
@@ -5390,7 +5401,8 @@ class MainWindow(RegionNavigation, QMainWindow):
             old = previous_by_id.get(str(region.get("id", "")))
             if old is None or not (region.get("ocr_checked") or str(region.get("text", "")).strip()):
                 continue
-            if region.get("typeset_completed") and str(region.get("applied_text", "")).strip():
+            if (region.get("typeset_completed") and region.get("translation_completed")
+                    and str(region.get("applied_text", "")).strip()):
                 continue  # it is being placed: what it says was read already
             if any(int(old.get(key, 0)) != int(region.get(key, 0)) for key in geometry):
                 region["ocr_stale"] = True
@@ -6541,8 +6553,14 @@ class MainWindow(RegionNavigation, QMainWindow):
         if action:
             toast.action_triggered.connect(lambda current=toast: (self._remove_toast(current), action[1]()))
         self._active_toasts.append(toast)
-        while len(self._active_toasts) > 2:
-            self._remove_toast(self._active_toasts[0])
+        # In a low window a second notice would cover the list of pages. What
+        # failed stays longer than what went well.
+        for limit, spared in ((1 if self.height() < 760 else 2, {"error"}), (2, set())):
+            while len(self._active_toasts) > limit:
+                oldest = next((item for item in self._active_toasts[:-1] if item.kind not in spared), None)
+                if oldest is None:
+                    break
+                self._remove_toast(oldest)
         toast.adjustSize()
         toast.dismissed.connect(lambda current=toast: self._remove_toast(current))
         self._layout_toasts()

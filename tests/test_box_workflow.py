@@ -350,7 +350,7 @@ def _balloon_page(window):
     region = {
         "id": "g", "x": 200, "y": 150, "width": 260, "height": 120, "text": "Who?",
         "translation": "¿Quién ha cruzado la puerta?", "applied_text": "¿Quién ha cruzado la puerta?",
-        "typeset_completed": True, "ocr_checked": True, "style": {},
+        "typeset_completed": True, "translation_completed": True, "ocr_checked": True, "style": {},
     }
     window._show_regions([region])
     window._schedule_text_render(immediate=True, indices=[0])
@@ -440,7 +440,7 @@ def test_the_translator_learns_what_to_write_and_what_not_to(window, monkeypatch
     wait_for(lambda: window.regions[1].get("translation") == "máquina 0")
     prompt, context = asked[-1]
     assert 'NO "máquina 0", SÍ "Hyung, espérame"' in prompt
-    assert "Brother, wait for me → Hyung, espérame" in context
+    assert "→" not in context  # only Qwen-MT learns from pairs
     assert window.regions[0]["translation"] == "Hyung, espérame"
 
     # Undone by the user: it teaches nothing any more.
@@ -486,3 +486,168 @@ def test_several_chosen_boxes_move_together(window):
     assert selected(window) == [0, 1, 2]
     click(window, 0)
     assert selected(window) == [0]
+
+
+# ---- what the reviews found
+
+def test_a_corner_brought_back_leaves_the_box_as_it_was(window):
+    canvas = _balloon_page(window)
+    region = canvas._regions[0].region
+    before = {name: region.get(name) for name in ("x", "y", "width", "height", "typeset_box_manual", "style")}
+    seen = _lines(canvas._text_items[0]), canvas._text_items[0].font().pointSize()
+    place = lambda x, y: canvas.mapFromScene(QPointF(x, y))
+    QTest.mousePress(canvas.viewport(), Qt.LeftButton, pos=place(460, 270))
+    QTest.mouseMove(canvas.viewport(), place(520, 330), delay=10)
+    assert region["width"] > 300
+    QTest.mouseMove(canvas.viewport(), place(460, 270), delay=10)
+    QTest.mouseRelease(canvas.viewport(), Qt.LeftButton, pos=place(460, 270))
+    region = canvas._regions[0].region
+    assert before == {name: region.get(name) for name in before}
+    assert seen == (_lines(canvas._text_items[0]), canvas._text_items[0].font().pointSize())
+
+
+def test_a_click_after_a_resize_does_not_change_the_size(window):
+    canvas = _balloon_page(window)
+    canvas.scale(1.37, 1.37)
+    for corner in ((473, 281), (487, 299), (501, 311)):
+        region = canvas._regions[0].region
+        _drag(canvas, (region["x"] + region["width"], region["y"] + region["height"]), corner)
+        size = canvas._regions[0].region["width"], canvas._regions[0].region["height"]
+        text = canvas._text_items[0]
+        QTest.mouseClick(canvas.viewport(), Qt.LeftButton, pos=canvas.mapFromScene(QPointF(330, 200)))
+        assert (canvas._regions[0].region["width"], canvas._regions[0].region["height"]) == size
+        assert canvas._text_items[0] is text
+
+
+def test_a_moved_box_without_translation_is_read_again():
+    from ui.main_window import MainWindow
+    before = box("a", applied_text="Hi", typeset_completed=True, ocr_checked=True)
+    after = {**before, "x": 300}
+    assert MainWindow._mark_moved_regions_ocr_stale([before], [after]) == 1
+    after = {**before, "x": 300, "translation_completed": True}
+    assert MainWindow._mark_moved_regions_ocr_stale([before], [after]) == 0
+
+
+def test_writing_on_the_page_keeps_the_sentence_not_its_lines(window):
+    canvas = _balloon_page(window)
+    window.regions[0]["style"] = {**window.regions[0]["style"], "text_case": "upper"}
+    window._schedule_text_render(immediate=True, indices=[0])
+    assert canvas.begin_inline_text_edit(0)
+    editor = canvas._inline_editor
+    assert "\n" in editor.toPlainText() and "QUIÉN" in editor.toPlainText()
+    cursor = editor.textCursor()
+    cursor.movePosition(cursor.MoveOperation.End)
+    editor.setTextCursor(cursor)
+    for typed in (" Dime", " la verdad"):
+        editor.textCursor().insertText(typed)
+        canvas._reflow_inline_text()
+        assert editor.textCursor().atEnd()
+    canvas.finish_inline_text_edit(commit=True)
+    assert window.regions[0]["translation"] == "¿Quién ha cruzado la puerta? Dime la verdad"
+
+
+def test_the_written_text_behind_what_is_drawn():
+    from core.shown_text import edited_pieces, written_pieces
+    def after(written, shown, edited):
+        return "".join(edited_pieces(written, shown, edited))
+    assert after("Es internacional ya", "ES INTER-\nNACIONAL\nYA", "ES INTER-\nNACIONAL\nHOY") == "Es internacional Hoy"
+    assert after("Hola tú", "HOLA\nTÚ", "HOLA\n\nTÚ") == "Hola\ntú"
+    assert after("bien-hecho", "BIEN-\nHECHO", "BIEN-\nHECHO!") == "bien-hecho!"
+    assert after("你好吗", "你\n好\n吗", "你\n好\n吗?") == "你好吗?"
+    assert after("a  b", "A\nB", "A\nBc") == "a  bc"
+    assert written_pieces("otra", "HOLA") is None and after("otra", "HOLA", "HOLA!") == "HOLA!"
+
+
+def test_only_a_change_of_words_teaches_the_translator(tmp_path):
+    from core.correction_memory import CorrectionMemory
+    memory = CorrectionMemory(tmp_path / "c.json")
+    region = {"translation_completed": True, "machine_translation": {"source": "Wait", "text": "Espera"}}
+    for written in ("ESPERA", "Espera\n", "Wait"):
+        memory.learn_translation("p", "1", {**region, "translation": written})
+        assert memory.translation_count("p") == 0
+    memory.learn_translation("p", "1", {**region, "translation": "Aguarda"})
+    assert memory.translation_count("p") == 1
+
+
+def test_each_translator_gets_the_examples_its_own_way(window):
+    project = window._learning_project()
+    for number in range(9):
+        window.learning.learn_translation(project, str(number), {
+            "translation_completed": True, "translation": f"Aguarda {number}",
+            "machine_translation": {"source": f"Wait {number}", "text": f"Espera {number}"}})
+    recent = "\n".join(f"line {number} → línea {number}" for number in range(20))
+    ask = lambda provider: window._with_lessons(provider, "k", [box("z", text="Wait")], "", recent)
+    assert ask("DeepL") == ("", recent, 0)
+    prompt, context, count = ask("Gemini")
+    assert "Aguarda" in prompt and context == recent and count > 0
+    memory = window.translator._alibaba_translation_memory(ask("Alibaba Cloud")[1])
+    assert len(memory) == 12 and sum("Aguarda" in item["target"] for item in memory) == 6
+
+
+def test_a_new_original_is_not_a_correction(window):
+    region = {"text": "Hi", "translation": "Hola", "translation_completed": True,
+              "machine_translation": {"source": "Hi", "text": "Hola"}}
+    window._assign_transferred_text(region, {"target": "ocr", "text": "Bye"})
+    assert not region["translation_completed"] and "machine_translation" not in region
+
+
+def test_text_that_fits_on_a_drawing_has_no_warning(window):
+    from PySide6.QtGui import QImage
+    rng = np.random.default_rng(3)
+    noise = np.ascontiguousarray(rng.integers(0, 255, (500, 700, 3), np.uint8))
+    canvas = window.canvas_shell.canvas
+    canvas.set_image(QImage(noise.data, 700, 500, 2100, QImage.Format_RGB888).copy())
+    region = box("n", translation="Hola", applied_text="Hola", style={"font_size": 24, "auto_fit": False})
+    window._show_regions([region])
+    window._schedule_text_render(immediate=True, indices=[0])
+    assert not canvas._regions[0].region["text_overflow"]
+
+
+def test_the_page_follows_the_window_only_while_it_is_adjusted_to_it(window):
+    canvas = window.canvas_shell.canvas
+    window.resize(1440, 900)
+    QApplication.processEvents()
+    canvas.fit_image()
+    large = canvas._zoom
+    window.resize(1000, 640)
+    QApplication.processEvents()
+    assert canvas._zoom < large
+    canvas.set_zoom(150)
+    window.resize(1440, 900)
+    QApplication.processEvents()
+    assert canvas._zoom == 150
+
+
+def test_an_error_stays_when_something_else_goes_well(window):
+    window.resize(1440, 900)
+    for toast in list(window._active_toasts):
+        window._remove_toast(toast)
+    window._toast("Falló", "algo", kind="error")
+    window._toast("Copiado", "uno", kind="success")
+    window._toast("Copiado", "dos", kind="success")
+    assert [toast.kind for toast in window._active_toasts] == ["error", "success"]
+    window.resize(1100, 640)
+    window._toast("Copiado", "tres", kind="success")
+    window._toast("Copiado", "cuatro", kind="success")
+    assert [toast.kind for toast in window._active_toasts] == ["error", "success"]
+
+
+def test_what_differs_between_chosen_boxes_is_left_blank(window):
+    canvas = _balloon_page(window)
+    first = window.regions[0]
+    second = {**first, "id": "h", "x": 40, "y": 360, "width": 200, "height": 100}
+    first["style"] = {**first["style"], "font_weight": 400, "font_size": 20, "auto_fit": False}
+    second["style"] = {**first["style"], "font_weight": 700, "font_size": 40}
+    window._show_regions([first, second])
+    window.layers.set_selected_indices([0, 1], 0)
+    canvas.select_regions([0, 1], 0)
+    panel = window.text_panel
+    assert panel.weight.currentIndex() == -1 and panel.size.lineEdit().text() == ""
+    assert not window.effects_panel.layer_label.isVisible()
+    panel.italic.setChecked(True)
+    window._typography_live_changed(panel.values())
+    weights = lambda: [region["style"]["font_weight"] for region in window.regions]
+    assert weights() == [400, 700] and [region["style"]["font_size"] for region in window.regions] == [20, 40]
+    panel.weight.setCurrentIndex(panel.weight.findData(400))
+    window._typography_live_changed(panel.values())
+    assert weights() == [400, 400]
