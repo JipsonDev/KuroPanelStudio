@@ -110,7 +110,8 @@ def test_chapter_export_keeps_exact_dragged_canvas_positions(tmp_path, monkeypat
         watermark_settings=settings, _restoring_state=False,
         _history_timer=SimpleNamespace(start=lambda: None),
         page_regions={}, clean_results={}, page_styles={},
-        inspector=SimpleNamespace(export_format=lambda: "PNG"),
+        _ready_to_export=lambda: True,
+        _export_format="PNG",
     )
     canvas.watermark_positions_changed.connect(
         lambda positions: MainWindow._watermark_positions_changed(window, positions))
@@ -127,6 +128,7 @@ def test_chapter_export_keeps_exact_dragged_canvas_positions(tmp_path, monkeypat
     monkeypatch.setattr("ui.main_window.QFileDialog.getExistingDirectory", lambda *_: str(output))
     # Replace only task scheduling, not chapter planning or actual image export.
     window._start_task = lambda work, *_: work(lambda *_: None, lambda: False)
+    window._learn_typesetting = lambda **_: None
     window._export_folder = lambda: tmp_path
     window._remember_export_folder = lambda _folder: None
 

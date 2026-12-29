@@ -8,6 +8,8 @@ from PySide6.QtCore import QAbstractListModel, QEvent, QModelIndex, QObject, QTi
 from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QComboBox
 
+from ui.theme import UI_FONT
+
 
 _FALLBACK_FONTS = ("Segoe UI", "Arial", "Times New Roman", "Comic Sans MS", "Impact")
 _FONT_FAMILIES: tuple[str, ...] | None = None
@@ -78,7 +80,7 @@ def font_families() -> tuple[str, ...]:
         else:
             unique = {
                 family.strip() for family in QFontDatabase.families()
-                if family.strip() and not family.startswith("@")
+                if family.strip() and not family.startswith("@") and not family.startswith(UI_FONT)
             }
             _FONT_FAMILIES = tuple(sorted(unique, key=str.casefold)) or _FALLBACK_FONTS
             _write_disk_cache(_FONT_FAMILIES)
@@ -303,7 +305,6 @@ def configure_searchable_font_combo(combo: QComboBox, selected: str = "") -> Non
     combo.setToolTip("Abre el menú o escribe parte del nombre para buscar entre todas las fuentes")
     if combo.lineEdit() is not None:
         combo.lineEdit().setPlaceholderText("Buscar fuente por nombre…")
-        combo.lineEdit().setClearButtonEnabled(True)
     populate_font_combo(combo, selected)
     combo.view().setUniformItemSizes(True)
     combo.view().setMinimumWidth(260)

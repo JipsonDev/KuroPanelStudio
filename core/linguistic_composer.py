@@ -308,12 +308,12 @@ def font_supports_text(family, text: str) -> bool:
 
         def supported(char: str) -> bool:
             category = unicodedata.category(char)
-            if char.isspace() or category.startswith("C") or raw.supportsCharacter(char):
+            if char.isspace() or category.startswith("C") or raw.supportsCharacter(ord(char)):
                 return True
             decomposed = unicodedata.normalize("NFD", char)
             if decomposed != char:
                 return all(
-                    unicodedata.category(part).startswith("M") or raw.supportsCharacter(part)
+                    unicodedata.category(part).startswith("M") or raw.supportsCharacter(ord(part))
                     for part in decomposed
                 )
             return category.startswith("M")

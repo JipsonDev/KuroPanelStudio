@@ -1,15 +1,20 @@
 """Compact AI controls that preserve the editor's original panel rhythm."""
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QGridLayout, QGroupBox,
                                QHBoxLayout, QLabel, QScrollArea, QSlider,
-                               QSizePolicy, QSpinBox, QStackedWidget, QToolButton,
+                               QPushButton, QSizePolicy, QSpinBox, QStackedWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
 from core.ocr_manager import OCR_DEFAULT_MODELS, OCR_PROVIDER_MODELS, OCR_PROVIDERS
-from ui.widgets.controls import ModernButton, SectionTitle, Toggle, CollapsibleSection
+from ui.motion import reveal
+from ui.theme import color
+from ui.widgets.controls import (
+    ElidedText, ModernButton, PanelHeading, SectionTitle, SegmentedTrack, StatusLine, Switch,
+    ValueSlider, WheelGuard, restyle, turn_chevron,
+)
 from ui.widgets.icons import icon
 
 
@@ -22,11 +27,12 @@ class ActionCardHeader(QFrame):
         super().mouseReleaseEvent(event)
 
 
-class ActionCard(QWidget):
+class ActionCard(QFrame):
     """Compact disclosure row for secondary settings."""
 
-    def __init__(self, title: str, subtitle: str, icon_name: str) -> None:
+    def __init__(self, title: str, subtitle: str) -> None:
         super().__init__()
+        self.setObjectName("ActionCard")
         container = QVBoxLayout(self)
         container.setContentsMargins(0, 0, 0, 0)
         container.setSpacing(0)
@@ -34,41 +40,38 @@ class ActionCard(QWidget):
         self.summary.setObjectName("ActionCardHeader")
         self.summary.setCursor(Qt.PointingHandCursor)
         summary_layout = QHBoxLayout(self.summary)
-        summary_layout.setContentsMargins(8, 8, 8, 8)
+        summary_layout.setContentsMargins(0, 7, 0, 7)
         summary_layout.setSpacing(8)
-        glyph = QLabel()
-        glyph.setObjectName("ActionCardIcon")
-        glyph.setAlignment(Qt.AlignCenter)
-        glyph.setFixedSize(18, 22)
-        glyph.setPixmap(icon(icon_name, "#A7A9AD", 16).pixmap(16, 16))
-        summary_layout.addWidget(glyph)
         copy = QVBoxLayout()
         copy.setContentsMargins(0, 0, 0, 0)
-        copy.setSpacing(3)
-        self.header = QToolButton()
+        copy.setSpacing(1)
+        self.header = QPushButton(title)
         self.header.setObjectName("ActionCardButton")
-        self.header.setText(title)
-        self.header.setToolButtonStyle(Qt.ToolButtonTextOnly)
         self.header.setCheckable(True)
         self.header.setAccessibleDescription(subtitle)
         self.header.setCursor(Qt.PointingHandCursor)
         self.header.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.header.setAccessibleName(title)
-        copy.addWidget(self.header, 0, Qt.AlignLeft)
-        caption = QLabel(subtitle)
-        caption.setObjectName("ActionCardSubtitle")
-        caption.setWordWrap(True)
-        copy.addWidget(caption)
-        summary_layout.addLayout(copy, 1)
+        self.summary.setToolTip(subtitle)
+        copy.addWidget(self.header, 0, Qt.AlignLeft | Qt.AlignVCenter)
+        summary_layout.addLayout(copy)
+        # What is chosen inside, so there is no need to open it to know.
+        self.value = ElidedText("")
+        self.value.setObjectName("ActionCardValue")
+        self.value.setProperty("kuro_i18n_ignore", True)
+        self.value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.value.setMinimumWidth(0)
+        self.value.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        summary_layout.addWidget(self.value, 1)
         self.chevron = QLabel()
-        self.chevron.setFixedSize(18, 18)
+        self.chevron.setFixedSize(16, 16)
         summary_layout.addWidget(self.chevron)
         container.addWidget(self.summary)
         self.body = QFrame()
         self.body.setObjectName("ActionCardBody")
         self.body_layout = QVBoxLayout(self.body)
-        self.body_layout.setContentsMargins(8, 8, 8, 12)
-        self.body_layout.setSpacing(9)
+        self.body_layout.setContentsMargins(0, 2, 0, 14)
+        self.body_layout.setSpacing(8)
         self.body.hide()
         container.addWidget(self.body)
         self.header.toggled.connect(self.set_expanded)
@@ -79,11 +82,15 @@ class ActionCard(QWidget):
         self.header.blockSignals(True)
         self.header.setChecked(expanded)
         self.header.blockSignals(False)
-        self.chevron.setPixmap(icon("chevron-down" if expanded else "chevron-right", "#AAB8CC", 16).pixmap(16, 16))
-        self.body.setVisible(expanded)
+        turn_chevron(self, expanded, self.chevron.setPixmap)
+        reveal(self, self.body, expanded)
 
     def is_expanded(self) -> bool:
         return not self.body.isHidden()
+
+    def set_value(self, text: str) -> None:
+        self.value.setText(text)
+        self.value.setToolTip(text)
 
 
 class AIOptionsPanel(QScrollArea):
@@ -96,16 +103,27 @@ class AIOptionsPanel(QScrollArea):
     # of the app instead of living only inside the widgets that display them.
     style_options_changed = Signal(str, dict)  # mode, {"thickness", "margin", "opacity", "manga_mode"?}
 
-    MODES = (("ocr", "&OCR"), ("translation", "&Traducir"), ("clean", "&Limpiar"))
+    MODES = (("ocr", "OCR"), ("translation", "Traducir"), ("clean", "Limpiar"))
+
+    BRUSH_HINTS = {
+        None: "Elige un pincel. Shift + mover cambia su tamaño.",
+        "paint": "Pintar · Alt + clic toma un color",
+        "clone": "Clonar · Alt + clic fija el origen",
+        "heal": "Corregir · pinta sobre la mancha",
+        "restore": "Restaurar · recupera la imagen original",
+        "mask": "Máscara · pinta lo que falta por borrar e Intro",
+        "mask_erase": "Máscara · quita lo que no se debe borrar",
+    }
 
     # Centralised sizing so every combo/spinbox in the panel stays visually consistent.
-    _COMBO_HEIGHT = 38
+    _COMBO_HEIGHT = 30
     _SPIN_WIDTH = 105
-    _SPIN_HEIGHT = 34
+    _SPIN_HEIGHT = 30
 
-    STATUS_OK = "#20D985"
-    STATUS_WARNING = "#D7B754"
-    STATUS_NEUTRAL = "#94A3B8"
+    # States of the stylesheet, not colours.
+    STATUS_OK = "success"
+    STATUS_WARNING = "warning"
+    STATUS_NEUTRAL = "neutral"
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -120,8 +138,13 @@ class AIOptionsPanel(QScrollArea):
         content.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.setWidget(content)
         root = QVBoxLayout(content)
-        root.setContentsMargins(14, 14, 14, 16)
-        root.setSpacing(14)
+        root.setContentsMargins(16, 10, 16, 16)
+        root.setSpacing(8)
+        # The bar takes its width from the margin, so opening a section neither
+        # shifts the content nor breaks its alignment with the fixed action.
+        self.verticalScrollBar().rangeChanged.connect(
+            lambda _low, high: root.setContentsMargins(16, 10, 6 if high else 16, 16)
+        )
         self.group = QGroupBox("")
         self.group.setObjectName("AIGroup")
         self.group.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -139,14 +162,16 @@ class AIOptionsPanel(QScrollArea):
         self._ready: dict[str, bool] = {}
         self._action_footers: dict[str, QFrame] = {}
         self.current_mode = "ocr"
+        self._mask_preview_active = False
+        self._open_before_mask: list = []
 
         self.chapter_count = QLabel(self)
         self.chapter_count.hide()
 
-        self.mode_selector = QWidget()
+        self.mode_selector = SegmentedTrack()
         modes = QGridLayout(self.mode_selector)
-        modes.setContentsMargins(0, 0, 0, 0)
-        modes.setHorizontalSpacing(10)
+        modes.setContentsMargins(2, 2, 2, 2)
+        modes.setHorizontalSpacing(2)
         modes.setVerticalSpacing(2)
         self.mode_group = QButtonGroup(self)
         self.mode_buttons: dict[str, QToolButton] = {}
@@ -154,11 +179,12 @@ class AIOptionsPanel(QScrollArea):
             radio = QToolButton()
             radio.setText(text)
             radio.setObjectName("AIMode")
-            radio.setToolTip(f"Cambiar al modo {text.replace('&', '')}")
-            radio.setAccessibleName(text.replace("&", ""))
+            radio.setToolTip(f"Cambiar al modo {text}")
+            radio.setAccessibleName(text)
+            radio.setShortcut(f"Alt+{text[0]}")
             radio.setCheckable(True)
             radio.setCursor(Qt.PointingHandCursor)
-            radio.setMinimumHeight(40)
+            radio.setMinimumHeight(28)
             radio.toggled.connect(lambda checked, value=key: checked and self._set_mode(value))
             self.mode_group.addButton(radio, index)
             self.mode_buttons[key] = radio
@@ -173,15 +199,21 @@ class AIOptionsPanel(QScrollArea):
         self.pages.addWidget(self._translation_page())
         self.pages.addWidget(self._clean_page())
         layout.addWidget(self.pages)
+        # The whole chain is not part of any of the three steps: it goes first.
+        layout.insertWidget(0, self.process_chapter_button)
+        root.insertWidget(0, PanelHeading("Procesar"))
+        self.provider_changed.connect(self._show_choices)
+        self._show_choices()
         # The scope and primary action stay in view while the settings scroll.
         self.action_footer = QStackedWidget(self)
         self.action_footer.setObjectName("AIActionFooter")
-        self.action_footer.setFixedHeight(108)
+        self.action_footer.setFixedHeight(96)
         for key, _ in self.MODES:
             self.action_footer.addWidget(self._action_footers[key])
         self.setViewportMargins(0, 0, 0, self.action_footer.height())
         self.mode_buttons["ocr"].setChecked(True)
         root.addStretch()
+        self._wheel_guard = WheelGuard(self)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -240,10 +272,19 @@ class AIOptionsPanel(QScrollArea):
             self._select(self.translate_model, settings["translate"]["model"])
             self._select(self.clean_provider, settings["clean"]["platform"])
             self._select(self.clean_model, settings["clean"]["model"])
+            mask_blocked = self.ai_text_mask.blockSignals(True)
             self.ai_text_mask.setChecked(bool(settings["clean"].get("ai_text_mask", True)))
+            self.ai_text_mask.blockSignals(mask_blocked)
         finally:
             for combo, was_blocked in zip(combos, blocked):
                 combo.blockSignals(was_blocked)
+        self._show_choices()
+
+    def _show_choices(self, *_args) -> None:
+        """Write on each closed card what is chosen inside it."""
+        self.ocr_settings.set_value(self.ocr_model.currentText().strip())
+        self.translation_settings.set_value(self.translate_model.currentText().strip())
+        self.clean_settings.set_value(self.clean_model.currentText().split(" · ")[0])
 
     @staticmethod
     def _model_family(model: str) -> str:
@@ -321,13 +362,28 @@ class AIOptionsPanel(QScrollArea):
             widgets["manga"].setChecked(bool(options["manga_mode"]))
             widgets["manga"].blockSignals(False)
 
-    def set_status(self, mode: str, text: str, color: str = STATUS_NEUTRAL) -> None:
+    def set_status(self, mode: str, text: str, state: str = STATUS_NEUTRAL, detail: str = "") -> None:
         """Update a page's status line, e.g. once credentials are actually verified."""
         label = self._status_labels.get(mode)
         if label is not None:
             label.setText(f"\u25cf  {text}")
-            label.setToolTip(text)
-            label.setStyleSheet(f"color:{color}; font-size:12px;")
+            label.setToolTip(detail or text)
+            self._paint_state(label, state)
+            self._sync_status(mode)
+
+    def _sync_status(self, mode: str) -> None:
+        """Say something only when it matters.
+
+        «Configurar» on the button already tells that the provider is missing,
+        and a neutral state asks for nothing.
+        """
+        label = self._status_labels[mode]
+        label.setVisible(self.is_ready(mode) and label.property("state") != self.STATUS_NEUTRAL)
+
+    @staticmethod
+    def _paint_state(label: QLabel, state: str) -> None:
+        label.setProperty("state", state)
+        restyle(label)
 
     def set_ready(self, mode: str, ready: bool, reason: str = "") -> None:
         """Offer configuration as the primary action until a provider is usable."""
@@ -340,9 +396,15 @@ class AIOptionsPanel(QScrollArea):
             else:
                 button.setText("Configurar OCR" if mode == "ocr" else "Configurar traducción")
                 glyph = "settings"
-            button.setIcon(icon(glyph, "#07111F", 20))
+            if mode != "ocr":
+                button.setIcon(icon(glyph, color("on_accent")))
             button.setToolTip(reason if not ready else "")
-            getattr(self, f"{mode}_scope").setEnabled(ready)
+            # Finding boxes needs no provider, so its scope stays open.
+            scope = getattr(self, f"{mode}_scope")
+            scope.setEnabled(ready or mode == "ocr")
+            scope.setVisible(ready or mode == "ocr")
+            if mode in self._status_labels:
+                self._sync_status(mode)
 
     def is_ready(self, mode: str) -> bool:
         return self._ready.get(mode, True)
@@ -355,34 +417,16 @@ class AIOptionsPanel(QScrollArea):
         page = QWidget()
         page.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 3, 0, 0)
-        layout.setSpacing(12)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
         return page, layout
 
-    def _heading(self, layout, title, description, icon_name=None):
-        heading_block = QWidget()
-        block = QVBoxLayout(heading_block)
-        block.setContentsMargins(0, 0, 0, 0)
-        block.setSpacing(4)
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        heading = QLabel(title)
-        heading.setObjectName("WorkflowHeading")
-        row.addWidget(heading)
-        row.addStretch()
-        block.addLayout(row)
-        hint = QLabel(description)
-        hint.setObjectName("Muted")
-        hint.setWordWrap(True)
-        block.addWidget(hint)
-        layout.addWidget(heading_block)
-
-    def _scope_action(self, layout, mode, title, actions):
+    def _scope_action(self, layout, mode, title, actions, before=None):
         footer = QFrame()
         footer.setObjectName("AIActionFooterPage")
         footer_layout = QVBoxLayout(footer)
-        footer_layout.setContentsMargins(14, 9, 14, 11)
-        footer_layout.setSpacing(7)
+        footer_layout.setContentsMargins(16, 12, 16, 12)
+        footer_layout.setSpacing(8)
         scope = self._combo(["Caja seleccionada", "Página actual", "Todo el capítulo"])
         scope.setProperty("kuro_i18n_choices", True)
         for index in range(scope.count()):
@@ -394,13 +438,24 @@ class AIOptionsPanel(QScrollArea):
         button = ModernButton(title, "Primary", icon_name={
             "ocr": "script", "translation": "languages", "clean": "eraser",
         }.get(mode))
-        button.setMinimumHeight(36)
+        button.setMinimumHeight(32)
         button.clicked.connect(lambda: self._request_primary_action(mode, scope.currentIndex()))
         if mode == "clean":
             scope.currentIndexChanged.connect(
                 lambda index: button.setText("Limpiar capítulo" if index == 2 else title)
             )
-        footer_layout.addWidget(button)
+        if before is None:
+            footer_layout.addWidget(button)
+        else:
+            # Two actions share the row: the names need all of it.
+            button.setIcon(QIcon())
+            button.setMinimumWidth(0)
+            button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            row.addWidget(before, 1)
+            row.addWidget(button, 1)
+            footer_layout.addLayout(row)
         self._primary_buttons[mode] = button
         self._primary_titles[mode] = title
         self._primary_actions[mode] = actions
@@ -415,6 +470,17 @@ class AIOptionsPanel(QScrollArea):
             # Straight to the tab with the keys, not to «Interfaz».
             self.action_requested.emit("settings_ocr" if mode == "ocr" else
                                        "settings_translation" if mode == "translation" else "settings")
+
+    def _detect_scope_follows(self, index: int) -> None:
+        # Boxes are found page by page, also when only one of them is to be read.
+        if index == 0:
+            blocked = self.detect_scope.blockSignals(True)
+            self.detect_scope.setCurrentIndex(0)
+            self.detect_scope.blockSignals(blocked)
+
+    def set_detection_result(self, text: str) -> None:
+        self.detection_status.setText(text)
+        self.detection_status.setVisible(bool(text))
 
     def set_scope(self, index: int) -> None:
         """One scope for every step: choosing «Todo el capítulo» once is enough.
@@ -447,15 +513,14 @@ class AIOptionsPanel(QScrollArea):
         box.setMinimumHeight(cls._COMBO_HEIGHT)
         return box
 
-    def _status(self, mode: str, text: str, color: str) -> QLabel:
-        status = QLabel(f"\u25cf  {text}")
-        status.setObjectName("StatusLabel")
-        status.setWordWrap(True)
+    def _status(self, mode: str, text: str, state: str) -> QLabel:
+        status = StatusLine(f"\u25cf  {text}")
         status.setMinimumWidth(0)
         status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         status.setToolTip(text)
-        status.setStyleSheet(f"color:{color}; font-size:12px;")
+        status.setProperty("state", state)
         self._status_labels[mode] = status
+        status.setVisible(state != self.STATUS_NEUTRAL)
         return status
 
     @staticmethod
@@ -490,37 +555,38 @@ class AIOptionsPanel(QScrollArea):
     # ------------------------------------------------------------------ #
     def _ocr_page(self) -> QWidget:
         page, layout = self._page_layout()
-        self.process_chapter_button = ModernButton("Procesar capítulo completo", "Primary", icon_name="sparkles")
-        self.process_chapter_button.setMinimumHeight(36)
+        self.process_chapter_button = ModernButton("Procesar capítulo completo", "Accent", icon_name="workflow")
+        self.process_chapter_button.setMinimumHeight(32)
         self.process_chapter_button.setToolTip(
             "Detecta las cajas, lee el texto, limpia y traduce todo el capítulo, en ese orden. "
             "Se detiene en el primer problema y no repite lo que ya está hecho"
         )
         self.process_chapter_button.clicked.connect(lambda: self.action_requested.emit("process_chapter"))
-        layout.addWidget(self.process_chapter_button)
-        layout.addWidget(self._divider())
-        self._heading(layout, "Detectar cajas", "Detección local de texto, sin usar la API.")
+        # One scope for the whole step: this one follows the visible scope of
+        # the fixed footer, where both actions of the step live.
         self.detect_scope = self._combo(["Página actual", "Todo el capítulo"])
+        self.detect_scope.setParent(page)
+        self.detect_scope.hide()
         self.detect_scope.setProperty("kuro_i18n_choices", True)
         self.detect_scope.setItemData(0, "page")
         self.detect_scope.setItemData(1, "chapter")
         self.detect_scope.setAccessibleName("Alcance de detección YOLO")
-        layout.addWidget(self.detect_scope)
-        self.detect_button = ModernButton("Detectar cajas de la página", icon_name="scan")
-        self.detect_button.setObjectName("DetectAction")
+        self.detect_button = ModernButton("Detectar cajas")
+        self.detect_button.setMinimumHeight(32)
+        self.detect_button.setMinimumWidth(0)
+        self.detect_button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.detect_button.setToolTip(
+            "Busca el texto en este equipo, sin usar la API. En lote se conservan las páginas que ya tienen cajas."
+        )
         self.detect_button.clicked.connect(lambda: self.action_requested.emit(
             "run_yolo_all" if self.detect_scope.currentIndex() == 1 else "run_yolo"))
-        self.detect_scope.currentIndexChanged.connect(lambda index: self.detect_button.setText(
-            "Detectar cajas del capítulo" if index == 1 else "Detectar cajas de la página"))
         self.detect_scope.currentIndexChanged.connect(lambda index: self.set_scope(index + 1))
-        layout.addWidget(self.detect_button)
-        self.detection_status = QLabel("En lote se conservan las páginas que ya tienen cajas.")
+        self.detection_status = QLabel()
         self.detection_status.setObjectName("Muted")
         self.detection_status.setWordWrap(True)
+        self.detection_status.hide()
         layout.addWidget(self.detection_status)
-        layout.addWidget(self._divider())
-        self._heading(layout, "Reconocer texto · OCR", "Lee las cajas detectadas y reutiliza el OCR guardado.")
-        self.ocr_settings = ActionCard("Proveedor y modelo", "Configura el motor de OCR", "chip")
+        self.ocr_settings = ActionCard("Proveedor y modelo", "Configura el motor de OCR")
         config = self.ocr_settings.body_layout
         self.ocr_provider = self._combo(list(OCR_PROVIDERS))
         config.addWidget(QLabel("Proveedor"))
@@ -549,7 +615,8 @@ class AIOptionsPanel(QScrollArea):
         layout.addWidget(self._status("ocr", "Configura las credenciales del proveedor", self.STATUS_WARNING))
         action_stack = QVBoxLayout()
         action_stack.setSpacing(9)
-        self.ocr_scope = self._scope_action(action_stack, "ocr", "Leer texto", ("run_ocr_api_one", "run_ocr_api", "run_ocr_api_all"))
+        self.ocr_scope = self._scope_action(action_stack, "ocr", "Leer texto", ("run_ocr_api_one", "run_ocr_api", "run_ocr_api_all"), self.detect_button)
+        self.ocr_scope.currentIndexChanged.connect(self._detect_scope_follows)
         layout.addLayout(action_stack)
         reread = ModernButton("Releer caja seleccionada")
         reread.setToolTip("Realiza una nueva solicitud al proveedor, aunque haya OCR guardado")
@@ -583,8 +650,7 @@ class AIOptionsPanel(QScrollArea):
 
     def _translation_page(self) -> QWidget:
         page, layout = self._page_layout()
-        self._heading(layout, "Traducir diálogo", "Traduce el texto reconocido usando el glosario del proyecto.", "languages")
-        self.translation_settings = ActionCard("Proveedor y modelo", "Configura el motor de traducción", "chip")
+        self.translation_settings = ActionCard("Proveedor y modelo", "Configura el motor de traducción")
         config = self.translation_settings.body_layout
         self.translate_provider = self._combo([
             "Alibaba Cloud", "Gemini", "OpenAI", "DeepSeek", "DeepL",
@@ -632,21 +698,22 @@ class AIOptionsPanel(QScrollArea):
             "los globos donde el texto no cabe siguen reduciéndolo"
         )
         self.unify_font_button.clicked.connect(lambda: self.action_requested.emit("unify_font_size"))
-        layout.addWidget(self.unify_font_button)
         layout.addWidget(self.translation_settings)
-        self._add_text_options(layout, mode="translation", include_mask=False, include_manga=True)
+        self._add_text_options(
+            layout, mode="translation", include_mask=False, include_manga=True, extra=self.unify_font_button)
         layout.addStretch()
         return page
 
     def set_translation_context(self, project: str, term_count: int) -> None:
         if project:
             self.translation_context.setText(
-                f"Proyecto: {project} · {max(0, int(term_count))} término(s) del glosario activos"
+                f"Proyecto: {project} · " + (
+                    "glosario vacío" if term_count < 1 else f"{int(term_count)} término{'s' if term_count > 1 else ''} del glosario")
             )
-            self.translation_context.setStyleSheet("color:#43D98A;")
+            self._paint_state(self.translation_context, "")
         else:
             self.translation_context.setText("Sin proyecto asignado · los términos nuevos no se conservarán")
-            self.translation_context.setStyleSheet("color:#FFB84D;")
+            self._paint_state(self.translation_context, "warning")
 
     def _sync_translation_model(self, provider: str) -> None:
         preferred = {
@@ -662,8 +729,7 @@ class AIOptionsPanel(QScrollArea):
     def _clean_page(self) -> QWidget:
         page, layout = self._page_layout()
         page_layout = layout
-        self._heading(layout, "Limpiar página", "Prepara la máscara, revisa los trazos y aplica la limpieza.", "eraser")
-        self.clean_settings = ActionCard("Motor de limpieza", "Modelo local y rendimiento", "chip")
+        self.clean_settings = ActionCard("Motor de limpieza", "Modelo local y rendimiento")
         # Do not expose the old remote selector: it never had an implementation.
         self.clean_provider = self._combo(["Local (AI)"])
         self.clean_model = self._combo([
@@ -678,51 +744,68 @@ class AIOptionsPanel(QScrollArea):
         self.clean_provider.hide()
         self.clean_settings.body_layout.addWidget(QLabel("Modelo local"))
         self.clean_settings.body_layout.addWidget(self.clean_model)
-        ai_row = QHBoxLayout()
-        ai_row.setSpacing(7)
-        self.ai_text_mask = Toggle(True)
-        self.ai_text_mask.setAccessibleName("Máscara de texto con IA")
+        self.ai_text_mask = Switch("Máscara de texto con IA")
+        self.ai_text_mask.setChecked(True)
         self.ai_text_mask.setToolTip(
             "Usa comictextdetector_seg.onnx para encontrar cada letra, con su contorno "
             "y brillo, y no pintar nunca el borde del globo"
         )
         self.ai_text_mask.toggled.connect(self.ai_text_mask_changed.emit)
-        ai_row.addWidget(self.ai_text_mask)
-        ai_label = QLabel("Máscara de texto con IA")
-        ai_label.setToolTip(self.ai_text_mask.toolTip())
-        ai_row.addWidget(ai_label)
-        ai_row.addStretch()
-        self.clean_settings.body_layout.addLayout(ai_row)
+        self.clean_settings.body_layout.addWidget(self.ai_text_mask)
+        self.training_status = QLabel("")
+        self.training_status.setObjectName("Muted")
+        self.training_status.setWordWrap(True)
+        self.clean_settings.body_layout.addWidget(self.training_status)
+        self.train_mask_button = ModernButton("Reentrenar con mis máscaras", icon_name="sparkles")
+        self.train_mask_button.setToolTip(
+            "Ajusta la última capa de la IA con las máscaras que corregiste. Se hace en este equipo "
+            "y solo se activa si mejora en cajas que no usó para aprender."
+        )
+        self.train_mask_button.clicked.connect(lambda: self.action_requested.emit("train_mask"))
+        self.restore_mask_button = ModernButton("Volver a la IA original", icon_name="undo")
+        self.restore_mask_button.clicked.connect(lambda: self.action_requested.emit("restore_mask_model"))
+        for button in (self.train_mask_button, self.restore_mask_button):
+            button.setMinimumWidth(0)
+            button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            self.clean_settings.body_layout.addWidget(button)
+        self.set_training_state(0, 30, None)
         layout.addWidget(self._status("clean", "El modelo se cargará al primer uso", self.STATUS_NEUTRAL))
         self.clean_scope = self._scope_action(layout, "clean", "Preparar limpieza", ("run_clean_one", "run_clean", "run_clean_all"))
-        self.mask_preview_hint = QLabel("Primero revisa la máscara roja. Puedes borrar falsos positivos antes de aplicar la limpieza.")
+        self.mask_preview_hint = QLabel("Lo rojo se va a borrar.")
         self.mask_preview_hint.setObjectName("Muted")
         self.mask_preview_hint.setWordWrap(True)
         self.mask_preview_hint.setMinimumWidth(0)
         self.mask_preview_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         layout.addWidget(self.mask_preview_hint)
-        self.mask_erase_button = ModernButton("Editar máscara", icon_name="eraser")
-        self.mask_erase_button.setMinimumWidth(0)
-        self.mask_erase_button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        self.mask_erase_button.setCheckable(True)
-        self.mask_erase_button.toggled.connect(
-            lambda checked: self.action_requested.emit(
-                "mask_preview_erase_on" if checked else "mask_preview_erase_off"
+        mask_tools = QHBoxLayout()
+        mask_tools.setSpacing(8)
+        self.mask_add_button = ModernButton("Añadir", icon_name="plus")
+        self.mask_add_button.setToolTip("Pinta lo que falta por borrar (M). Alt quita; Shift + mover cambia el tamaño")
+        self.mask_erase_button = ModernButton("Quitar", icon_name="minus")
+        self.mask_erase_button.setToolTip("Pinta lo que la limpieza no debe tocar (N). Alt añade; Shift + mover cambia el tamaño")
+        for button, action in ((self.mask_add_button, "mask_brush"), (self.mask_erase_button, "mask_preview_erase")):
+            button.setMinimumWidth(0)
+            button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            button.setCheckable(True)
+            button.toggled.connect(
+                lambda checked, name=action: self.action_requested.emit(f"{name}_on" if checked else f"{name}_off")
             )
-        )
-        layout.addWidget(self.mask_erase_button)
-        preview_actions = QVBoxLayout()
+            mask_tools.addWidget(button, 1)
+        layout.addLayout(mask_tools)
+        preview_actions = QHBoxLayout()
         preview_actions.setSpacing(8)
         self.apply_mask_button = ModernButton("Aplicar limpieza", "Primary")
+        self.apply_mask_button.setToolTip("Borra lo marcado en rojo (Intro)")
         self.apply_mask_button.setMinimumWidth(0)
         self.apply_mask_button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.apply_mask_button.clicked.connect(lambda: self.action_requested.emit("apply_clean_mask"))
-        self.cancel_mask_button = ModernButton("Cancelar")
+        self.cancel_mask_button = ModernButton("Descartar")
+        self.cancel_mask_button.setToolTip("Descartar máscara (Esc)")
         self.cancel_mask_button.setMinimumWidth(0)
         self.cancel_mask_button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.cancel_mask_button.clicked.connect(lambda: self.action_requested.emit("cancel_clean_mask"))
-        preview_actions.addWidget(self.apply_mask_button, 1)
-        preview_actions.addWidget(self.cancel_mask_button, 1)
+        preview_actions.addWidget(self.cancel_mask_button, 2)
+        preview_actions.addWidget(self.apply_mask_button, 3)
         layout.addLayout(preview_actions)
         self.quality_button = ModernButton("Control de calidad", icon_name="check")
         self.quality_button.setMinimumWidth(0)
@@ -734,7 +817,7 @@ class AIOptionsPanel(QScrollArea):
         layout.addWidget(self.quality_button)
         self.set_mask_preview_active(False)
         layout.addWidget(self.clean_settings)
-        self.retouch_section = ActionCard("Retoque manual", "Pinceles, restauración y máscara", "brush")
+        self.retouch_section = ActionCard("Retoque manual", "Pinceles, restauración y máscara")
         layout.addWidget(self.retouch_section)
         layout = self.retouch_section.body_layout
         brush_row = QHBoxLayout()
@@ -759,7 +842,7 @@ class AIOptionsPanel(QScrollArea):
             lambda checked: self.action_requested.emit("clone_on" if checked else "clone_off")
         )
         brush_row.addWidget(self.clone_button, 1)
-        self.heal_button = ModernButton("", icon_name="sparkles")
+        self.heal_button = ModernButton("", icon_name="bandage")
         self.heal_button.setAccessibleName("Corrector puntual (H)")
         self.heal_button.setMinimumWidth(0)
         self.heal_button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
@@ -769,7 +852,7 @@ class AIOptionsPanel(QScrollArea):
             lambda checked: self.action_requested.emit("heal_on" if checked else "heal_off")
         )
         brush_row.addWidget(self.heal_button, 1)
-        self.restore_button = ModernButton("", icon_name="refresh")
+        self.restore_button = ModernButton("", icon_name="history")
         self.restore_button.setAccessibleName("Restaurar original (R)")
         self.restore_button.setMinimumWidth(0)
         self.restore_button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
@@ -792,6 +875,12 @@ class AIOptionsPanel(QScrollArea):
         )
         brush_row.addWidget(self.mask_brush_button, 1)
         layout.addLayout(brush_row)
+        # The name and the use of the brush in hand; each tooltip has its own.
+        self.brush_hint = QLabel(self.BRUSH_HINTS[None])
+        self.brush_hint.setObjectName("Muted")
+        self.brush_hint.setWordWrap(True)
+        layout.addWidget(self.brush_hint)
+        self._add_text_options(layout, mode="clean", include_mask=False, include_manga=False)
         picker_row = QHBoxLayout()
         picker_row.setSpacing(8)
         self.picker_button = ModernButton("Cuentagotas", icon_name="pipette")
@@ -803,40 +892,32 @@ class AIOptionsPanel(QScrollArea):
         picker_row.addWidget(self.picker_button, 1)
         picker_row.addWidget(self.color_swatch)
         layout.addLayout(picker_row)
-        repair_row = QHBoxLayout()
-        repair_row.setSpacing(6)
-        remove_retouch = ModernButton("Deshacer", icon_name="undo")
+        remove_retouch = ModernButton("Quitar último retoque", icon_name="undo")
         remove_retouch.setMinimumWidth(0)
         remove_retouch.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         remove_retouch.setToolTip("Elimina el último parche del pincel, incluso si venía guardado en el proyecto")
         remove_retouch.clicked.connect(lambda: self.action_requested.emit("remove_last_retouch"))
-        repair_row.addWidget(remove_retouch, 1)
-        remove_artifacts = ModernButton("Reparar antiguos", icon_name="refresh")
+        layout.addWidget(remove_retouch)
+        remove_artifacts = ModernButton("Reparar trazos antiguos", icon_name="refresh")
         remove_artifacts.setMinimumWidth(0)
         remove_artifacts.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         remove_artifacts.setToolTip("Elimina los trazos largos creados por el antiguo error de desplazamiento")
         remove_artifacts.clicked.connect(lambda: self.action_requested.emit("remove_broken_retouches"))
-        repair_row.addWidget(remove_artifacts, 1)
-        layout.addLayout(repair_row)
-        brush_help = QLabel("P color · S clonar · H corrector · R restaurar · M máscara  |  Shift+mover: tamaño  |  Alt+clic: origen/color")
-        brush_help.setObjectName("Muted")
-        brush_help.setWordWrap(True)
-        layout.addWidget(brush_help)
-        layout.addWidget(self._divider())
-        self._add_text_options(layout, mode="clean", include_mask=False, include_manga=False)
+        self.clean_settings.body_layout.addWidget(remove_artifacts)
         page_layout.addStretch()
         return page
 
-    def set_retouch_color(self, color: QColor) -> None:
-        self.color_swatch.setToolTip(color.name().upper())
-        border = "#00CFE8" if color.lightness() < 45 else "#456072"
+    def set_retouch_color(self, value: QColor) -> None:
+        self.color_swatch.setToolTip(value.name().upper())
         self.color_swatch.setStyleSheet(
-            f"background:{color.name()}; border:1px solid {border}; border-radius:5px;"
+            f"background:{value.name()}; border:1px solid {color('control')}; border-radius:5px;"
         )
 
     def sync_brush_mode(self, mode: str | None) -> None:
         """Reflect the active canvas tool without causing recursive actions."""
-        if mode is not None:
+        # The mask tools are above, next to «Aplicar limpieza», while there is
+        # a mask to review: opening this section would push them around.
+        if mode is not None and not (mode in {"mask", "mask_erase"} and self.mask_add_button.isEnabled()):
             self.retouch_section.set_expanded(True)
         for button, active in (
             (self.retouch_button, mode == "paint"),
@@ -844,14 +925,30 @@ class AIOptionsPanel(QScrollArea):
             (self.heal_button, mode == "heal"),
             (self.restore_button, mode == "restore"),
             (self.mask_brush_button, mode == "mask"),
+            (self.mask_add_button, mode == "mask"),
+            (self.mask_erase_button, mode == "mask_erase"),
         ):
             button.blockSignals(True)
             button.setChecked(active)
             button.blockSignals(False)
+        self.brush_hint.setText(self.BRUSH_HINTS.get(mode, self.BRUSH_HINTS[None]))
 
     def set_mask_preview_active(self, active: bool) -> None:
         self.mask_preview_hint.setVisible(bool(active))
+        if hasattr(self, "retouch_section") and bool(active) != self._mask_preview_active:
+            # Reviewing the mask is the only task: the settings step aside meanwhile.
+            sections = (self.clean_settings, self.retouch_section)
+            if active:
+                self._open_before_mask = [section for section in sections if section.is_expanded()]
+            for section in self._open_before_mask:
+                section.set_expanded(not active)
+        self._mask_preview_active = bool(active)
+        if hasattr(self, "mask_brush_button"):
+            # «Añadir» is this same brush while there is a mask.
+            self.mask_brush_button.setVisible(not active)
+        self._sync_footer()
         for widget in (
+            getattr(self, "mask_add_button", None),
             getattr(self, "mask_erase_button", None),
             getattr(self, "apply_mask_button", None),
             getattr(self, "cancel_mask_button", None),
@@ -859,10 +956,30 @@ class AIOptionsPanel(QScrollArea):
             if widget is not None:
                 widget.setEnabled(bool(active))
                 widget.setVisible(bool(active))
-        if not active and hasattr(self, "mask_erase_button"):
-            self.mask_erase_button.blockSignals(True)
-            self.mask_erase_button.setChecked(False)
-            self.mask_erase_button.blockSignals(False)
+        if not active:
+            for button in (self.mask_add_button, self.mask_erase_button):
+                button.blockSignals(True)
+                button.setChecked(False)
+                button.blockSignals(False)
+
+    def _sync_footer(self) -> None:
+        """Preparing again would drop the mask: only «Aplicar» while it waits."""
+        if not hasattr(self, "action_footer"):
+            return  # still being built
+        shown = not (self._mask_preview_active and self.current_mode == "clean")
+        self.action_footer.setVisible(shown)
+        self.setViewportMargins(0, 0, 0, self.action_footer.height() if shown else 0)
+
+    def set_training_state(self, samples: int, needed: int, report: dict | None) -> None:
+        """How many corrected masks there are, and whether a user model is in use."""
+        text = f"{samples} máscara(s) corregidas" + (f" de {needed} necesarias." if samples < needed else ".")
+        if report is not None:
+            text = f"Usando la IA ajustada con {report.get('samples', 0)} máscaras ({report.get('date', '')}). " + text
+        self.training_status.setText(text)
+        self.training_status.setVisible(bool(samples) or report is not None)
+        self.train_mask_button.setEnabled(samples >= needed)
+        self.train_mask_button.setVisible(samples >= needed)
+        self.restore_mask_button.setVisible(report is not None)
 
     def set_quality_available(self, available: bool, attention: int = 0) -> None:
         self.quality_button.setEnabled(bool(available))
@@ -883,13 +1000,14 @@ class AIOptionsPanel(QScrollArea):
     # Only expose controls with a real consumer. Brush opacity belongs to the
     # retouch layer; OCR has no independent mask thickness or margin.
     # ------------------------------------------------------------------ #
-    def _add_text_options(self, layout: QVBoxLayout, mode: str, include_mask: bool, include_manga: bool) -> None:
+    def _add_text_options(self, layout: QVBoxLayout, mode: str, include_mask: bool, include_manga: bool,
+                          extra: QWidget | None = None) -> None:
         if mode != "clean":
-            section = ActionCard("Lectura y portapapeles", "Opciones de copia y formato", "clipboard")
+            section = ActionCard("Más opciones", "Sentido de lectura, copiar y pegar")
             layout.addWidget(section)
             layout = section.body_layout
-        layout.addSpacing(2)
-        layout.addWidget(SectionTitle("Ajustes del pincel" if mode == "clean" else "Flujo y lectura"))
+            if extra is not None:
+                layout.addWidget(extra)
         if include_mask:
             brush = ModernButton("Pincel máscara", icon_name="eraser")
             brush.setMinimumWidth(0)
@@ -900,30 +1018,22 @@ class AIOptionsPanel(QScrollArea):
 
         widgets: dict = {}
         if mode == "clean":
-            widgets["thickness"] = self._add_numeric(layout, "GROSOR DEL PINCEL", 15, mode)
+            widgets["thickness"] = self._add_numeric(layout, "Grosor del pincel", 15, mode)
         if include_manga:
-            manga_row = QHBoxLayout()
-            manga_row.setSpacing(7)
-            manga_toggle = Toggle()
-            manga_toggle.setAccessibleName("Lectura manga · derecha → izquierda")
+            manga_toggle = Switch("Lectura manga · derecha → izquierda")
             manga_toggle.setToolTip(
                 "Aplica la lectura de derecha a izquierda a todas las páginas del capítulo."
             )
             manga_toggle.toggled.connect(
                 lambda checked, source=mode: self._manga_mode_changed(source, checked)
             )
-            manga_row.addWidget(manga_toggle)
-            manga_label = QLabel("Lectura manga · derecha → izquierda")
-            manga_label.setToolTip(manga_toggle.toolTip())
-            manga_row.addWidget(manga_label)
-            manga_row.addStretch()
-            layout.addLayout(manga_row)
+            layout.addWidget(manga_toggle)
             widgets["manga"] = manga_toggle
         self._style_widgets[mode] = widgets
 
         if mode != "clean":
             layout.addWidget(self._divider())
-            self._add_clipboard(layout)
+            self._add_clipboard(layout, mode)
 
     def _manga_mode_changed(self, source_mode: str, checked: bool) -> None:
         """Keep OCR and translation on one unambiguous reading direction."""
@@ -956,12 +1066,12 @@ class AIOptionsPanel(QScrollArea):
         return field
 
     def _add_opacity(self, layout: QVBoxLayout, mode: str) -> QSlider:
-        label = QLabel("OPACIDAD LIMPIEZA")
+        label = QLabel("Opacidad limpieza")
         label.setObjectName("Caption")
         layout.addWidget(label)
         row = QHBoxLayout()
         row.setSpacing(8)
-        slider = QSlider(Qt.Horizontal)
+        slider = ValueSlider(100)
         slider.setRange(0, 100)
         slider.setValue(100)
         value_label = QLabel("100%")
@@ -971,7 +1081,7 @@ class AIOptionsPanel(QScrollArea):
         layout.addLayout(row)
         return slider
 
-    def _add_clipboard(self, layout: QVBoxLayout) -> None:
+    def _add_clipboard(self, layout: QVBoxLayout, mode: str) -> None:
         for text, action in (("Copiar página", "copy_current"), ("Copiar capítulo", "copy_all")):
             button = ModernButton(text, icon_name="clipboard")
             button.setMinimumWidth(0)
@@ -980,7 +1090,7 @@ class AIOptionsPanel(QScrollArea):
             layout.addWidget(button)
         row = QHBoxLayout()
         row.setSpacing(8)
-        for text, action in (("Copiar", "copy_ai"), ("Pegar", "paste_ai")):
+        for text, action in (("Copiar", "copy_ai"), ("Pegar", "paste_ocr" if mode == "ocr" else "paste_translation")):
             button = ModernButton(text)
             button.setMinimumWidth(0)
             button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
@@ -993,9 +1103,11 @@ class AIOptionsPanel(QScrollArea):
 
     def _set_mode(self, mode: str) -> None:
         self.current_mode = mode
+        self.mode_selector.set_current(self.mode_buttons[mode])
         self.pages.setCurrentIndex(self._mode_index[mode])
         if hasattr(self, "action_footer"):
             self.action_footer.setCurrentIndex(self._mode_index[mode])
+            self._sync_footer()
         for index in range(self.pages.count()):
             self.pages.widget(index).setSizePolicy(
                 QSizePolicy.Ignored,

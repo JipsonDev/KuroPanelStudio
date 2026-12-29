@@ -153,7 +153,7 @@ def test_existing_boxes_get_the_new_numbers_and_keep_their_text(editor):
 @pytest.mark.parametrize("chapter", [False, True])
 def test_detection_uses_one_order_for_layers_numbers_and_copied_text(editor, monkeypatch, tmp_path, chapter):
     window, pages, app = editor
-    window.ai_panel._style_widgets["ocr"]["manga"].setChecked(True, emit=True)
+    window.ai_panel._style_widgets["ocr"]["manga"].setChecked(True)
     monkeypatch.setattr(window.detector, "detect", lambda *args: manga_boxes())
     window.ai_panel.detect_scope.setCurrentIndex(int(chapter))
     window.ai_panel.detect_button.click()

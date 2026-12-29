@@ -6,6 +6,78 @@
 - Cada proyecto de traducción tiene «Fuentes de la obra»: archivos exportados del cuaderno de Gemini (NotebookLM), las instrucciones y conocimientos de un Gem o notas del equipo (.txt, .md, .docx, .json, .csv, .html). Se envían con cada traducción de ese proyecto, antes del glosario, para que el modelo sepa quién habla, cómo se tratan los personajes y cómo se escriben los nombres. El glosario manda si hay contradicción.
 - Gemini recibe hasta 400 000 caracteres de fuentes; OpenAI 120 000; DeepSeek y Alibaba 60 000. Qwen-MT y DeepL no las usan.
 
+## 0.3.0 — interfaz oscura y un programa que aprende de tus correcciones
+
+- **Las cajas ya no se desordenan al soltarlas.** Mientras arrastras una esquina ves el resultado final, con contorno y sombra, y al soltar no cambia nada. Antes se recalculaba con otra regla: cambiaban los saltos de línea y la letra podía pasar de 25 a 15.
+  - Una caja que ajustas a mano manda sobre el globo: más grande nunca da letra más pequeña.
+  - Ctrl + esquina agranda el texto con las mismas líneas.
+  - Mover una caja no cambia el número de las demás ni obliga a repetir su OCR si ya está traducida y rotulada.
+  - Si arrastras una esquina y la devuelves a su sitio, la caja queda como estaba.
+- **Escribir sobre la página guarda la frase**, no sus saltos de línea, guiones ni mayúsculas de dibujo.
+- **El aviso de texto que no cabe** se lee en cajas pequeñas y con la página lejos, y ya no sale en cajas sin globo cuyo texto sí cabe.
+- **La página ajustada a la ventana se vuelve a ajustar** al cambiar el tamaño. Si elegiste un zoom, se respeta.
+- **Con varias cajas elegidas**, la fuente, el estilo y el tamaño quedan en blanco si no coinciden.
+- El tamaño dice *Máx.* cuando el texto se ajusta solo, y usa puntos, su unidad real.
+- **Lados para estirar:** la caja elegida tiene un tirador en cada lado. Las cajas tienen esquinas redondas, tiradores circulares y el número en una pastilla, que se pone ámbar si el texto no cabe.
+- **Varias cajas a la vez:** elígelas con Ctrl + clic y arrastra una para moverlas todas.
+- **Avisos nuevos**, con el estado en color y una línea que muestra cuánto les queda. Esperan mientras tienes el ratón encima. En ventanas bajas sale uno a la vez, y un error no lo quita un aviso de que algo salió bien.
+- **El traductor aprende de ti.** Cuando corriges una traducción, las siguientes peticiones llevan los ejemplos parecidos del proyecto: qué escribiste y qué descartaste. No hace peticiones de más. Se ve y se olvida en *Configuración › Perfiles de fuentes*. DeepL no admite ejemplos.
+- **Letra nueva**, Outfit, más redonda y un punto más grande. Viene con el programa y no aparece entre las fuentes de rotulación. La pantalla de carga también es oscura.
+- **Sin acciones repetidas:**
+  - *Copiar* es un solo botón en *Guión*, con el original y la traducción juntos, el original o la traducción de la página o del capítulo.
+  - *Pegar traducciones* es una sola sección: *Repartir en las cajas* o *Para cajas nuevas*.
+  - Traducir la página está solo en *Procesar*. *Guión* conserva el botón de cada caja.
+  - *Eliminar todas las cajas* está en el menú de *Capas*. *Eliminar última* se quita: Supr o Ctrl+Z hacen lo mismo.
+  - *Texto* no ofrece un estilo que ya está entre las fuentes del proyecto.
+  - El botón *Capas* solo sale en ventanas bajas, donde no caben debajo de la herramienta.
+- **Más respuesta al ratón:** una onda sale de donde pulsas, el icono de la herramienta salta al elegirla, su panel entra con un fundido, la miniatura se acerca y la flecha de cada sección se mueve. Se apaga con las animaciones de Windows.
+- **Cuatro herramientas en lugar de siete:** *Procesar*, *Guión*, *Texto* y *SFX*. *Efectos* está dentro de *Texto*, y *Editar* se reparte entre *Guión* y *Capas*.
+- **De una caja a otra sin buscarla.** Un clic en una línea de *Guión* o en *Capas* lleva a la caja, y al pasar el ratón se iluminan a la vez la caja y su fila. *Buscar siguiente* recorre todo el capítulo y abre la página que toque.
+- **Tab pasa a la siguiente caja** al escribir sobre la página, también a la página siguiente. Mayús + Tab vuelve.
+- **Lo hecho a mano no se repite.** *Traducir* no vuelve a enviar los textos que escribiste tú, y *Limpiar capítulo* solo limpia las cajas que faltan y conserva lo pintado con el pincel. Para repetir una página, usa *Página actual*.
+- **Unir cajas:** selecciona varias y elígelo en su menú o en el de *Capas*. Junta textos y traducciones en orden de lectura; Ctrl+Z las separa.
+- **Corregir el OCR en Guión** con el lápiz o doble clic sobre el original, y **traducir solo esa caja** con el botón de al lado.
+- **Antes de exportar el capítulo** avisa si quedan cajas sin traducir, páginas sin limpiar o textos que no caben, y te lleva a la primera. No avisa de pasos que no usaste en el capítulo.
+- Las flechas de página se leen bien sobre el fondo oscuro y se apagan en la primera y la última página. *SFX* explica para qué sirve.
+- El aviso de exportación terminada tiene **Abrir carpeta**.
+- **Guardar muestra un punto** cuando hay cambios sin guardar. Copiar responde con una marca en el propio botón.
+- **La rueda del ratón ya no cambia valores** al desplazarte por un panel. Los deslizadores van adonde haces clic y vuelven al valor inicial con doble clic.
+- Las cajas bloqueadas se pueden seleccionar y muestran un candado junto al número.
+- Una búsqueda o un filtro sin resultados lo dice y ofrece *Ver todo*.
+- **Interfaz nueva, oscura y con los paneles a la vista.** Las herramientas y las páginas del capítulo van en columnas a la izquierda, la página en el centro, y *Texto*, *Efectos* y *Capas* juntos a la derecha, sin cambiar de pestaña. Todo encaja borde con borde, en grises neutros, con coral para lo seleccionado y la acción principal. Los comandos y atajos hacen lo mismo que antes.
+- **Contorno, sombra y resplandor son tres deslizadores**: en cero, el efecto está apagado. Lo demás (segundo trazo, degradado, detalles, estilos) está en *Más efectos*.
+- **La alineación del texto se elige con tres botones** y tamaño y color van en la misma línea.
+- **El número de cada caja sale por fuera**, encima de la caja, y ya no tapa las primeras letras.
+- **Al revisar una máscara** solo quedan a la vista *Añadir*, *Quitar*, *Descartar* y *Aplicar limpieza*; los ajustes se pliegan y vuelven al terminar.
+- **Menos cosas a la vista.** Se quitan los títulos y explicaciones repetidos (quedan al pasar el cursor), la barra de estado y los controles que aún no hacen falta: *Comparar* aparece al haber limpieza, los buscadores con más de 8 páginas, capas o diálogos, y los ajustes de cada efecto al activarlo. OCR usa un solo alcance para detectar y leer.
+- **Dónde quedó cada cosa:** *Detalles del sistema* en el menú del engranaje; dos columnas e invertir orden en el menú de *Páginas*; renombrar capa en el menú de *Capas*; copiar, pegar, sentido de lectura e igualar tamaño de letra en *Más opciones*.
+- **El inicio solo muestra lo que sirve**: abrir una carpeta, un proyecto o un PSD. Las herramientas aparecen con el capítulo.
+- **Zoom, ajuste y número de página en una barra bajo la página**, y cajas más finas con tiradores del mismo tamaño a cualquier zoom.
+- **Guión** muestra primero los diálogos; buscar y preparar traducciones quedan debajo, plegados.
+- **Texto** reúne los estilos del proyecto y los guardados en una sola sección.
+- **Configuración** tiene las secciones a la izquierda, y las casillas de los paneles son interruptores.
+- **Los iconos se ven nítidos** con la pantalla de Windows al 125, 150 o 200 %.
+- Corregido: *Reemplazar todo* en *Todo el capítulo* solo cambiaba la página abierta.
+- Corregido: el contador de Guión decía «todo traducido» con diálogos sin traducir.
+- Corregido: el pincel seguía activo al cambiar de herramienta y pintaba al elegir una caja.
+- *Pegar traducciones* nunca cambia el texto OCR, y *Procesar capítulo completo* avisa antes de empezar si falta configurar la traducción.
+- **Capas** queda siempre debajo de la herramienta elegida, salvo en *Guión*; elegida como herramienta, ocupa toda la columna.
+- **El avance de cada página se ve en su tarjeta** como una línea de cinco pasos (detectar, OCR, limpiar, traducir, rotular), y la miniatura llena la tarjeta también en páginas muy largas.
+- Los valores numéricos de Texto, Efectos, SFX y Marca de agua van en una sola línea.
+- **Microinteracciones**: la herramienta activa y OCR, Traducir y Limpiar se deslizan, las secciones se despliegan, el progreso avanza sin saltos y Guardar responde con una marca. Se desactivan si Windows tiene apagados los efectos de animación o con el perfil *Bajo consumo*.
+- Corregido: en Capas, el ojo y el candado podían quedar fuera del panel, y «Abrir» parecía seleccionado al iniciar.
+- **Reparar un borrado con menos clics.** La máscara roja se puede ampliar y recortar ahí mismo: *Añadir* (M), ya activo al abrirla, y *Quitar* (N). Con Alt haces lo contrario durante un trazo, Intro aplica, Esc cancela y Ctrl+Z deshace el último trazo. En el control de calidad, *Aceptar caja* pasa a la siguiente pendiente.
+- **Ctrl + clic selecciona varias cajas** en la página. Antes borraba la caja; para borrar usa Supr o el menú de la caja.
+- **La fuente del proyecto (diálogo, grito…) está arriba en Texto**, sin abrir ninguna sección.
+- **Los avisos ya no tapan OCR, Traducir y Limpiar**: salen en la esquina inferior izquierda, junto a la página.
+- **Reentrenar la IA de borrado con tus máscaras.** Con 30 máscaras corregidas se activa el botón en *Limpiar → Motor de limpieza*. Se hace en tu equipo, solo se usa si mejora en cajas que no vio al aprender y se puede volver a la original.
+- **Aprende de tus correcciones de typeo.** Cuando corriges igual tres cajas parecidas (tipo de globo, fuente, tamaño, mayúsculas, color o contorno), **Texto** lo sugiere en las demás: *Aplicar*, *En el capítulo* o *Ignorar*. Con cinco que coincidan se aplica solo al traducir. Nunca cambia lo que elegiste a mano, y Ctrl+Z también retira lo aprendido.
+- **Aprende cuánto margen necesita el borrado.** Si añades máscara alrededor de las letras en varias cajas, las siguientes máscaras salen más anchas (hasta 6 px en globos lisos, sin tocar el contorno, y 3 px sobre dibujo).
+- Lo aprendido se guarda por proyecto en tu equipo, solo las correcciones de traducción parecidas viajan en la petición al traductor, y se puede borrar en *Configuración → Perfiles de fuentes*. Ver [docs/aprendizaje.md](docs/aprendizaje.md).
+- **Editar varias cajas a la vez** solo cambia el valor que tocas. Antes, cambiar el tamaño de un grito y un diálogo juntos les ponía a los dos la misma fuente, grosor y forma.
+- **Pintar máscara sobre un globo ya limpio** ya no hace reaparecer el texto borrado antes.
+- La revisión de limpieza muestra el globo alrededor del texto, para ver si el borde quedó dañado.
+
 ## 0.2.31 — tira continua editable y borrado de texto con IA
 
 - **Editar en la tira continua.** La tira ya no es solo para mirar: la página que ocupa el centro de la vista es el lienzo normal, así que OCR, detección, cajas, texto, traducción, limpieza, pinceles y marcas funcionan ahí sin salir de la tira. Al desplazarte hasta la página siguiente o anterior, o al hacer clic en ella, pasa a ser la editable y la vista sigue en el mismo sitio. Las vecinas se ven con sus textos y limpieza, y se actualizan al terminar un proceso del capítulo o al deshacer. Ver [docs/continuous-strip.md](docs/continuous-strip.md).

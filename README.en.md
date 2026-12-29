@@ -11,11 +11,11 @@
 Desktop editor for OCR, translation, cleaning and typesetting of manhua, manhwa
 and manga. Built with Python, PySide6, OpenCV and ONNX Runtime.
 
-**Version 0.2.31** lets you edit directly in the continuous strip (OCR, boxes,
-text and cleaning without leaving it) and erases text with an AI mask that
-respects balloon edges.
+**Version 0.3.0** brings a dark interface with Text, Effects and Layers in view,
+boxes that keep their layout when resized, and learning from your translation,
+typesetting and cleaning corrections.
 
-[Download the Windows x64 installer](https://github.com/JipsonDev/KuroPanelStudio/releases/download/v0.2.31/KuroPanelStudio-Setup-0.2.31-Windows-x64.exe)
+[Download the Windows x64 installer](https://github.com/JipsonDev/KuroPanelStudio/releases/download/v0.3.0/KuroPanelStudio-Setup-0.3.0-Windows-x64.exe)
 · [Latest release](https://github.com/JipsonDev/KuroPanelStudio/releases/latest)
 · [Changelog (Spanish)](CHANGELOG.md)
 
@@ -274,14 +274,14 @@ failures including OS, hardware, steps and a sample you can legally share.
 ## Building for Windows
 
 ```powershell
-.\build_windows.ps1 -Version 0.2.31          # installable app
+.\build_windows.ps1 -Version 0.3.0          # installable app
 .\build_windows_compact.ps1                  # compact CPU-first edition
-.\build_installer.ps1 -Version 0.2.31        # x64 installer with Inno Setup 6
+.\build_installer.ps1 -Version 0.3.0        # x64 installer with Inno Setup 6
 ```
 
-The GitHub installer is generated in `github-release/KuroPanelStudio-v0.2.31/`.
+The GitHub installer is generated in `github-release/KuroPanelStudio-v0.3.0/`.
 Use `-LocalOnly` in both commands to build a local installer in
-`local-builds/KuroPanelStudio-v0.2.31/`. On GitHub, pushing a `vX.Y.Z` tag
+`local-builds/KuroPanelStudio-v0.3.0/`. On GitHub, pushing a `vX.Y.Z` tag
 starts the Windows workflow that tests, builds and attaches the installer and
 release notes to the Release.
 

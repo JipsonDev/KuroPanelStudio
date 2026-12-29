@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.font_profile_manager import FontProfileManager
+from ui.theme import color
 from ui.widgets.icons import icon
 
 
@@ -34,7 +35,7 @@ class ProjectSelectionDialog(QDialog):
         self.setMinimumSize(620, 450)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(18, 16, 18, 16)
+        root.setContentsMargins(20, 20, 20, 16)
         root.setSpacing(12)
         title = QLabel("Proyecto para este capítulo")
         title.setObjectName("DialogTitle")
@@ -52,9 +53,9 @@ class ProjectSelectionDialog(QDialog):
         category_frame = QFrame()
         category_frame.setObjectName("ProjectBrowserPane")
         category_layout = QVBoxLayout(category_frame)
-        category_layout.setContentsMargins(10, 10, 10, 10)
+        category_layout.setContentsMargins(0, 4, 0, 4)
         category_layout.setSpacing(7)
-        category_title = QLabel("TIPO DE PROYECTO")
+        category_title = QLabel("Tipo de proyecto")
         category_title.setObjectName("SectionTitle")
         category_layout.addWidget(category_title)
         self.categories = QListWidget()
@@ -67,17 +68,17 @@ class ProjectSelectionDialog(QDialog):
         project_frame = QFrame()
         project_frame.setObjectName("ProjectBrowserPane")
         project_layout = QVBoxLayout(project_frame)
-        project_layout.setContentsMargins(10, 10, 10, 10)
+        project_layout.setContentsMargins(0, 4, 0, 4)
         project_layout.setSpacing(8)
         self.search = QLineEdit()
         self.search.setObjectName("ProjectSearch")
         self.search.setPlaceholderText("Buscar proyecto por nombre…")
-        self.search.addAction(icon("search", "#8FA6B8", 15), QLineEdit.LeadingPosition)
+        self.search.addAction(icon("search", color("text2"), 15), QLineEdit.LeadingPosition)
         self.search.setClearButtonEnabled(True)
         project_layout.addWidget(self.search)
         self.projects = QListWidget()
         self.projects.setObjectName("ProjectBrowserList")
-        self.projects.setSpacing(4)
+        self.projects.setSpacing(0)
         self.projects.setWordWrap(True)
         self.projects.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         project_layout.addWidget(self.projects, 1)
@@ -136,13 +137,13 @@ class ProjectSelectionDialog(QDialog):
         all_entries = self._all_entries()
         all_item = QListWidgetItem(f"Todos los proyectos   {len(all_entries)}")
         all_item.setData(Qt.UserRole, ALL_TYPES)
-        all_item.setIcon(icon("grid", "#6EDCE7", 15))
+        all_item.setIcon(icon("grid", color("accent"), 15))
         self.categories.addItem(all_item)
         for project_type in self.manager.project_types():
             count = len(self.manager.projects(project_type))
             item = QListWidgetItem(f"{project_type}   {count}")
             item.setData(Qt.UserRole, project_type)
-            item.setIcon(icon("folder", "#9AAAB2", 15))
+            item.setIcon(icon("folder", color("text2"), 15))
             self.categories.addItem(item)
         target = ALL_TYPES
         if self.current_type in self.manager.project_types():
@@ -176,11 +177,8 @@ class ProjectSelectionDialog(QDialog):
         self.projects.clear()
         entries = self._matching_entries()
         for project_type, project in entries:
-            fonts = self.manager.font_entries(project_type, project)
-            glossary = self.manager.translation_profile(project_type, project).get("glossary", [])
-            item = QListWidgetItem(
-                f"{project}\n{project_type}  ·  {len(fonts)} fuente(s)  ·  {len(glossary)} término(s)"
-            )
+            # Its fonts and glossary are told below, for the one selected.
+            item = QListWidgetItem(f"{project}\n{project_type}")
             item.setData(Qt.UserRole, (project_type, project))
             item.setSizeHint(QSize(0, 64))
             self.projects.addItem(item)
@@ -220,7 +218,7 @@ class ProjectSelectionDialog(QDialog):
         glossary = self.manager.translation_profile(project_type, project).get("glossary", [])
         self.summary_title.setText(project)
         self.summary_meta.setText(
-            f"{project_type}  ·  {len(fonts)} perfil(es) de fuente  ·  {len(glossary)} término(s) en el glosario"
+            f"{project_type}  ·  {len(fonts)} {'fuente' if len(fonts) == 1 else 'fuentes'}  ·  {len(glossary)} {'término' if len(glossary) == 1 else 'términos'} en el glosario"
         )
         previews = [f"{alias}: {data.get('family') or 'Sin fuente'}" for alias, data in fonts.items()]
         if len(previews) > 5:

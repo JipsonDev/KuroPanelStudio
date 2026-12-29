@@ -1,51 +1,84 @@
 """Workspace composition and responsive panel placement, independent of editing logic."""
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QScrollArea, QSplitter, QTabWidget
+from PySide6.QtWidgets import QHBoxLayout, QScrollArea, QSizePolicy, QSplitter, QTabWidget, QWidget
 
 
-class EditorWorkspace(QSplitter):
+class EditorWorkspace(QWidget):
+    """Tools and pages at the left, the canvas, and the panels at the right.
+
+    The right column is the panel of the tool with the layers always below it;
+    the tool «Capas» gives the layers the whole column.
+    """
+
     focus_changed = Signal(bool)
+    start_changed = Signal(bool)
     dock_collapsed_changed = Signal(bool)
+    layers_in_sight_changed = Signal(bool)
 
-    def __init__(self, pages, layers, canvas, tools, inspector, parent=None):
-        super().__init__(Qt.Horizontal, parent)
-        self.setObjectName("WorkspaceSplitter")
-        self.setChildrenCollapsible(False)
-        self.setHandleWidth(6)
-        self.assets = QTabWidget()
-        self.assets.setObjectName("AssetsTabs")
-        # The sidebar already switches these views; a second tab row only
-        # duplicates navigation and steals vertical space from the page list.
-        self.assets.tabBar().hide()
-        self.assets.setMinimumWidth(220)
-        self.assets.setMaximumWidth(300)
-        self.assets.addTab(pages, "Páginas")
+    COMPACT_WIDTH = 1180
+    NARROW_WIDTH = 900
+    # Below this height the panel of the tool needs the whole column.
+    LAYERS_HEIGHT = 620
+    LAYERS_SHARE = 280
+    DOCK_WIDTH = 330
+
+    def __init__(self, pages, layers, canvas, tools, navigation=None, parent=None):
+        super().__init__(parent)
+        root = QHBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        self.splitter = QSplitter(Qt.Horizontal)
+        self.splitter.setObjectName("WorkspaceSplitter")
+        self.splitter.setChildrenCollapsible(False)
+        # One line to the eye; Qt widens the grab of a handle this thin.
+        self.splitter.setHandleWidth(1)
         self.layers_scroll = QScrollArea()
         self.layers_scroll.setObjectName("LayersScroll")
         self.layers_scroll.setWidgetResizable(True)
         self.layers_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.layers_scroll.setWidget(layers)
-        self.assets.addTab(self.layers_scroll, "Capas")
         self.dock = QTabWidget()
         self.dock.setObjectName("WorkspaceDock")
-        self.dock.setMinimumWidth(290)
+        self.dock.setAttribute(Qt.WA_StyledBackground, True)
+        self.dock.setMinimumWidth(276)
         self.dock.setMaximumWidth(370)
         self.dock.addTab(tools, "Herramientas")
-        self.dock.addTab(inspector, "Caja seleccionada")
+        # The tools at the left already name and switch these views.
+        self.dock.tabBar().hide()
+        self.dock.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
+        self.side = QSplitter(Qt.Vertical)
+        self.side.setObjectName("SideColumn")
+        self.side.setAttribute(Qt.WA_StyledBackground, True)
+        self.side.setChildrenCollapsible(False)
+        self.side.setHandleWidth(1)
+        self.side.addWidget(self.dock)
+        self.side.addWidget(self.layers_scroll)
+        self.side.setStretchFactor(0, 1)
+        self.side.setStretchFactor(1, 0)
+        self.side.setMinimumWidth(276)
+        self.side.setMaximumWidth(370)
         self.tools = tools
-        self.addWidget(self.assets)
-        self.addWidget(canvas)
-        self.addWidget(self.dock)
-        self.setStretchFactor(0, 0)
-        self.setStretchFactor(1, 1)
-        self.setStretchFactor(2, 0)
-        self.setSizes([260, 800, 330])
+        self.pages = pages
+        self.splitter.addWidget(canvas)
+        self.splitter.addWidget(self.side)
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(1, 0)
+        self.navigation = navigation
+        if navigation is not None:
+            root.addWidget(navigation)
+        root.addWidget(pages)
+        root.addWidget(self.splitter, 1)
         self.compact = False
         self.focus_mode = False
+        self.start = False
         self.dock_collapsed = False
-        self._compact_open_sizes = [760, 350]
-        self._saved_sizes = {}
+        self._open_sizes = None
         self._initial_split_applied = False
+        self.layers_only = False
+        self._layers_in_sight = False
+        self.panel_only = False
+        self._layers_height = self.LAYERS_SHARE
+        self.side.splitterMoved.connect(self._remember_layers_height)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -53,47 +86,81 @@ class EditorWorkspace(QSplitter):
             self._initial_split_applied = True
             QTimer.singleShot(0, self._apply_initial_split)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._share_side()
+
+    def _remember_layers_height(self, *_):
+        if not self.layers_only and self.layers_scroll.isVisible():
+            self._layers_height = self.side.sizes()[1]
+
+    def _share_side(self):
+        """The layers keep their place under the tool while there is height for both."""
+        both = self.height() >= self.LAYERS_HEIGHT and not self.panel_only
+        self.dock.setVisible(not self.layers_only)
+        self.layers_scroll.setVisible(self.layers_only or both)
+        in_sight = self.height() >= self.LAYERS_HEIGHT and not self.layers_only
+        if in_sight != self._layers_in_sight:
+            self._layers_in_sight = in_sight
+            self.layers_in_sight_changed.emit(in_sight)
+        if both and not self.layers_only:
+            layers = min(self._layers_height, int(self.height() * 0.4))
+            self.side.setSizes([self.height() - layers, layers])
+
+    def set_panel_only(self, alone: bool) -> None:
+        """For a tool that is itself a list of the boxes, like the script."""
+        if bool(alone) != self.panel_only:
+            self.panel_only = bool(alone)
+            self._share_side()
+
+    def _side_visible(self) -> bool:
+        return not self.start and not self.focus_mode and not self.dock_collapsed
+
     def _apply_initial_split(self):
-        if not self.compact and self.width() > 1180:
-            self.setSizes([260, max(350, self.width() - 602), 330])
+        width = 300 if self.compact else self.DOCK_WIDTH
+        self.splitter.setSizes([max(300, self.splitter.width() - width - 1), width])
 
     def adapt_to_width(self, width):
-        compact = width < 1180
+        if hasattr(self.pages, "set_short"):
+            self.pages.set_short(width < self.NARROW_WIDTH)
+        compact = width < self.COMPACT_WIDTH
         if compact == self.compact:
             return
-        if not self.focus_mode:
-            self._saved_sizes[self.compact] = (
-                self._compact_open_sizes if self.compact and self.dock_collapsed else self.sizes()
-            )
         self.compact = compact
-        if compact:
-            self.assets.setMaximumWidth(16777215)
-            self.dock.addTab(self.assets, "Documento")
-        else:
-            if self.dock_collapsed:
-                self.dock_collapsed = False
-                self.dock_collapsed_changed.emit(False)
-            self.dock.removeTab(self.dock.indexOf(self.assets))
-            self.insertWidget(0, self.assets)
-            self.assets.setMaximumWidth(300)
-            self.dock.setVisible(not self.focus_mode)
-        if not compact:
-            self.assets.setVisible(not self.focus_mode)
-        if not self.focus_mode:
-            self.setSizes(self._saved_sizes.get(compact, [760, 350] if compact else [300, 760, 355]))
+        if not compact and self.dock_collapsed:
+            self.dock_collapsed = False
+            self.side.setVisible(self._side_visible())
+            self.dock_collapsed_changed.emit(False)
+
+    def set_start(self, start: bool) -> None:
+        """Without a page the start screen has all the room; a tool brings its panel."""
+        if bool(start) == self.start:
+            return
+        self.start = bool(start)
+        self.side.setVisible(self._side_visible())
+        if self.navigation is not None:
+            self.navigation.setVisible(not self.start)
+        self.start_changed.emit(self.start)
+
+    def _store_sizes(self):
+        if self.side.isVisible():
+            self._open_sizes = self.splitter.sizes()
+
+    def _restore_sizes(self):
+        if self._open_sizes:
+            self.splitter.setSizes(self._open_sizes)
 
     def set_focus_mode(self, enabled):
         enabled = bool(enabled)
         if enabled == self.focus_mode:
             return
         if enabled:
-            self._saved_sizes[self.compact] = self.sizes()
+            self._store_sizes()
         self.focus_mode = enabled
-        self.dock.setVisible(not enabled and not self.dock_collapsed)
-        if not self.compact:
-            self.assets.setVisible(not enabled)
+        self.side.setVisible(self._side_visible())
+        self.pages.setVisible(not enabled)
         if not enabled:
-            self.setSizes(self._saved_sizes.get(self.compact, [760, 350] if self.compact else [300, 760, 355]))
+            self._restore_sizes()
         self.focus_changed.emit(enabled)
 
     def set_dock_collapsed(self, collapsed: bool) -> None:
@@ -101,14 +168,27 @@ class EditorWorkspace(QSplitter):
         if not self.compact or collapsed == self.dock_collapsed:
             return
         if collapsed:
-            self._compact_open_sizes = self.sizes()
+            self._store_sizes()
         self.dock_collapsed = collapsed
-        self.dock.setVisible(not collapsed and not self.focus_mode)
+        self.side.setVisible(self._side_visible())
         if not collapsed and not self.focus_mode:
-            self.setSizes(self._compact_open_sizes)
+            self._restore_sizes()
         self.dock_collapsed_changed.emit(collapsed)
 
-    def show_tools(self):
+    def show_panel(self, panel):
+        self.set_start(False)
         self.set_focus_mode(False)
         self.set_dock_collapsed(False)
-        self.dock.setCurrentWidget(self.tools)
+        layers_only = panel is self.layers_scroll
+        if layers_only != self.layers_only:
+            self._remember_layers_height()
+            self.layers_only = layers_only
+        if not layers_only:
+            self.dock.setCurrentWidget(panel)
+        self._share_side()
+
+    def current_panel(self):
+        return self.layers_scroll if self.layers_only else self.dock.currentWidget()
+
+    def show_tools(self):
+        self.show_panel(self.tools)
