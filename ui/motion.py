@@ -11,10 +11,21 @@ import sys
 from contextlib import contextmanager
 from typing import Callable
 
-from PySide6.QtCore import QEasingCurve, QObject, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QObject, QPointF, QVariantAnimation
 from PySide6.QtWidgets import QApplication, QScrollBar, QWidget
 
 UNLIMITED = 16777215  # QWIDGETSIZE_MAX
+
+
+def spring(_bounce: float = 0.0) -> QEasingCurve:
+    """The curve of iOS and macOS: leaves at once and takes its time to settle.
+
+    It is the cubic (0.32, 0.72, 0, 1) their sheets and controls use; nothing
+    goes past its place.
+    """
+    curve = QEasingCurve(QEasingCurve.BezierSpline)
+    curve.addCubicBezierSegment(QPointF(0.32, 0.72), QPointF(0.0, 1.0), QPointF(1.0, 1.0))
+    return curve
 _low_resources = False
 
 
@@ -48,7 +59,7 @@ def motion_enabled() -> bool:
 def animate(
     owner: QObject, key: str, start: float, end: float, duration: int,
     apply: Callable[[float], None], finished: Callable[[], None] | None = None,
-    curve: QEasingCurve.Type = QEasingCurve.OutCubic,
+    curve: QEasingCurve.Type | QEasingCurve = QEasingCurve.OutCubic,
 ) -> None:
     """Drive ``apply`` from start to end, replacing the animation with that key."""
     running: dict[str, QVariantAnimation] = owner.__dict__.setdefault("_motions", {})

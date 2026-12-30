@@ -15,8 +15,8 @@ from pathlib import Path
 
 import numpy as np
 
-from PySide6.QtCore import QFile, QFileSystemWatcher, QPoint, QThreadPool, QTimer, Qt
-from PySide6.QtGui import QAction, QGuiApplication, QImage, QKeySequence
+from PySide6.QtCore import QFile, QFileSystemWatcher, QPoint, QThreadPool, QTimer, Qt, Signal
+from PySide6.QtGui import QAction, QGuiApplication, QImage, QKeySequence, QPixmap
 from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QFrame, QLineEdit, QPlainTextEdit, QTextEdit, QDialog, QMainWindow, QMessageBox, QProgressDialog, QScrollArea, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
 from core.cleaning_process_manager import CleaningProcessManager
@@ -63,10 +63,12 @@ from core.text_transfer import (
 )
 from core.translation_manager import DEFAULT_TRANSLATION_PROMPT, TranslationManager
 from core.typography_manager import DEFAULT_STYLE, EFFECT_STYLE_KEYS, TypographyManager
+from core import photoshop_live, recent_chapters
 from core.workers import ModelTask
 from core.workflow_status import page_workflow_status
 from core.watermark_manager import normalized_watermark, watermark_bytes, prepare_watermark, watermark_positions
 from core.chapter_watermarks import chapter_watermark_settings
+from ui.shortcuts_dialog import ShortcutsDialog
 from ui.ai_panel import AIOptionsPanel
 from ui.canvas_view import CanvasShell, CanvasView
 from ui.cleaning_quality_dialog import CleaningQualityDialog
@@ -140,6 +142,13 @@ class MainWindow(RegionNavigation, QMainWindow):
         self.project = ProjectManager()
         self.models_root = Path(__file__).parent.parent / "Models"
         app_data = Path(os.environ.get("LOCALAPPDATA", str(Path.cwd()))) / "ManhuaSuiteEditor"
+        self.app_data = app_data
+        self._shortcuts_dialog = None
+        # Pages being followed in Photoshop: key of the page -> session.
+        self._photoshop_pages: dict[str, str] = {}
+        self._photoshop_opening: set[str] = set()  # sessions still on their way
+        self._photoshop_link: photoshop_live.LiveLink | None = None
+        self._aside_tasks: set = set()
         settings_path = app_data / "settings.json"
         legacy_settings_path = Path(__file__).parent.parent / "api_configs.json"
         # A packaged build places Python sources below ``_internal``. Store
@@ -517,6 +526,14 @@ class MainWindow(RegionNavigation, QMainWindow):
         self.canvas_shell = CanvasShell()
         self.canvas_shell.strip_mode_requested.connect(self._toggle_continuous_strip)
         self.canvas_shell.export_strip_requested.connect(self.save_strip)
+        self.canvas_shell.photoshop_requested.connect(self.open_in_photoshop)
+        self.canvas_shell.photoshop_stop_requested.connect(self.leave_photoshop)
+        self.canvas_shell.photoshop_button.setVisible(self.PHOTOSHOP_REACHABLE)
+        self.photoshop_event.connect(self._photoshop_event, Qt.QueuedConnection)
+        self._photoshop_history = QTimer(self)
+        self._photoshop_history.setSingleShot(True)
+        self._photoshop_history.setInterval(1200)
+        self._photoshop_history.timeout.connect(self._record_history)
         self.canvas_shell.canvas.strip_page_requested.connect(self._strip_page_requested)
         self.canvas_shell.canvas.strip_previews_requested.connect(self._render_strip_previews)
         self._strip_preview_task = None
@@ -557,6 +574,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         workspace.set_start(not self.project.pages)
         self.ai_panel.action_requested.connect(self._handle_action)
         self.ai_panel.mode_changed.connect(self._ai_mode_changed)
+        self._sync_detect_place()
         self.ai_panel.provider_changed.connect(self._save_provider_selection)
         self.ai_panel.ai_text_mask_changed.connect(self._save_ai_text_mask)
         self.ai_panel.style_options_changed.connect(self._style_changed)
@@ -594,6 +612,10 @@ class MainWindow(RegionNavigation, QMainWindow):
         self.text_panel.balloon_kind_selected.connect(self._balloon_kind_selected)
         self.topbar.action_requested.connect(self._handle_action)
         self.canvas_shell.welcome.action_requested.connect(self._handle_action)
+        self.canvas_shell.welcome.recent_requested.connect(self._open_recent)
+        self.canvas_shell.welcome.recent_removed.connect(self._forget_recent)
+        self.workspace.start_changed.connect(lambda start: start and self._refresh_recent())
+        self._refresh_recent()
         self.images_panel.page_selected.connect(self._set_page)
         self.images_panel.page_remove_requested.connect(self.remove_page)
         self.canvas_shell.previous_button.clicked.connect(self.previous_page)
@@ -787,6 +809,40 @@ class MainWindow(RegionNavigation, QMainWindow):
         delete_region.setShortcut("Delete")
         delete_region.triggered.connect(self._delete_active_region_action)
         self.addAction(delete_region)
+        shortcuts = QAction("Atajos de teclado", self)
+        shortcuts.setShortcuts([QKeySequence("?"), QKeySequence("F1")])
+        shortcuts.triggered.connect(self.open_shortcuts)
+        self.addAction(shortcuts)
+
+    SHORTCUT_GROUPS = {
+        "Página anterior": "Lienzo", "Página siguiente": "Lienzo", "Siguiente página pendiente": "Lienzo",
+        "Modo de enfoque": "Lienzo", "Eliminar caja": "Cajas", "Quitar último retoque": "Retoque",
+        "Pincel de color": "Retoque", "Tampón de clonar": "Retoque", "Pincel corrector puntual": "Retoque",
+        "Restaurar original": "Retoque", "Pincel de máscara": "Retoque", "Quitar de la máscara": "Retoque",
+    }
+    KEY_NAMES = {"PgUp": "Re Pág", "PgDown": "Av Pág", "Del": "Supr", "Return": "Intro"}
+
+    def shortcut_rows(self) -> list[tuple[str, str, tuple[str, ...]]]:
+        """What each key does, read from the actions that really answer to it."""
+        rows = []
+        for action in self.actions():
+            keys = [sequence.toString(QKeySequence.PortableText) for sequence in action.shortcuts()]
+            keys = tuple("+".join(self.KEY_NAMES.get(part, part) for part in key.split("+")) if key != "+" else key
+                         for key in keys if key)
+            if keys:
+                label = action.property("_kuro_i18n_source_text") or action.text()
+                rows.append((self.SHORTCUT_GROUPS.get(str(label), "General"), str(label), keys))
+        return rows
+
+    def open_shortcuts(self) -> None:
+        if self._shortcuts_dialog is not None and self._shortcuts_dialog.isVisible():
+            self._shortcuts_dialog.close()
+            return
+        self._shortcuts_dialog = ShortcutsDialog(self.shortcut_rows(), self)
+        self._shortcuts_dialog.setAttribute(Qt.WA_DeleteOnClose)
+        self._shortcuts_dialog.destroyed.connect(lambda *_: setattr(self, "_shortcuts_dialog", None))
+        self.ui_translator.refresh(self._shortcuts_dialog)
+        self._shortcuts_dialog.show()
 
     def _delete_active_region_action(self) -> None:
         focus = QApplication.focusWidget()
@@ -820,7 +876,14 @@ class MainWindow(RegionNavigation, QMainWindow):
             self.tool_panel.setCurrentWidget(self.sfx_panel)
             self._layer_selected(self.layers.current_index())
         self.tool_nav.set_tool(tool)
+        self._sync_detect_place()
         self._panel_veil.play()
+
+    def _sync_detect_place(self) -> None:
+        """«Detectar cajas» lives in the footer of «Procesar» while that footer is in sight."""
+        footer = self.tool_panel.currentWidget() is self.ai_panel and self.ai_panel.current_mode == "ocr"
+        alone = self.workspace.current_panel() is self.workspace.layers_scroll
+        self.layers.set_detect_offered(alone or not footer)
 
     def _sync_tool_from_dock(self, _index: int) -> None:
         current = self.workspace.current_panel()
@@ -925,6 +988,8 @@ class MainWindow(RegionNavigation, QMainWindow):
             self.open_settings()
         elif action == "check_updates":
             self._check_for_updates(manual=True)
+        elif action == "shortcuts":
+            self.open_shortcuts()
         elif action in {"switch_project", "change_project"}:
             self.switch_active_project()
         elif action == "watermark":
@@ -1033,6 +1098,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             clean_style["thickness"] = int(size)
 
     def _ai_mode_changed(self, mode: str) -> None:
+        self._sync_detect_place()
         if mode != "clean" and self.canvas_shell.canvas.brush_mode is not None:
             self._set_brush_mode(None)
         if mode == "clean" and not self._models_ready and self._warmup_task is None:
@@ -1428,9 +1494,22 @@ class MainWindow(RegionNavigation, QMainWindow):
 
     def _refresh_page_statuses(self) -> None:
         self.ai_panel.set_chapter_status(len(self.project.pages))
-        self.images_panel.set_statuses([
-            self._page_workflow_status(page_key(page)) for page in self.project.pages
-        ])
+        statuses = [self._page_workflow_status(page_key(page)) for page in self.project.pages]
+        self.images_panel.set_statuses(statuses)
+        self._sync_steps_done(statuses)
+
+    def _sync_steps_done(self, statuses: list[dict] | None = None) -> None:
+        index = self.project.active_index
+        if statuses is not None and 0 <= index < len(statuses):
+            status = statuses[index]
+        elif self.project.pages and (key := self._active_key()) is not None:
+            status = self._page_workflow_status(key)
+        else:
+            status = {}
+        self.ai_panel.set_steps_done({
+            "ocr": bool(status.get("ocr")), "translation": bool(status.get("translated")),
+            "clean": bool(status.get("cleaned")),
+        })
 
     def _manga_mode_for_key(self, key: str | None) -> bool:
         styles = self.page_styles.get(key, {})
@@ -1998,6 +2077,8 @@ class MainWindow(RegionNavigation, QMainWindow):
         return self.page_styles.setdefault(key, {}).setdefault("source_layers", {})
 
     def _refresh_image_layers(self, key: str | None) -> None:
+        self._sync_photoshop_button()
+        self._sync_steps_done()
         state = self._image_layer_state(key)
         patches = list(self.clean_results.get(key or "", {}).get("patches", []))
         clean_available = bool(patches)
@@ -3807,6 +3888,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             return
         if self._undo_mask_step():
             return
+        self._flush_photoshop_history()
         if self._history_timer.isActive():
             self._history_timer.stop()
             self._commit_debounced_state()
@@ -3821,6 +3903,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         if self.current_task is not None:
             self._toast("Proceso en curso", "Espera a que termine la limpieza, OCR o traducción antes de rehacer.")
             return
+        self._flush_photoshop_history()
         if self._history_timer.isActive():
             self._history_timer.stop()
             self._commit_debounced_state()
@@ -4302,6 +4385,207 @@ class MainWindow(RegionNavigation, QMainWindow):
         else:
             self._toast("Nada que abrir", "Suelta imágenes, un PSD o la carpeta de un capítulo.")
 
+    def _run_aside(self, operation, done, failed=None) -> None:
+        """A small job away from the window; it is kept alive until it answers."""
+        task = ModelTask(operation)
+        self._aside_tasks.add(task)
+
+        def finish(handler, value) -> None:
+            self._aside_tasks.discard(task)
+            if handler is not None:
+                handler(value)
+
+        task.signals.completed.connect(lambda value: finish(done, value))
+        task.signals.failed.connect(lambda message: finish(failed, message))
+        self.io_pool.start(task)
+
+    # --- A page followed in Photoshop ---------------------------------------------
+
+    PHOTOSHOP_REACHABLE = sys.platform == "win32"
+    photoshop_event = Signal(str, str, object)
+
+    def _connect_photoshop(self, folder: Path):
+        """(Photoshop, how to let go of it). Tests put their own here."""
+        return photoshop_live.windows_photoshop(folder)
+
+    def _photoshop_folder(self) -> Path:
+        return self.app_data / "Photoshop"
+
+    def open_in_photoshop(self) -> None:
+        """Send the page without its texts; what is done to it there comes back by itself."""
+        key = self._active_key()
+        if key is None or not self.project.pages or self.project.active_page.path is None:
+            return
+        if key in self._photoshop_pages:
+            return
+        if self._retouch_layer_state(key)["paint"].get("locked", False):
+            self._toast("Capa bloqueada", "Desbloquea «Pintura manual»: ahí llegan los cambios de Photoshop.")
+            return
+        page = self.project.active_page
+        folder = self._photoshop_folder()
+        session = uuid.uuid4().hex[:12]
+        styles = copy.deepcopy(self.page_styles.get(key, {}))
+        styles.pop("watermark", None)
+        clean = self.clean_results.get(key)
+        # «%» would be read as an escape by Photoshop when it opens the file.
+        target = folder / f"{Path(page.name).stem.replace('%', '_')} (KuroPanel {session[:4]}).png"
+        self._photoshop_pages[key] = session
+        self._photoshop_opening.add(session)
+        QTimer.singleShot(20000, self, lambda: session in self._photoshop_opening and self._toast(
+            "Photoshop tarda en responder",
+            "Si tiene una ventana o un aviso abierto, ciérralo y la página se abrirá.", "info",
+        ))
+        self._sync_photoshop_button()
+
+        def compose(_progress, _cancelled):
+            from core.export_manager import compose_page
+            folder.mkdir(parents=True, exist_ok=True)
+            photoshop_live.clear_old_files(folder)
+            compose_page(page, [], clean, styles).convert("RGB").save(target, "PNG", compress_level=1)
+            return target
+
+        def composed(image: Path) -> None:
+            if self._photoshop_pages.get(key) != session:
+                return  # let go of while it was being prepared
+            if self._photoshop_link is None:
+                photoshop, close = self._connect_photoshop(folder)
+                self._photoshop_link = photoshop_live.LiveLink(
+                    photoshop, folder, self.photoshop_event.emit, close,
+                )
+            self._photoshop_link.follow(key, session, image)
+
+        self._run_aside(
+            compose, composed, lambda message: self._photoshop_event("failed", key, (session, message)),
+        )
+
+    def leave_photoshop(self, key: str | None = None) -> None:
+        """Stop following a page; what came from Photoshop stays."""
+        key = key or self._active_key()
+        if key is None or key not in self._photoshop_pages:
+            return
+        session = self._photoshop_pages.pop(key)
+        if session in self._photoshop_opening:
+            self._photoshop_opening.discard(session)  # its «opened» will find nobody and leave
+        elif self._photoshop_link is not None:
+            self._photoshop_link.leave(key)
+        self._flush_photoshop_history()
+        self._sync_photoshop_button()
+
+    def _flush_photoshop_history(self) -> None:
+        if self._photoshop_history.isActive():
+            self._photoshop_history.stop()
+            self._record_history()
+
+    def _leave_photoshop_everywhere(self) -> None:
+        for key in list(self._photoshop_pages):
+            self.leave_photoshop(key)
+
+    def _sync_photoshop_button(self) -> None:
+        session = self._photoshop_pages.get(self._active_key() or "")
+        self.canvas_shell.set_photoshop_state(
+            "idle" if session is None else "opening" if session in self._photoshop_opening else "live"
+        )
+
+    def _photoshop_event(self, kind: str, key: str, payload) -> None:
+        session, payload = payload
+        if self._photoshop_pages.get(key) != session:
+            # An answer for a page that was let go of, or sent again, meanwhile.
+            if kind == "opened" and self._photoshop_link is not None and key not in self._photoshop_pages:
+                self._photoshop_link.leave(key)
+            return
+        if kind == "opened":
+            self._photoshop_opening.discard(session)
+            self._sync_photoshop_button()
+            self._toast("Página abierta en Photoshop",
+                        "Cada cambio se ve aquí al momento. No hace falta guardar.", "success")
+        elif kind == "changed":
+            current = self.clean_results.get(key, {"patches": [], "targets": [], "runtime": "photoshop"})
+            before = list(current.get("patches", []))
+            # They stay where they were: what was retouched here afterwards stays on top.
+            place = next((index for index, patch in enumerate(before) if patch.get("session") == session),
+                         len(before))
+            patches = [*photoshop_live.without_session(before[:place], session), *payload,
+                       *photoshop_live.without_session(before[place:], session)]
+            self.clean_results[key] = {**current, "patches": patches}
+            self._dirty = True
+            if key == self._active_key():
+                self.canvas_shell.canvas.apply_cleaning(patches, replace=True)
+                self._refresh_image_layers(key)
+                self.canvas_shell.photoshop_button.pulse()
+            # One step of the history per pause, not one per stroke.
+            self._photoshop_history.start()
+        elif kind in {"ended", "failed"}:
+            was_following = self._photoshop_pages.pop(key, None) is not None
+            self._photoshop_opening.discard(session)
+            self._sync_photoshop_button()
+            self._flush_photoshop_history()
+            if kind == "failed":
+                self._toast("No se pudo abrir en Photoshop", str(payload), "error")
+            elif payload == "closed":
+                self._toast("Se dejó de seguir la página",
+                            "Se cerró en Photoshop. Los cambios que hiciste se quedan aquí.", "info")
+            elif payload and was_following:
+                self._toast("Se dejó de seguir la página", str(payload), "warning")
+
+    # --- Recent chapters on the start screen -------------------------------------
+
+    def _remember_recent(
+        self, kind: str, path: Path, title: str, files: list[Path] | None = None,
+        replaces: Path | None = None,
+    ) -> None:
+        if not self.project.pages:
+            return
+        recent_chapters.remember(self.app_data, kind, path, title, len(self.project.pages), files, replaces)
+        first = next((page.path for page in self.project.pages if page.path), None)
+        target = recent_chapters.thumb_path(self.app_data, str(path))
+        if first is None:
+            return
+        manager = self.images
+
+        def picture(_progress, _cancelled):
+            image = manager.thumbnail_image(first, 240)
+            if image is None or image.isNull():
+                return False
+            target.parent.mkdir(parents=True, exist_ok=True)
+            draft = target.with_suffix(".part")
+            if not image.convertToFormat(QImage.Format_RGB888).save(str(draft), "JPG", 84):
+                return False
+            draft.replace(target)  # never a half-written picture on the start screen
+            return True
+
+        self._run_aside(picture, lambda _saved: self._refresh_recent())
+
+    def _refresh_recent(self) -> None:
+        """The start screen is built from what can still be opened."""
+        entries = recent_chapters.load(self.app_data)
+        pictures = {}
+        for entry in entries:
+            picture = QPixmap(str(recent_chapters.thumb_path(self.app_data, entry["path"])))
+            if not picture.isNull():
+                pictures[entry["path"]] = picture
+        self.canvas_shell.welcome.set_recent(entries, pictures)
+
+    def _open_recent(self, entry: dict) -> None:
+        path = Path(entry.get("path", ""))
+        kind = entry.get("kind")
+        if kind == "project" and path.is_file():
+            if self._may_replace_work("abrir otro proyecto"):
+                self._read_project(path, lambda state: self._project_opened(path, state))
+            return
+        if kind == "folder" and path.is_dir():
+            self.load_chapter_folder(path)
+            return
+        files = [Path(name) for name in entry.get("files", []) if Path(name).is_file()]
+        if kind == "files" and files:
+            self.load_chapter_folder(files[0].parent, files)
+            return
+        self._toast("Ya no está ahí", "El capítulo se movió o se borró. Lo quité de recientes.")
+        self._forget_recent(entry)
+
+    def _forget_recent(self, entry: dict) -> None:
+        recent_chapters.forget(self.app_data, entry)
+        self._refresh_recent()
+
     def open_psd_files(self) -> None:
         filenames, _ = QFileDialog.getOpenFileNames(
             self, "Abrir PSD como capítulo", "", "Photoshop (*.psd *.psb)"
@@ -4390,7 +4674,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         task.signals.stage.connect(
             lambda value, _page_id, owner=f"folder:{token}": self.task_progress.set_stage(value, owner=owner)
         )
-        task.signals.completed.connect(lambda pages: self._chapter_scanned(folder, pages, token))
+        task.signals.completed.connect(lambda pages: self._chapter_scanned(folder, pages, token, selected_paths))
         task.signals.failed.connect(lambda message: self._chapter_scan_failed(message, token))
         self.io_pool.start(task)
 
@@ -4405,7 +4689,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         if not cancelled:
             self._toast("No se pudo cargar el capítulo", message)
 
-    def _chapter_scanned(self, folder: Path, pages: list, token: int) -> None:
+    def _chapter_scanned(self, folder: Path, pages: list, token: int, selected: list[Path] | None = None) -> None:
         if token != self._folder_load_token:
             return
         if self.task_progress._owner == f"folder:{token}" and self.task_progress._cancel_pending:
@@ -4420,6 +4704,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             self._toast("Sin imágenes", "La carpeta no contiene imágenes compatibles.")
             return
         self._page_failures.clear()
+        self._leave_photoshop_everywhere()
         self.project.pages = pages
         self.project.active_index = 0
         self._configure_psd_watcher(reset_signatures=True)
@@ -4456,6 +4741,10 @@ class MainWindow(RegionNavigation, QMainWindow):
         self.effects_panel.set_presets(self.effect_presets)
         self.images_panel.refresh_pages(self.project.pages)
         self._set_page(0)
+        if selected is None:
+            self._remember_recent("folder", folder, folder.name)
+        else:
+            self._remember_recent("files", folder, folder.name, files=[page.path for page in pages if page.path])
         # This first request is deliberate, not rapid navigation: start its
         # worker immediately instead of paying the navigation debounce.
         if self._page_request_timer.isActive():
@@ -6117,6 +6406,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             return
         self.cancel_clean_mask_preview(silent=True)
         key = page_key(page)
+        self.leave_photoshop(key)  # or its next change would bring the page back
         for store in (self.page_regions, self.clean_results, self.page_texts, self.page_styles,
                       self._page_view_states, self._page_failures):
             store.pop(key, None)
@@ -6364,6 +6654,8 @@ class MainWindow(RegionNavigation, QMainWindow):
             return
         first = self.project_file is None
         self.project_file = destination
+        origin = next((page.path.parent for page in self.project.pages if page.path), None)
+        self._remember_recent("project", destination, destination.stem, replaces=origin if first else None)
         self._dirty = False
         if not self._recovery_waiting:
             self.recovery.clear_recovery()
@@ -6445,6 +6737,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         self.history.reset(self._snapshot())
         self._dirty = False
         self._update_history_actions()
+        self._remember_recent("project", source, source.stem)
         detail = f"{len(self.project.pages)} páginas restauradas."
         if state["missing"]:
             detail += f" No se encontraron {len(state['missing'])} originales."
@@ -6460,6 +6753,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         self._toast("Trabajo recuperado", "Guárdalo como proyecto para conservar esta sesión.")
 
     def _restore_project_state(self, state: dict) -> None:
+        self._leave_photoshop_everywhere()
         saved_profile = state.get("project_profile", "")
         saved_type = state.get("project_profile_type", "")
         if not saved_type and saved_profile:
@@ -6603,6 +6897,9 @@ class MainWindow(RegionNavigation, QMainWindow):
         self.prefetch_pool.clear()
         self._psd_watch_debounce.stop()
         self._psd_poll_timer.stop()
+        if self._photoshop_link is not None:
+            self._photoshop_link.shutdown()  # Photoshop and its documents stay open
+            self._photoshop_link = None
         if self._psd_sync_task is not None:
             self._psd_sync_task.cancel()
         self._watermark_persist_timer.stop()

@@ -316,7 +316,7 @@ class DetectionManager:
         cache_key = (
             str(image_path.resolve()).casefold(), int(stat.st_mtime_ns), int(stat.st_size),
             state_signature(source_states), round(float(self.confidence), 4),
-            int(self.tile_height), int(self.tile_overlap),
+            int(self.tile_height), int(self.tile_overlap), self.ALGORITHM,
         )
         cached = self._result_cache.get(cache_key)
         if cached is not None:
@@ -413,11 +413,17 @@ class DetectionManager:
             # A cropped single balloon may legitimately cover >15% of the
             # image. Keep such detections only with supporting balloon geometry.
             page_area = max(1, width * height)
-            regions = [item for item in regions if item.width > 0 and item.height > 0
-                       and ((item.width * item.height) / page_area <= 0.15
-                            or self._shared_balloon(image, item, item) is True
-                            or self._supported_text_block(image, item, regions)
-                            or self._lettering_evidence(image, item))]
+            regions = [item for item in regions if item.width > 0 and item.height > 0]
+            kept, doubted = [], []
+            for item in regions:
+                (kept if ((item.width * item.height) / page_area <= 0.15
+                          or self._shared_balloon(image, item, item) is True
+                          or self._supported_text_block(image, item, regions)
+                          or self._lettering_evidence(image, item)) else doubted).append(item)
+            regions = self._settle_large_blocks(model, image, kept, doubted, batch_limit, cancelled)
+            regions = self._add_small_lettering(model, image, regions, batch_limit, cancelled)
+            if cancelled():
+                return []
             regions = self._drop_seam_fragments(regions, cut_by_seam)
             regions = self._deduplicate(regions)
             regions = self._merge_same_balloon_lines(regions, image, cancelled)
@@ -550,6 +556,103 @@ class DetectionManager:
         ]
         return len(glyphs) >= 6 and sum(area for _, _, area in glyphs) >= ink_pixels * .75
 
+    # Part of the cache key: results of an older way of detecting are not reused.
+    ALGORITHM = 2
+    # A strip this tall keeps 14 px lettering readable once reduced to 640 px.
+    FINE_TILE, FINE_OVERLAP = 1280, 300
+
+    def _predict(self, model, crops, confidence):
+        """Boxes and scores for each RGB crop, whichever runtime is loaded."""
+        if isinstance(model, _OnnxTextDetector):
+            return model.predict_boxes(crops, confidence, .70)
+        results = model.predict(
+            [np.ascontiguousarray(crop[:, :, ::-1]) for crop in crops],
+            conf=confidence, iou=.35, verbose=False, device=self._device,
+            half=self._device != "cpu",
+        )
+        return [
+            list(zip(result.boxes.xyxy.cpu().numpy(), result.boxes.conf.cpu().numpy()))
+            if result.boxes is not None else [] for result in results
+        ]
+
+    @staticmethod
+    def _overlap(a: TextRegion, b: TextRegion) -> int:
+        return (max(0, min(a.x + a.width, b.x + b.width) - max(a.x, b.x))
+                * max(0, min(a.y + a.height, b.y + b.height) - max(a.y, b.y)))
+
+    def _settle_large_blocks(self, model, image, kept, doubted, batch_limit, cancelled):
+        """Look again, at its own scale, at a confident block too large to trust.
+
+        A title, a logo or a balloon cut by the page edge covers more than 15 %
+        of the strip and has no closed contour, so the block was dropped and
+        only a stray line of it survived. Its own crop either shows the lines,
+        which are kept, or confirms a single block, which is kept whole.
+        """
+        page_area = image.width * image.height
+        doubted = [block for block in doubted
+                   if block.confidence >= .5 and block.width * block.height <= page_area * .6]
+        regions = list(kept)
+        for offset in range(0, len(doubted), batch_limit):
+            if cancelled():
+                return regions
+            batch = doubted[offset:offset + batch_limit]
+            bounds = [(max(0, b.x - 24), max(0, b.y - 24), min(image.width, b.x + b.width + 24),
+                       min(image.height, b.y + b.height + 24)) for b in batch]
+            answers = self._predict(model, [np.asarray(image.crop(box)) for box in bounds], self.confidence)
+            for block, (left, top, _, _), answer in zip(batch, bounds, answers):
+                area = block.width * block.height
+                seen_whole = False
+                for box, score in answer:
+                    x1, y1, x2, y2 = (int(value) for value in box)
+                    found = TextRegion(x1 + left, y1 + top, x2 - x1, y2 - y1, float(score))
+                    size = found.width * found.height
+                    if size <= 0 or size >= area * .6:
+                        seen_whole |= size >= area * .6
+                        continue
+                    covered = sum(self._overlap(found, other) for other in regions)
+                    if covered > size * .5 or any(
+                            self._overlap(found, other) > other.width * other.height * .75 for other in regions):
+                        continue
+                    regions.append(found)
+                inside = [r for r in regions if self._overlap(r, block) >= r.width * r.height * .6]
+                if seen_whole and len(inside) < 2 and sum(r.width * r.height for r in inside) < area * .35:
+                    regions = [r for r in regions if not any(r is part for part in inside)]
+                    regions.append(block)
+        return regions
+
+    def _add_small_lettering(self, model, image, regions, batch_limit, cancelled):
+        """A second look in shorter strips, for lettering the first one shrank away.
+
+        Only small boxes that add something are taken: at this scale the
+        stepped black borders of a panel also score, and they are wide.
+        """
+        width, height = image.size
+        if height <= self.FINE_TILE or self.tile_height <= self.FINE_TILE:
+            return regions
+        starts = self._tile_starts(height, self.FINE_TILE, self.FINE_OVERLAP)
+        regions = list(regions)
+        for offset in range(0, len(starts), batch_limit):
+            if cancelled():
+                return regions
+            batch = starts[offset:offset + batch_limit]
+            strips = [np.asarray(image.crop((0, top, width, min(height, top + self.FINE_TILE)))) for top in batch]
+            for top, strip, answer in zip(batch, strips, self._predict(model, strips, self.confidence)):
+                for box, score in answer:
+                    x1, y1, x2, y2 = (int(value) for value in box)
+                    if (top > 0 and y1 <= 2) or (top + strip.shape[0] < height and y2 >= strip.shape[0] - 2):
+                        continue  # cut by the strip: the neighbouring strip has it whole
+                    found = TextRegion(x1, y1 + top, x2 - x1, y2 - y1, float(score))
+                    size = found.width * found.height
+                    if size <= 0 or found.width >= width * .5:
+                        continue
+                    if sum(self._overlap(found, other) for other in regions) >= size * .5:
+                        continue
+                    if sum(self._overlap(found, other) >= other.width * other.height * .75
+                           for other in regions) >= 2:
+                        continue  # a block around lines that are already there
+                    regions.append(found)
+        return regions
+
     def _recover_balloon_text(self, model, image, windows, batch_limit, progress, cancelled):
         """Ask YOLO locally about missed closed balloons at their own scale."""
         recovered = []
@@ -558,19 +661,7 @@ class DetectionManager:
                 return []
             batch = windows[offset:offset + batch_limit]
             crops = [np.asarray(image.crop(bounds[:4])) for bounds in batch]
-            confidence = min(self.confidence, .18)
-            if isinstance(model, _OnnxTextDetector):
-                predictions = model.predict_boxes(crops, confidence, .70)
-            else:
-                results = model.predict(
-                    [np.ascontiguousarray(crop[:, :, ::-1]) for crop in crops],
-                    conf=confidence, iou=.35, verbose=False, device=self._device,
-                    half=self._device != "cpu",
-                )
-                predictions = [
-                    list(zip(result.boxes.xyxy.cpu().numpy(), result.boxes.conf.cpu().numpy()))
-                    if result.boxes is not None else [] for result in results
-                ]
+            predictions = self._predict(model, crops, min(self.confidence, .18))
             for bounds, predictions_for_crop in zip(batch, predictions):
                 left, top, right, bottom, tx, ty, tw, th = bounds
                 for box, score in predictions_for_crop:

@@ -346,3 +346,15 @@ def test_the_mark_of_the_active_tool_stays_on_its_button_when_the_bar_shrinks(ap
         nav.grab()
         assert nav._thumb.toRect() == button.geometry()
     nav.close()
+
+
+def test_detecting_has_one_place_at_a_time(app):
+    layers = LayersPanel()
+    layers.set_image_layers(True, False, {})
+    layers.show()
+    app.processEvents()
+    layers.set_detect_offered(False)
+    assert layers.empty_action.isHidden() and layers.empty_label.isVisible()
+    layers.set_detect_offered(True)
+    assert layers.empty_action.isVisible()
+    layers.close()

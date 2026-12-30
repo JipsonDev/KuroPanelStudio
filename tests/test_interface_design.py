@@ -230,6 +230,6 @@ def test_active_tool_slides_even_if_its_icon_changes_the_layout(app, moving):
     nav.buttons[-1].click()
     app.processEvents()
     assert nav._thumb.y() < nav.buttons[-1].y()
-    QTest.qWait(260)
+    QTest.qWait(420)  # the slide is a spring of 260 ms
     assert nav._thumb.y() == nav.buttons[-1].y() > start
     nav.close()

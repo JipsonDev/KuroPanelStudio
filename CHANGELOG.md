@@ -1,5 +1,26 @@
 # Historial de cambios
 
+## 0.3.7 — Photoshop en tiempo real, recientes y atajos
+
+- **Photoshop en tiempo real.** El botón «Photoshop», bajo la página, la abre en Photoshop sin sus textos. Cada cambio que hagas allí aparece en KuroPanel en menos de un segundo, sin guardar. Deshacer en Photoshop también lo deshace aquí. Lo que llega se guarda en la capa «Pintura manual», se exporta con la página y entra en el historial. Solo vuelve lo que cambiaste, así que el resto de la página no se toca. Necesita Photoshop instalado en Windows.
+- **El inicio muestra tus últimos capítulos** con la miniatura de su primera página. Un clic lo abre; la × o Supr lo quitan de la lista. Si moviste o borraste la carpeta, desaparece solo.
+- **Acabado al estilo de macOS e iOS**: esquinas más redondas, grises neutros, barras y avisos que flotan con sombra, interruptores verdes como los de iOS con un tirador que se estira al pulsarlo, deslizadores con tirador blanco, listas de opciones como botones, anillo de foco suave y barras de desplazamiento finas. Las animaciones usan la curva de iOS: salen al momento y se asientan despacio. Al pulsar un botón se oscurece entero y se suelta, en vez de la onda de antes.
+- **Iconos nuevos**: todos se redibujaron con una sola línea redondeada y un poco más gruesa, para que se lean mejor en pequeño. Cambian sobre todo el engranaje, guardar, exportar, la papelera, deshacer y rehacer, recargar, las capas y los avisos. La herramienta elegida en la barra izquierda lleva su icono más marcado.
+- **La detección encuentra más textos**: la página se mira una segunda vez en franjas más cortas, así la letra pequeña y los globos de un solo carácter ya no se pierden. Los títulos, logotipos y globos cortados por el borde, que antes se descartaban por grandes, ahora se revisan de cerca y se quedan con sus líneas. Tarda unas décimas más por página.
+- **«?» o F1 abren los atajos de teclado**, con buscador. También está en el menú del engranaje.
+- **Mantén pulsada la O para ver la página original**, sin limpieza ni textos; al soltarla vuelve tu trabajo.
+- **OCR, Traducir y Limpiar muestran una marca** cuando la página ya tiene ese paso hecho.
+- «Detectar cajas» ya no aparece dos veces: mientras está en Procesar, Capas no lo repite.
+- Capas ocupa el sitio que la herramienta deja vacío, en vez de quedarse siempre con el mismo alto.
+- Un error se lee antes: su icono va delante del mensaje y la barra cambia de color.
+- En Guión, el número de una caja sin traducir se ve en otro color y «Diálogo» ya no se repite en cada fila.
+
+## 0.3.6 — globos discontinuos y globos negros
+
+- **Los globos de línea discontinua conservan su borde**, también sobre página blanca y con el texto pegado. El programa reconoce la forma del globo aunque la línea esté cortada en rayas largas, cortas o puntos.
+- **Los globos negros o de color con el texto hasta el borde se limpian enteros por dentro** sin perder el contorno. Si la IA se salta una línea de texto de un globo reconocido, se completa.
+- Los dibujos dentro del globo (una cara, un corazón) no se toman por texto.
+
 ## 0.3.5 — la limpieza respeta los bordes
 
 - **La limpieza ya no se come el borde de los globos.** La IA decide trazo por trazo qué es letra y qué es borde o dibujo, y el borde queda protegido hasta el final. En 504 globos de prueba, los que perdían más de un 5 % del borde pasan de 115 a 31. Mejora sobre todo en globos negros, de color, con degradado, puntiagudos, de línea discontinua o con el texto pegado al borde.

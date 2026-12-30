@@ -38,7 +38,7 @@ from core.text_layout import (
     translate_balloon_snapshot, valid_balloon_snapshot,
 )
 from core.watermark_manager import prepare_watermark, watermark_positions, watermark_vertical_bounds, normalized_watermark
-from ui.widgets.controls import ModernButton, local_paths, restyle
+from ui.widgets.controls import LiveButton, ModernButton, local_paths, restyle
 from ui.widgets.icons import icon
 from ui.theme import UI_FONT, color as theme_color
 from ui.welcome_panel import WelcomePanel
@@ -832,6 +832,36 @@ class CanvasView(QGraphicsView):
     page_available = Signal(bool)
     zoom_changed = Signal(int)
     paths_dropped = Signal(list)
+    peek_changed = Signal(bool)
+    _peeking = False
+    _peek_hidden: tuple = ()
+
+    def peek_original(self, peeking: bool) -> None:
+        """While a key is held, the page as it was: no cleaning, no texts."""
+        if bool(peeking) == self._peeking:
+            return
+        self._peeking = bool(peeking)
+        if self._peeking:
+            self._peek_hidden = tuple(
+                item for item in (*self._regions, *self._watermark_items) if item.isVisible()
+            )
+            for item in self._peek_hidden:
+                item.setVisible(False)
+            self._clean_clip_item.setVisible(False)
+        else:
+            for item in self._peek_hidden:
+                try:
+                    if item.scene() is self.scene:
+                        item.setVisible(True)
+                except RuntimeError:
+                    pass  # the page changed while the key was down
+            self._peek_hidden = ()
+            self._clean_clip_item.setVisible(self._clean_layer_visible)
+        self.peek_changed.emit(self._peeking)
+
+    def focusOutEvent(self, event) -> None:
+        self.peek_original(False)
+        super().focusOutEvent(event)
     regions_changed = Signal(object)
     retouch_committed = Signal(object)
     mask_stroke_committed = Signal(object)
@@ -1459,6 +1489,7 @@ class CanvasView(QGraphicsView):
         self.horizontalScrollBar().setValue(self.horizontalScrollBar().minimum())
 
     def set_image(self, image: QImage | None, source_size: tuple[int, int] | None = None) -> None:
+        self.peek_original(False)
         pixmap = (
             QPixmap.fromImage(image, Qt.NoFormatConversion)
             if image is not None and not image.isNull() else None
@@ -1999,7 +2030,7 @@ class CanvasView(QGraphicsView):
                 self._comparison_divider.setVisible(self._comparison_enabled and self._clean_layer_visible)
             if value is not None:
                 self._clean_layer_opacity = value
-            if visible is not None:
+            if visible is not None and not self._peeking:
                 self._clean_clip_item.setVisible(bool(visible))
             if value is not None:
                 self._clean_clip_item.setOpacity(value)
@@ -4064,6 +4095,11 @@ class CanvasView(QGraphicsView):
         if self._inline_editor is not None:
             super().keyPressEvent(event)
             return
+        if event.key() == Qt.Key_O and event.modifiers() == Qt.NoModifier:
+            if not event.isAutoRepeat() and not self._comparison_enabled:
+                self.peek_original(True)
+            event.accept()
+            return
         if self._mask_preview_items or self._brush_mode in {"mask", "mask_erase"}:
             if event.key() in (Qt.Key_Return, Qt.Key_Enter) and self._mask_preview_items:
                 self.mask_apply_requested.emit()
@@ -4095,6 +4131,10 @@ class CanvasView(QGraphicsView):
         super().keyPressEvent(event)
 
     def keyReleaseEvent(self, event) -> None:
+        if event.key() == Qt.Key_O and not event.isAutoRepeat() and self._peeking:
+            self.peek_original(False)
+            event.accept()
+            return
         if event.key() == Qt.Key_Alt and self._brush_mode in {"mask", "mask_erase"}:
             self._paint_brush_cursor(self._brush_mode)
             event.accept()
@@ -4348,6 +4388,33 @@ class CanvasShell(QFrame):
     strip_mode_requested = Signal(bool)
     strip_mode_changed = Signal(bool)
     export_strip_requested = Signal()
+    photoshop_requested = Signal()
+    photoshop_stop_requested = Signal()
+
+    PHOTOSHOP_TEXT = {"idle": "Photoshop", "opening": "Abriendo…", "live": "En vivo"}
+    PHOTOSHOP_TIP = {
+        "idle": "Abrir esta página en Photoshop y ver aquí cada cambio al momento, sin guardar",
+        "opening": "Abriendo la página en Photoshop…",
+        "live": "Cada cambio de Photoshop se ve aquí al momento · clic para dejar de seguirla",
+    }
+
+    def set_photoshop_state(self, state: str) -> None:
+        self.photoshop_button.set_state(state)
+        self.photoshop_button.setText(self.PHOTOSHOP_TEXT[state])
+        self.photoshop_button.setToolTip(self.PHOTOSHOP_TIP[state])
+        self.photoshop_button.setEnabled(state != "opening")
+
+    def _show_peek(self, peeking: bool) -> None:
+        self.peek_label.adjustSize()
+        self.peek_label.move(max(8, (self.canvas.width() - self.peek_label.width()) // 2), 12)
+        self.peek_label.setVisible(peeking)
+        self.peek_label.raise_()
+
+    def _photoshop_clicked(self) -> None:
+        if self.photoshop_button.state() == "live":
+            self.photoshop_stop_requested.emit()
+        else:
+            self.photoshop_requested.emit()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -4393,6 +4460,19 @@ class CanvasShell(QFrame):
         self.strip_button.setToolTip("Ver y editar el capítulo como una tira continua · la página del centro se edita igual que una página normal")
         self.strip_button.toggled.connect(self.strip_mode_requested.emit)
         toolbar.addWidget(self.strip_button)
+        self.photoshop_button = LiveButton("Photoshop", "send-out")
+        self.photoshop_button.setObjectName("CanvasTool")
+        self.photoshop_button.setFixedHeight(28)
+        self.photoshop_button.setAccessibleName("Editar en Photoshop en tiempo real")
+        self.photoshop_button.clicked.connect(self._photoshop_clicked)
+        self.photoshop_button.hide()  # only where Photoshop can be reached
+        self.peek_label = QLabel("Viendo el original · suelta O para volver", self.canvas)
+        self.peek_label.setObjectName("CanvasPeek")
+        self.peek_label.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.peek_label.hide()
+        self.canvas.peek_changed.connect(self._show_peek)
+        toolbar.addWidget(self.photoshop_button)
+        self.set_photoshop_state("idle")
         self.export_strip_button = ModernButton("Exportar tira", parent=self)
         self.export_strip_button.setObjectName("CanvasTool")
         self.export_strip_button.setToolTip("Guardar todo el capítulo en un solo PNG a resolución original")
@@ -4436,6 +4516,12 @@ class CanvasShell(QFrame):
         header.setContentsMargins(8, 4, 8, 12)
         pill = QFrame()
         pill.setObjectName("CanvasPill")
+        # It floats over the table, as the bars of macOS do; small enough to cost nothing.
+        shade = QGraphicsDropShadowEffect(pill)
+        shade.setBlurRadius(24)
+        shade.setOffset(0, 6)
+        shade.setColor(QColor(0, 0, 0, 120))
+        pill.setGraphicsEffect(shade)
         controls = QHBoxLayout(pill)
         controls.setContentsMargins(6, 0, 6, 0)
         controls.setSpacing(6)

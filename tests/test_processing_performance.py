@@ -130,7 +130,8 @@ def test_pytorch_fallback_receives_bgr_and_no_redundant_tile(tmp_path):
     manager = DetectionManager(tmp_path)
     with patch.object(manager, "_load_model", return_value=SimpleNamespace(predict=predict)):
         assert manager.detect(source, lambda _: None, lambda: False) == []
-    assert len(seen) == 1
+    # One strip for the whole page, then the two shorter ones of the second look.
+    assert [strip.shape[0] for strip in seen] == [2000, 1280, 1280]
     np.testing.assert_array_equal(seen[0][0, 0], [10, 80, 255])
 
 

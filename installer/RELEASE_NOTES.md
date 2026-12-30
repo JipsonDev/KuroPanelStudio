@@ -1,6 +1,14 @@
 # KuroPanel Studio @VERSION@
 
-**La limpieza ya no se come el borde de los globos**: la IA decide trazo por trazo qué es letra y qué es borde o dibujo. Mejora sobre todo en globos negros, de color, puntiagudos o de línea discontinua, y con el texto pegado al borde.
+**Photoshop en tiempo real**: el botón «Photoshop», bajo la página, la abre en Photoshop y cada cambio que hagas allí aparece en KuroPanel al momento, sin guardar.
+
+**Aspecto tipo macOS e iOS**: esquinas redondas, grises neutros, interruptores verdes, animaciones suaves e iconos redibujados.
+
+**La detección encuentra más textos**: letra pequeña, títulos, logotipos y globos cortados por el borde ya no se pierden.
+
+**Inicio con tus últimos capítulos**, **atajos de teclado con «?»** y **mantener la O para ver la página original**.
+
+**La limpieza ya no se come el borde de los globos**: la IA decide trazo por trazo qué es letra y qué es borde o dibujo. Mejora sobre todo en globos negros, de color, puntiagudos o de línea discontinua, y con el texto pegado al borde. Desde la 0.3.6 reconoce la forma del globo aunque la línea esté cortada.
 
 **Limpiar y detectar es mucho más rápido**: el instalador ya usa tu tarjeta gráfica (NVIDIA, AMD o Intel con DirectX 12). Antes solo usaba el procesador. Sin tarjeta compatible, sigue funcionando con el procesador.
 

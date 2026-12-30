@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from core.ai_text_mask import build_ai_text_mask, complete_dashes, read_strokes
-from core.stroke_vote import local_paper, vote_strokes
+from core.stroke_vote import apply_known_balloon, local_paper, vote_by_shape, vote_strokes
 
 H, W = 260, 380
 CENTRE = (190, 130)
@@ -175,3 +175,181 @@ def test_nothing_to_erase_gives_an_empty_vote():
     empty = np.zeros((40, 40), bool)
     vote = vote_strokes(rgb, empty, np.full((40, 40), 255, np.uint8))
     assert not np.any(vote.letters) and not np.any(vote.drawing)
+
+
+def _page(colour=255):
+    """A page that is not paper: vertical stripes, as speed lines."""
+    rgb = np.full((H, W, 3), colour, np.uint8)
+    rgb[:, ::9] = (150, 90, 60)
+    rgb[:, 1::9] = (90, 60, 120)
+    return rgb
+
+
+def _marks(*parts):
+    marks = np.zeros((H, W), np.uint8)
+    for part in parts:
+        marks |= part.astype(np.uint8)
+    return cv2.dilate(marks, np.ones((3, 3), np.uint8)).astype(np.float32)
+
+
+@pytest.mark.parametrize(("arc", "gap"), [(45, 15), (4, 5)])
+def test_long_dashes_and_dots_round_the_text_are_an_outline(arc, gap):
+    rgb = np.full((H, W, 3), 255, np.uint8)
+    border = np.zeros((H, W), np.uint8)
+    for angle in range(0, 360, arc + gap):
+        cv2.ellipse(border, CENTRE, (125, 62), 0, angle, angle + arc, 255, 3)
+    rgb[border > 0] = 12
+    ink, _ = _lettering(rgb)
+    mask, _ = build_ai_text_mask(rgb, _marks(ink, border > 0), _selection())
+    assert not np.any(mask[border > 0])
+    assert np.all(mask[ink] > 0)
+
+
+def test_a_dashed_rectangle_keeps_its_corners():
+    rgb = np.full((H, W, 3), 255, np.uint8)
+    border = np.zeros((H, W), bool)
+    cv2.rectangle(rgb, (85, 80), (295, 180), (12, 12, 12), 3)
+    rgb[:, 106:290:20] = 255
+    rgb[:, 107:290:20] = 255
+    for x in range(108, 290, 20):
+        rgb[:, x:x + 5] = 255
+    for y in range(100, 170, 20):
+        rgb[y:y + 6] = 255
+    border = rgb[..., 0] < 100
+    ink, _ = _lettering(rgb)
+    mask, _ = build_ai_text_mask(rgb, _marks(ink, border), _selection())
+    assert not np.any(mask[border])
+    assert np.all(mask[ink] > 0)
+
+
+def test_text_that_fills_a_balloon_over_art():
+    """No ring of paper round the letters: the balloon's own shape decides."""
+    rgb = _page()
+    cv2.ellipse(rgb, CENTRE, (92, 44), 0, 0, 360, (18, 16, 20), cv2.FILLED)
+    border = np.zeros((H, W), np.uint8)
+    cv2.ellipse(border, CENTRE, (92, 44), 0, 0, 360, 255, 3)
+    rgb[border > 0] = (235, 235, 240)
+    ink, probability = _lettering(rgb, (245, 245, 245))
+    vote = read_strokes(rgb, probability, _selection())
+    clear = (border > 0) & (cv2.dilate(ink.astype(np.uint8), np.ones((5, 5), np.uint8)) == 0)
+    assert vote.inside is not None
+    assert np.mean(vote.drawing[clear]) > 0.98
+    assert np.mean(vote.letters[ink & (border == 0)]) > 0.98
+
+
+def test_a_line_the_network_missed_is_completed_inside_a_known_balloon():
+    rgb = _page()
+    cv2.ellipse(rgb, CENTRE, (110, 50), 0, 0, 360, (255, 255, 255), cv2.FILLED)
+    cv2.ellipse(rgb, CENTRE, (110, 50), 0, 0, 360, (12, 12, 12), 3)
+    ink, probability = _lettering(rgb)
+    probability[CENTRE[1]:] = 0
+    vote = read_strokes(rgb, probability, _selection())
+    mask = apply_known_balloon(np.zeros((H, W), np.uint8), vote)
+    assert np.all(mask[ink] > 0)
+    assert not np.any(mask[vote.drawing])
+
+
+def test_the_scallops_of_a_cloud_are_not_taken_for_lettering():
+    rgb = _page()
+    angles = np.linspace(0, 2 * np.pi, 720, endpoint=False)
+    reach = 1 + 0.13 * np.abs(np.sin(5.5 * angles))
+    cloud = np.column_stack((
+        CENTRE[0] + 112 * reach * np.cos(angles), CENTRE[1] + 56 * reach * np.sin(angles),
+    )).astype(np.int32)
+    cv2.fillPoly(rgb, [cloud], (255, 255, 255))
+    border = np.zeros((H, W), np.uint8)
+    cv2.polylines(border, [cloud], True, 255, 3)
+    rgb[border > 0] = 12
+    ink, probability = _lettering(rgb)
+    mask, _ = build_ai_text_mask(rgb, probability, _selection())
+    assert not np.any(mask[border > 0])
+    assert np.all(mask[ink] > 0)
+
+
+def test_without_the_network_only_a_recognised_balloon_is_decided():
+    rgb, border = _balloon((255, 255, 255), (12, 12, 12), page=(120, 90, 160))
+    ink, _ = _lettering(rgb)
+    rows, columns = np.nonzero(ink)
+    selection = np.zeros((H, W), np.uint8)
+    selection[rows.min() - 4:rows.max() + 5, columns.min() - 4:columns.max() + 5] = 255
+    vote = vote_by_shape(rgb, selection)
+    assert np.mean(vote.letters[ink]) > 0.99
+    assert np.all(vote.drawing[border])
+    loose = np.full((H, W, 3), 255, np.uint8)
+    _lettering(loose)
+    vote = vote_by_shape(loose, _selection())
+    assert vote.inside is None
+    assert not np.any(vote.letters) and not np.any(vote.drawing)
+
+
+def test_text_of_the_box_outside_the_balloon_is_still_erased():
+    rgb, border = _balloon((255, 255, 255), (12, 12, 12), page=(170, 200, 230), axes=(110, 50))
+    ink, probability = _lettering(rgb)
+    out = np.zeros((H, W), np.uint8)
+    cv2.putText(out, "ah", (150, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.9, 255, 2)
+    rgb[out > 0] = 15
+    selection = np.zeros((H, W), np.uint8)
+    selection[10:190, 70:310] = 255
+    mask, _ = build_ai_text_mask(rgb, np.maximum(probability, _marks(out > 0)), selection)
+    assert np.all(mask[(out > 0) | ink] > 0)
+    assert not np.any(mask[border])
+
+
+def test_a_drawing_inside_the_balloon_is_not_text():
+    rgb, _ = _balloon((255, 255, 255), (12, 12, 12), page=(120, 90, 160), axes=(150, 100))
+    ink, probability = _lettering(rgb)
+    face = np.zeros((H, W), np.uint8)
+    cv2.circle(face, (190, 192), 14, 255, 2)
+    cv2.line(face, (110, 78), (270, 80), 255, 2)
+    rgb[face > 0] = 15
+    selection = np.zeros((H, W), np.uint8)
+    selection[60:215, 70:310] = 255
+    vote = read_strokes(rgb, probability, selection)
+    assert vote.inside is not None
+    assert np.all(vote.letters[ink])
+    assert not np.any(vote.letters[face > 0])
+
+
+def test_rows_of_full_stops_are_not_an_outline():
+    rgb = np.full((H, W, 3), 255, np.uint8)
+    ink = np.zeros((H, W), np.uint8)
+    for y in (100, 130, 160):
+        for x in range(130, 250, 12):
+            cv2.circle(ink, (x, y), 2, 255, cv2.FILLED)
+    rgb[ink > 0] = 12
+    vote = read_strokes(rgb, _marks(ink > 0), _selection())
+    assert np.all(vote.letters[ink > 0])
+
+
+def test_the_black_line_round_a_white_halo_is_not_a_balloon():
+    rgb = _page((200, 120, 90))
+    core = np.zeros((H, W), np.uint8)
+    cv2.putText(core, "BOOM", (40, 165), cv2.FONT_HERSHEY_SIMPLEX, 3.0, 255, 14)
+    disc = lambda size: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+    halo = cv2.dilate(core, disc(17)) > 0
+    line = cv2.dilate(core, disc(25)) > 0
+    rgb[line], rgb[halo], rgb[core > 0] = (10, 10, 10), (255, 255, 255), (200, 30, 30)
+    probability = ((core > 0) | (line & ~halo)).astype(np.float32)
+    vote = read_strokes(rgb, probability, np.full((H, W), 255, np.uint8))
+    assert vote.inside is None
+
+
+@pytest.mark.parametrize("axes", [(140, 78), (150, 92)])
+def test_a_dashed_cloud_marked_as_text_keeps_its_outline(axes):
+    """The dashes in its valleys lie off the hull."""
+    rgb = np.full((H, W, 3), 255, np.uint8)
+    angles = np.linspace(0, 2 * np.pi, 1440, endpoint=False)
+    reach = 0.96 + 0.09 * np.abs(np.sin(5 * angles + 0.4))
+    points = np.column_stack((
+        CENTRE[0] + axes[0] * reach * np.cos(angles), CENTRE[1] + axes[1] * reach * np.sin(angles),
+    ))
+    along = np.cumsum(np.linalg.norm(np.diff(points, axis=0, prepend=points[:1]), axis=1))
+    border = np.zeros((H, W), np.uint8)
+    for start, end, where in zip(points[:-1], points[1:], along):
+        if where % 24 < 16:
+            cv2.line(border, tuple(start.astype(int).tolist()), tuple(end.astype(int).tolist()), 255, 2)
+    rgb[border > 0] = 12
+    ink, _ = _lettering(rgb)
+    mask, _ = build_ai_text_mask(rgb, _marks(ink, border > 0), _selection())
+    assert np.count_nonzero(mask[border > 0]) < 0.03 * np.count_nonzero(border)
+    assert np.all(mask[ink] > 0)

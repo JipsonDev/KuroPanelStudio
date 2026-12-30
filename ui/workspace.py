@@ -1,6 +1,6 @@
 """Workspace composition and responsive panel placement, independent of editing logic."""
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QHBoxLayout, QScrollArea, QSizePolicy, QSplitter, QTabWidget, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QTabWidget, QWidget
 
 
 class EditorWorkspace(QWidget):
@@ -78,6 +78,13 @@ class EditorWorkspace(QWidget):
         self._layers_in_sight = False
         self.panel_only = False
         self._layers_height = self.LAYERS_SHARE
+        self._layers_chosen = False  # dragged by hand: that height is kept
+        self._sharing = False
+        if isinstance(tools, QStackedWidget):
+            tools.currentChanged.connect(lambda _index: self._share_side())
+            for index in range(tools.count()):
+                self._follow_panel(tools.widget(index))
+            tools.widgetAdded.connect(lambda index: self._follow_panel(tools.widget(index)))
         self.side.splitterMoved.connect(self._remember_layers_height)
 
     def showEvent(self, event):
@@ -93,6 +100,26 @@ class EditorWorkspace(QWidget):
     def _remember_layers_height(self, *_):
         if not self.layers_only and self.layers_scroll.isVisible():
             self._layers_height = self.side.sizes()[1]
+            self._layers_chosen = True
+
+    def _follow_panel(self, panel) -> None:
+        """A section that opens or closes changes what its panel needs."""
+        if isinstance(panel, QScrollArea) and not panel.property("_shared"):
+            panel.setProperty("_shared", True)
+            panel.verticalScrollBar().rangeChanged.connect(lambda *_: QTimer.singleShot(0, self._settle_side))
+
+    def _settle_side(self) -> None:
+        if QApplication.mouseButtons() == Qt.NoButton:  # never under a drag of the divider
+            self._share_side()
+
+    def _panel_need(self) -> int:
+        """Height the panel of the tool takes without scrolling."""
+        panel = self.tools.currentWidget() if isinstance(self.tools, QStackedWidget) else self.tools
+        if isinstance(panel, QScrollArea) and panel.widget() is not None:
+            margins = panel.viewportMargins()
+            return (panel.widget().sizeHint().height() + margins.top() + margins.bottom()
+                    + 2 * panel.frameWidth())
+        return panel.sizeHint().height() if panel is not None else 0
 
     def _share_side(self):
         """The layers keep their place under the tool while there is height for both."""
@@ -103,9 +130,17 @@ class EditorWorkspace(QWidget):
         if in_sight != self._layers_in_sight:
             self._layers_in_sight = in_sight
             self.layers_in_sight_changed.emit(in_sight)
-        if both and not self.layers_only:
-            layers = min(self._layers_height, int(self.height() * 0.4))
-            self.side.setSizes([self.height() - layers, layers])
+        if both and not self.layers_only and not self._sharing:
+            layers = min(self._layers_height, int(self.height() * (0.62 if self._layers_chosen else 0.4)))
+            if not self._layers_chosen:
+                # What the tool leaves empty is room for more layers.
+                layers = max(layers, min(self.height() - self._panel_need(), int(self.height() * 0.62)))
+            if self.side.sizes() != [self.height() - layers, layers]:
+                self._sharing = True
+                try:
+                    self.side.setSizes([self.height() - layers, layers])
+                finally:
+                    self._sharing = False
 
     def set_panel_only(self, alone: bool) -> None:
         """For a tool that is itself a list of the boxes, like the script."""

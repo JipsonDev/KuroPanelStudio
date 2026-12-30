@@ -73,14 +73,9 @@ No se escriben colores sueltos en los paneles.
 | Tirador de un deslizador | 90 ms | se puede arrastrar |
 | Miniatura bajo el ratón | 90 ms | se puede abrir |
 | Línea de tiempo de un aviso | lo que dura | cuánto queda; se para con el ratón encima |
-| Onda al pulsar un botón | 320 ms | el clic llegó |
 | Icono de la herramienta elegida | 260 ms | cuál elegiste |
 | Panel de la herramienta | 180 ms | el contenido cambió |
-| Herramienta activa | 140 ms | adónde fuiste |
-| OCR, Traducir, Limpiar | 140 ms | qué paso está activo |
-| Interruptor | 120 ms | confirma el cambio |
 | Abrir una sección | 140 ms | de dónde sale el contenido |
-| Entrada de un aviso | 160 ms | se nota sin destellos |
 | Avisos que se recolocan | 160 ms | cuál se fue |
 | Llegada de una miniatura | 160 ms | la página ya cargó |
 | Lista que viaja a otra página o caja | 180 ms | no perder el sitio; la rueda la detiene |
@@ -90,6 +85,16 @@ No se escriben colores sueltos en los paneles.
 | Guardar y copiar | marca durante 1,2 s | confirma la acción |
 | Punto de Guardar | 120 ms | hay cambios sin guardar |
 | Carpeta sobre el inicio | 100 ms | se puede soltar ahí |
+| Capítulo reciente bajo el ratón | 110 ms | se puede abrir |
+| Curva de iOS y macOS (`ui.motion.spring`, cúbica 0.32, 0.72, 0, 1) | 220 a 320 ms | sale al momento y se asienta despacio, sin pasarse |
+| Interruptor | 220 ms | confirma el cambio; el tirador se estira mientras se pulsa |
+| Control segmentado y herramienta activa | 280 ms | adónde fuiste |
+| Entrada de un aviso | 320 ms | se nota sin destellos |
+| Botón que se oscurece al pulsarlo | 220 ms | el clic llegó; todo el botón, sin onda |
+| Llegada de los capítulos recientes | 160 ms, 40 ms entre uno y otro | cuáles son, sin destello |
+| Marca de paso hecho en OCR, Traducir o Limpiar | 180 ms | la página ya tiene ese paso |
+| Punto del botón Photoshop | 1,3 s cada 1,6 s | la página se sigue en vivo |
+| Onda en el botón Photoshop | 220 ms | acaba de llegar un cambio |
 
 Nunca se anima el lienzo, el zoom, el cambio de página, las cajas, los
 pinceles, el tamaño de los paneles, los errores ni lo que se cierra. Se apaga

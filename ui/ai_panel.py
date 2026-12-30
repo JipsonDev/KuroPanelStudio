@@ -12,7 +12,7 @@ from core.ocr_manager import OCR_DEFAULT_MODELS, OCR_PROVIDER_MODELS, OCR_PROVID
 from ui.motion import animate, reveal
 from ui.theme import color
 from ui.widgets.controls import (
-    ElidedText, ModernButton, PanelHeading, SectionTitle, SegmentedTrack, StatusLine, Switch,
+    ElidedText, ModernButton, PanelHeading, SectionTitle, SegmentedTrack, StatusLine, StepButton, Switch,
     ValueSlider, WheelGuard, restyle, turn_chevron,
 )
 from ui.widgets.icons import icon
@@ -194,7 +194,7 @@ class AIOptionsPanel(QScrollArea):
         self.mode_group = QButtonGroup(self)
         self.mode_buttons: dict[str, QToolButton] = {}
         for index, (key, text) in enumerate(self.MODES):
-            radio = QToolButton()
+            radio = StepButton()
             radio.setText(text)
             radio.setObjectName("AIMode")
             radio.setToolTip(f"Cambiar al modo {text}")
@@ -402,6 +402,17 @@ class AIOptionsPanel(QScrollArea):
     def _paint_state(label: QLabel, state: str) -> None:
         label.setProperty("state", state)
         restyle(label)
+
+    STEP_DONE_TIP = {"ocr": "Texto leído en esta página", "translation": "Página traducida",
+                     "clean": "Página limpiada"}
+
+    def set_steps_done(self, done: dict[str, bool]) -> None:
+        """Mark on each step what the page in view already has."""
+        for key, text in self.MODES:
+            button = self.mode_buttons[key]
+            finished = bool(done.get(key, False))
+            button.set_done(finished)
+            button.setToolTip(self.STEP_DONE_TIP[key] if finished else f"Cambiar al modo {text}")
 
     def set_ready(self, mode: str, ready: bool, reason: str = "") -> None:
         """Offer configuration as the primary action until a provider is usable."""
