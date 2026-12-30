@@ -332,3 +332,24 @@ def test_the_black_line_round_a_white_halo_is_not_a_balloon():
     probability = ((core > 0) | (line & ~halo)).astype(np.float32)
     vote = read_strokes(rgb, probability, np.full((H, W), 255, np.uint8))
     assert vote.inside is None
+
+
+@pytest.mark.parametrize("axes", [(140, 78), (150, 92)])
+def test_a_dashed_cloud_marked_as_text_keeps_its_outline(axes):
+    """The dashes in its valleys lie off the hull."""
+    rgb = np.full((H, W, 3), 255, np.uint8)
+    angles = np.linspace(0, 2 * np.pi, 1440, endpoint=False)
+    reach = 0.96 + 0.09 * np.abs(np.sin(5 * angles + 0.4))
+    points = np.column_stack((
+        CENTRE[0] + axes[0] * reach * np.cos(angles), CENTRE[1] + axes[1] * reach * np.sin(angles),
+    ))
+    along = np.cumsum(np.linalg.norm(np.diff(points, axis=0, prepend=points[:1]), axis=1))
+    border = np.zeros((H, W), np.uint8)
+    for start, end, where in zip(points[:-1], points[1:], along):
+        if where % 24 < 16:
+            cv2.line(border, tuple(start.astype(int).tolist()), tuple(end.astype(int).tolist()), 255, 2)
+    rgb[border > 0] = 12
+    ink, _ = _lettering(rgb)
+    mask, _ = build_ai_text_mask(rgb, _marks(ink, border > 0), _selection())
+    assert np.count_nonzero(mask[border > 0]) < 0.03 * np.count_nonzero(border)
+    assert np.all(mask[ink] > 0)

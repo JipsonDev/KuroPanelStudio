@@ -131,6 +131,9 @@ papel que medir. `core/stroke_vote.py` busca ahora el globo entero:
 - `_dashed_outline`: rayas o puntos de grosor parecido, tumbados sobre una misma
   curva y por todos los lados. Las filas de puntos suspensivos se descartan por
   los huecos entre filas.
+- Una nube discontinua no queda plana sobre ninguna curva. Para ella sigue la
+  comprobación de la ronda 4 (`_wavy_dashes`), que protege las rayas sin
+  completar el texto.
 
 Con el globo reconocido, su borde es dibujo y el texto se completa aunque la red
 se salte una línea. Un trazo suelto que no sigue ninguna línea de texto se deja.

@@ -390,6 +390,76 @@ def closed_balloon(lab: np.ndarray, letters: np.ndarray) -> tuple[np.ndarray, np
     return paper, cv2.erode(inside, np.ones((3, 3), np.uint8)) > 0
 
 
+def _wavy_dashes(ink: np.ndarray, letters: np.ndarray) -> np.ndarray:
+    """Dashes that go round the lettering, as a boolean array.
+
+    Looser than ``_dashed_outline``, for clouds: only the middle of each dash
+    has to be near one convex curve. It says which dashes are outline, but not
+    what they enclose.
+    """
+    none = np.zeros_like(letters)
+    count, labels, stats, centres = cv2.connectedComponentsWithStats(ink.astype(np.uint8), 8)
+    if count < 10:
+        return none
+    dashes = []
+    limit = 0.25 * max(ink.shape)
+    for label in range(1, count):
+        x, y, w, h, area = (int(value) for value in stats[label])
+        if area < 8 or max(w, h) > limit:
+            continue
+        rows, columns = np.nonzero(labels[y:y + h, x:x + w] == label)
+        points = np.column_stack((columns, rows)).astype(np.float32)
+        _, (a, b), _ = cv2.minAreaRect(points)
+        long, short = max(a, b) + 1, min(a, b) + 1
+        if long < 1.6 * short or area < 0.5 * long * short:
+            continue
+        direction = cv2.fitLine(points, cv2.DIST_L2, 0, 0.01, 0.01).ravel()[:2]
+        dashes.append((label, centres[label], direction, long))
+    # Strokes of the page beyond the balloon can lie outside the outline:
+    # peel them off, a layer at a time.
+    for _ in range(4):
+        if len(dashes) < 8:
+            return none
+        hull = cv2.convexHull(np.array([dash[1] for dash in dashes], np.float32))
+        near, chosen = _along_centres(dashes, hull)
+        if _centres_go_round(chosen, hull):
+            outline = np.isin(labels, [dash[0] for dash in chosen])
+            inside = np.zeros(letters.shape, np.uint8)
+            cv2.fillConvexPoly(inside, hull.astype(np.int32), 1)
+            rest = letters & ~outline
+            return outline if np.any(rest) and np.mean(inside[rest]) >= 0.9 else none
+        dashes = [dash for dash, close in zip(dashes, near) if not close]
+    return none
+
+
+def _along_centres(dashes: list, hull: np.ndarray) -> tuple[list[bool], list]:
+    """Which dashes are on the hull, and those that also follow its direction."""
+    length = float(np.median([dash[3] for dash in dashes]))
+    corners = hull.reshape(-1, 2)
+    side = np.roll(corners, -1, axis=0) - corners
+    size = np.maximum(np.linalg.norm(side, axis=1), 1e-3)
+    near, chosen = [], []
+    for dash in dashes:
+        _, centre, direction, long = dash
+        along = np.clip(((centre - corners) * side).sum(1) / size ** 2, 0, 1)
+        gaps = np.linalg.norm(corners + along[:, None] * side - centre, axis=1)
+        nearest = int(np.argmin(gaps))
+        near.append(bool(gaps[nearest] <= max(3.0, 0.35 * length)))
+        if near[-1] and long <= 2.5 * length and abs(float(np.dot(direction, side[nearest] / size[nearest]))) >= 0.8:
+            chosen.append(dash)
+    return near, chosen
+
+
+def _centres_go_round(chosen: list, hull: np.ndarray) -> bool:
+    if len(chosen) < 8:
+        return False
+    x, y, w, h = cv2.boundingRect(hull)
+    # Measured on a circle: a flat balloon has few dashes at its ends.
+    offsets = (np.array([dash[1] for dash in chosen]) - (x + w / 2, y + h / 2)) / (max(1, w), max(1, h))
+    sectors = ((np.arctan2(offsets[:, 1], offsets[:, 0]) + np.pi) / (2 * np.pi) * 8).astype(int) % 8
+    return len(np.unique(sectors)) >= 7
+
+
 def _plain_line(patch: np.ndarray, width: float) -> bool:
     """Whether a marked patch covers no more than a stretch of a line this thick."""
     rows, columns = np.nonzero(patch)
@@ -554,11 +624,16 @@ def vote_strokes(
     dashed, inside = (nothing, balloon[1]) if balloon is not None else _dashed_outline(ink, letters)
     if inside is not None:
         return _vote_inside(ink, letters, selection, inside, dashed, balloon is not None, paper)
+    dashed = _wavy_dashes(ink, letters)
+    if np.any(dashed):
+        # The network marks a little more than the ink: lift that fringe too.
+        fringe = cv2.dilate(dashed.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
+        letters = letters & ~(fringe & ~(ink & ~dashed))
     glyph = _glyph_size(letters)
     if glyph <= 0:
-        return StrokeVote(letters, nothing, paper)
+        return StrokeVote(letters, dashed, paper)
     seen = np.ones_like(letters) if segmented is None else segmented
-    marks = letters if marks is None else (np.asarray(marks) > 0) 
+    marks = letters if marks is None else (np.asarray(marks) > 0) & ~dashed
 
     # Outlines the network marked in part: the whole stroke says it is a line.
     count, labels, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), 8)
@@ -589,7 +664,7 @@ def vote_strokes(
             elif np.mean(selection[area][patch] > 0) >= 0.9:
                 letters[area] |= patch
     if not np.any(letters):
-        return StrokeVote(letters, ink, paper)
+        return StrokeVote(letters, ink | dashed, paper)
 
     # What is left once the letters are lifted: long strokes that part from them.
     disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
@@ -607,7 +682,8 @@ def vote_strokes(
     drawn[0] = False
     drawing = drawn[labels]
     if np.any(drawing):
-        drawing &= ~text_dashes(ink, letters, selection)
+        drawing &= ~text_dashes(ink & ~dashed, letters, selection)
+    drawing |= dashed
     # Specks of the network's marks left on a line would nick it.
     count, labels, stats, _ = cv2.connectedComponentsWithStats(letters.astype(np.uint8), 8)
     specks = np.zeros(count, bool)
