@@ -24,6 +24,7 @@ from core.glyph_completion import (
     spare_coloured_ornaments,
 )
 from core.bubble_mask import colour_connected_balloon_mask, protect_flat_balloon_border
+from core.stroke_vote import apply_known_balloon, vote_by_shape
 from core.mask_training import REPORT, USER_MODEL, USER_MODEL_INT8, installed_report, retrain
 from core.ai_text_mask import (
     SEGMENT_MARGIN, ComicTextSegmenter, build_ai_text_mask, coarse_scales, complete_dashes, fit_balloon_gradient,
@@ -64,7 +65,7 @@ class CleaningManager:
     INPAINT_CONTEXT = 64
     LAMA_TILE_SIZE = 1024
     LAMA_TILE_CONTEXT = 64
-    MASK_PIPELINE_VERSION = 55
+    MASK_PIPELINE_VERSION = 56
 
     def __init__(self, models_root: Path) -> None:
         self.paths = ModelPaths(models_root)
@@ -3460,6 +3461,9 @@ class CleaningManager:
                     if np.any(dark_text):
                         final_mask = cv2.bitwise_or(final_mask, dark_text)
                         final_mask[strokes.drawing] = 0
+                final_mask = apply_known_balloon(final_mask, strokes)
+                if strokes.inside is not None and method == "solid_fill":
+                    final_mask = spare_coloured_ornaments(context_rgb, final_mask, selection)
                 if not np.any(final_mask):
                     return index, None
                 mx, my, width, height = cv2.boundingRect(final_mask)
@@ -3539,6 +3543,14 @@ class CleaningManager:
                             context_rgb, final_mask, ai_letters, fill_color, selection,
                             drawing=strokes.drawing,
                         )
+            if connected_masks[index] and strokes is None:
+                # These boxes skip the network. When the balloon is recognised
+                # by its shape, complete the letters and spare its outline.
+                strokes = vote_by_shape(context_rgb, selection)
+            if strokes is not None:
+                final_mask = apply_known_balloon(final_mask, strokes)
+                if strokes.inside is not None:
+                    final_mask = spare_coloured_ornaments(context_rgb, final_mask, selection)
             if not np.any(final_mask):
                 return index, None
             mx, my, width, height = cv2.boundingRect(final_mask)

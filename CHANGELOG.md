@@ -1,5 +1,11 @@
 # Historial de cambios
 
+## 0.3.6 — globos discontinuos y globos negros
+
+- **Los globos de línea discontinua conservan su borde**, también sobre página blanca y con el texto pegado. El programa reconoce la forma del globo aunque la línea esté cortada en rayas largas, cortas o puntos.
+- **Los globos negros o de color con el texto hasta el borde se limpian enteros por dentro** sin perder el contorno. Si la IA se salta una línea de texto de un globo reconocido, se completa.
+- Los dibujos dentro del globo (una cara, un corazón) no se toman por texto.
+
 ## 0.3.5 — la limpieza respeta los bordes
 
 - **La limpieza ya no se come el borde de los globos.** La IA decide trazo por trazo qué es letra y qué es borde o dibujo, y el borde queda protegido hasta el final. En 504 globos de prueba, los que perdían más de un 5 % del borde pasan de 115 a 31. Mejora sobre todo en globos negros, de color, con degradado, puntiagudos, de línea discontinua o con el texto pegado al borde.

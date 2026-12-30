@@ -1,6 +1,6 @@
 # KuroPanel Studio @VERSION@
 
-**La limpieza ya no se come el borde de los globos**: la IA decide trazo por trazo qué es letra y qué es borde o dibujo. Mejora sobre todo en globos negros, de color, puntiagudos o de línea discontinua, y con el texto pegado al borde.
+**La limpieza ya no se come el borde de los globos**: la IA decide trazo por trazo qué es letra y qué es borde o dibujo. Mejora sobre todo en globos negros, de color, puntiagudos o de línea discontinua, y con el texto pegado al borde. Desde la 0.3.6 reconoce la forma del globo aunque la línea esté cortada.
 
 **Limpiar y detectar es mucho más rápido**: el instalador ya usa tu tarjeta gráfica (NVIDIA, AMD o Intel con DirectX 12). Antes solo usaba el procesador. Sin tarjeta compatible, sigue funcionando con el procesador.
 

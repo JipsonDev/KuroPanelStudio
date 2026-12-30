@@ -118,6 +118,34 @@ borde de un globo pequeño o con trama sobre un dibujo cargado. Si una letra est
 dibujada encima del borde, se conserva el borde y puede quedar parte de esa
 letra. Un subrayado ondulado se conserva como dibujo.
 
+## Ronda 5: reconocer la forma del globo
+
+Quedaban dos fallos: las rayas largas de un globo discontinuo sobre blanco, y el
+texto que llena el globo hasta el borde sobre un dibujo, donde no hay anillo de
+papel que medir. `core/stroke_vote.py` busca ahora el globo entero:
+
+- `closed_balloon`: el papel entre las letras llega hasta un borde liso, ovalado o
+  rectangular. Una nube o un globo puntiagudo no cumplen y siguen con la ronda 4.
+  El contorno de una onomatopeya se descarta: va siempre a la misma distancia de
+  la letra, o la red lo marca casi entero.
+- `_dashed_outline`: rayas o puntos de grosor parecido, tumbados sobre una misma
+  curva y por todos los lados. Las filas de puntos suspensivos se descartan por
+  los huecos entre filas.
+
+Con el globo reconocido, su borde es dibujo y el texto se completa aunque la red
+se salte una línea. Un trazo suelto que no sigue ninguna línea de texto se deja.
+
+| Borde borrado, media | 0.3.5 | Ahora |
+|---|---|---|
+| Discontinuo sobre blanco, dos lotes difíciles (54) | 34,9 % | 2,0 % |
+| Discontinuo sobre dibujo (72) | 25,2 % | 19,0 % |
+| Negro sobre blanco (36) | 26,2 % | 1,1 % |
+| Negro sobre dibujo (18) | 64,7 % | 21,7 % |
+
+Esos lotes son más duros que los de la ronda 4: letra de 18 a 38 px, globos muy
+pequeños y texto encima del borde. Lo que aún falla es casi todo de ese tipo:
+globos diminutos sobre un dibujo cargado o del mismo color que el papel.
+
 ## Validación
 
 Dos capítulos reales aportados por el usuario (54 cajas). Comparación visual
