@@ -1493,9 +1493,22 @@ class MainWindow(RegionNavigation, QMainWindow):
 
     def _refresh_page_statuses(self) -> None:
         self.ai_panel.set_chapter_status(len(self.project.pages))
-        self.images_panel.set_statuses([
-            self._page_workflow_status(page_key(page)) for page in self.project.pages
-        ])
+        statuses = [self._page_workflow_status(page_key(page)) for page in self.project.pages]
+        self.images_panel.set_statuses(statuses)
+        self._sync_steps_done(statuses)
+
+    def _sync_steps_done(self, statuses: list[dict] | None = None) -> None:
+        index = self.project.active_index
+        if statuses is not None and 0 <= index < len(statuses):
+            status = statuses[index]
+        elif self.project.pages and (key := self._active_key()) is not None:
+            status = self._page_workflow_status(key)
+        else:
+            status = {}
+        self.ai_panel.set_steps_done({
+            "ocr": bool(status.get("ocr")), "translation": bool(status.get("translated")),
+            "clean": bool(status.get("cleaned")),
+        })
 
     def _manga_mode_for_key(self, key: str | None) -> bool:
         styles = self.page_styles.get(key, {})
@@ -2064,6 +2077,7 @@ class MainWindow(RegionNavigation, QMainWindow):
 
     def _refresh_image_layers(self, key: str | None) -> None:
         self._sync_photoshop_button()
+        self._sync_steps_done()
         state = self._image_layer_state(key)
         patches = list(self.clean_results.get(key or "", {}).get("patches", []))
         clean_available = bool(patches)

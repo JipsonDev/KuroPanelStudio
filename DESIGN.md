@@ -90,6 +90,11 @@ No se escriben colores sueltos en los paneles.
 | Guardar y copiar | marca durante 1,2 s | confirma la acción |
 | Punto de Guardar | 120 ms | hay cambios sin guardar |
 | Carpeta sobre el inicio | 100 ms | se puede soltar ahí |
+| Capítulo reciente bajo el ratón | 110 ms | se puede abrir |
+| Llegada de los capítulos recientes | 160 ms, 40 ms entre uno y otro | cuáles son, sin destello |
+| Marca de paso hecho en OCR, Traducir o Limpiar | 180 ms | la página ya tiene ese paso |
+| Punto del botón Photoshop | 1,3 s cada 1,6 s | la página se sigue en vivo |
+| Onda en el botón Photoshop | 220 ms | acaba de llegar un cambio |
 
 Nunca se anima el lienzo, el zoom, el cambio de página, las cajas, los
 pinceles, el tamaño de los paneles, los errores ni lo que se cierra. Se apaga

@@ -611,6 +611,48 @@ class NavButton(SpacedIcon, ButtonFeedback, QToolButton):
         return False  # the name is below, so the icon needs no room beside it
 
 
+class StepButton(QToolButton):
+    """A step of the work: a small check when the page already has it done."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._done = False
+        self._mark = 0.0
+
+    def done(self) -> bool:
+        return self._done
+
+    def set_done(self, done: bool) -> None:
+        if bool(done) == self._done:
+            return
+        self._done = bool(done)
+        # It arrives; when the step is undone it simply is not there.
+        animate(self, "mark", 0.0 if self._done and self.isVisible() else float(self._done),
+                float(self._done), 180, self._set_mark, curve=QEasingCurve.OutBack)
+
+    def _set_mark(self, value: float) -> None:
+        self._mark = value
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if self._mark <= 0.0:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        width = self.fontMetrics().horizontalAdvance(self.text())
+        centre = QPointF(min(self.width() - 7.0, self.width() / 2 + width / 2 + 9.0), self.height() / 2)
+        painter.translate(centre)
+        painter.scale(self._mark, self._mark)
+        pen = QPen(QColor(color("success")), 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+        painter.setPen(pen)
+        tick = QPainterPath()
+        tick.moveTo(-3.6, 0.2)
+        tick.lineTo(-1.0, 2.8)
+        tick.lineTo(3.8, -2.6)
+        painter.drawPath(tick)
+
+
 class LiveButton(ModernButton):
     """A button for something that stays on: a dot breathes while it is live."""
 

@@ -97,6 +97,8 @@ class DialogueScriptCard(LinkedRow, QFrame):
         self.role_label = QLabel(role)
         self.role_label.setProperty("kuro_i18n_ignore", True)
         self.role_label.setObjectName("ScriptRole")
+        # Almost every box is dialogue: only what is something else says so.
+        self.role_label.setVisible(role != "Diálogo")
         header_row.addWidget(self.role_label)
 
         header_row.addStretch()
@@ -234,6 +236,13 @@ class DialogueScriptCard(LinkedRow, QFrame):
         self.orig_box.setText(text)
         self.orig_box.setVisible(bool(text) and self.source_editor is None)
         self._source_key = (text, self._source_key[1])
+
+    def set_pending(self, pending: bool) -> None:
+        """Its number says at a glance that the box still has no translation."""
+        if bool(self.badge.property("pending")) != bool(pending):
+            self.badge.setProperty("pending", bool(pending))
+            self.badge.setToolTip("Sin traducir" if pending else "")
+            restyle(self.badge)
 
     def _copy_translation(self) -> None:
         text = self.editor.toPlainText().strip()
@@ -526,11 +535,14 @@ class ScriptPanel(QScrollArea):
 
     def refresh_count(self) -> None:
         # The same rule as the pages: text copied from the OCR is not a translation.
-        missing = sum(
-            not page_workflow_status([region])["translated"]
-            and not (region.get("seam_child") or region.get("repeated_caption"))
-            for region in self._regions
-        )
+        missing = 0
+        for index, region in enumerate(self._regions):
+            pending = (not page_workflow_status([region])["translated"]
+                       and not (region.get("seam_child") or region.get("repeated_caption")))
+            missing += pending
+            card = self._cards.get(str(region.get("id", f"region-{index}")))
+            if card is not None:
+                card.set_pending(pending)
         self.stats_label.setText(
             f"{len(self._regions)} diálogos" + (f" · {missing} sin traducir" if missing else ""))
 

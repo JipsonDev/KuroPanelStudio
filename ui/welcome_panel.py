@@ -63,7 +63,7 @@ class RecentCard(QAbstractButton):
         self.detail = f"{pages} página" + ("" if pages == 1 else "s")
         self.moment = when(float(entry.get("opened", 0.0)))
         self.setAccessibleName(f"Abrir {entry.get('title', '')}")
-        self.setToolTip(str(entry.get("path", "")))
+        self.setToolTip(f"{entry.get('path', '')}\n{self._word(self.detail)}")
         self.setProperty("kuro_i18n_ignore", True)
         self.remove = QToolButton(self)
         self.remove.setObjectName("RecentRemove")
@@ -173,9 +173,7 @@ class RecentCard(QAbstractButton):
         font.setWeight(font.Weight.Normal)
         painter.setFont(font)
         painter.setPen(QColor(color("text3")))
-        detail = QFontMetrics(font).elidedText(
-            f"{self._word(self.detail)} · {self._word(self.moment)}", Qt.ElideRight, self.WIDTH - 4,
-        )
+        detail = QFontMetrics(font).elidedText(self._word(self.moment), Qt.ElideRight, self.WIDTH - 4)
         painter.drawText(QRectF(2, self.PICTURE + 26, self.WIDTH - 4, 16), Qt.AlignLeft | Qt.AlignVCenter, detail)
 
     def _word(self, text: str) -> str:

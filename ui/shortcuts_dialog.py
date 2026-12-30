@@ -11,7 +11,7 @@ from ui.widgets.controls import EmptyFilter
 # What the mouse and the keys do in the canvas: there is no action to read them from.
 GESTURES = (
     ("Lienzo", "Acercar o alejar", ("Ctrl", "Rueda")),
-    ("Lienzo", "Página anterior o siguiente", ("Re Pág", "Av Pág")),
+    ("Lienzo", "Ver la página original mientras la mantienes", ("O",)),
     ("Cajas", "Escribir dentro de una caja", ("Doble clic",)),
     ("Cajas", "Pasar a la caja siguiente o anterior al escribir", ("Tab", "Shift+Tab")),
     ("Cajas", "Guardar el texto que escribes", ("Ctrl", "Intro")),

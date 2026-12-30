@@ -269,3 +269,7 @@ QFrame#ShortcutRow { border-radius: 6px; }
 QFrame#ShortcutRow:hover { background: @bg3; }
 QScrollArea#ShortcutsScroll, QWidget#ShortcutsBody { background: transparent; }
 QPushButton#CanvasTool[live="live"] { background: @selected; color: @accent_text; }
+QFrame#TaskProgress[state="error"] { background: @error_bg; }
+QFrame#TaskProgress[state="error"] QPushButton:hover { background: rgba(255, 255, 255, 28); }
+QLabel#ScriptBadge[pending="true"] { color: @warning; }
+QLabel#CanvasPeek { background: rgba(0, 0, 0, 190); color: @text; border-radius: 12px; padding: 4px 12px; font-size: 12px; font-weight: 600; }

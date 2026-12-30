@@ -98,7 +98,7 @@ def test_application_menu_and_save_remain_accessible_on_small_screen(app):
     bar.save_button.click()
     bar.export_actions["save_current"].trigger()
     bar.focus_button.click()
-    assert received == ["switch_project", "settings", "watermark", "check_updates",
+    assert received == ["switch_project", "settings", "watermark", "shortcuts", "check_updates",
                         "save_project", "save_current", "toggle_focus"]
     bar.close()
 

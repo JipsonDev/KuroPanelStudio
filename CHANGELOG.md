@@ -1,5 +1,17 @@
 # Historial de cambios
 
+## 0.3.7 — Photoshop en tiempo real, recientes y atajos
+
+- **Photoshop en tiempo real.** El botón «Photoshop», bajo la página, la abre en Photoshop sin sus textos. Cada cambio que hagas allí aparece en KuroPanel en menos de un segundo, sin guardar. Deshacer en Photoshop también lo deshace aquí. Lo que llega se guarda en la capa «Pintura manual», se exporta con la página y entra en el historial. Solo vuelve lo que cambiaste, así que el resto de la página no se toca. Necesita Photoshop instalado en Windows.
+- **El inicio muestra tus últimos capítulos** con la miniatura de su primera página. Un clic lo abre; la × o Supr lo quitan de la lista. Si moviste o borraste la carpeta, desaparece solo.
+- **«?» o F1 abren los atajos de teclado**, con buscador. También está en el menú del engranaje.
+- **Mantén pulsada la O para ver la página original**, sin limpieza ni textos; al soltarla vuelve tu trabajo.
+- **OCR, Traducir y Limpiar muestran una marca** cuando la página ya tiene ese paso hecho.
+- «Detectar cajas» ya no aparece dos veces: mientras está en Procesar, Capas no lo repite.
+- Capas ocupa el sitio que la herramienta deja vacío, en vez de quedarse siempre con el mismo alto.
+- Un error se lee antes: su icono va delante del mensaje y la barra cambia de color.
+- En Guión, el número de una caja sin traducir se ve en otro color y «Diálogo» ya no se repite en cada fila.
+
 ## 0.3.6 — globos discontinuos y globos negros
 
 - **Los globos de línea discontinua conservan su borde**, también sobre página blanca y con el texto pegado. El programa reconoce la forma del globo aunque la línea esté cortada en rayas largas, cortas o puntos.
