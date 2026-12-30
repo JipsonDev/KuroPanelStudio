@@ -94,7 +94,8 @@ class TopBar(QFrame):
         self.menu_button.setAccessibleName("Menú de aplicación")
         self.app_menu = QMenu(self.menu_button)
         for label, action in (("Cambiar proyecto…", "switch_project"), ("Configuración…", "settings"),
-                              ("Marca de agua…", "watermark"), ("Buscar actualizaciones…", "check_updates")):
+                              ("Marca de agua…", "watermark"), ("Atajos de teclado…", "shortcuts"),
+                              ("Buscar actualizaciones…", "check_updates")):
             self.app_menu.addAction(label).triggered.connect(lambda _, value=action: self.action_requested.emit(value))
         self.menu_button.setMenu(self.app_menu)
         layout.addWidget(self.menu_button)

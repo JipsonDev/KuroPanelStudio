@@ -38,7 +38,7 @@ from core.text_layout import (
     translate_balloon_snapshot, valid_balloon_snapshot,
 )
 from core.watermark_manager import prepare_watermark, watermark_positions, watermark_vertical_bounds, normalized_watermark
-from ui.widgets.controls import ModernButton, local_paths, restyle
+from ui.widgets.controls import LiveButton, ModernButton, local_paths, restyle
 from ui.widgets.icons import icon
 from ui.theme import UI_FONT, color as theme_color
 from ui.welcome_panel import WelcomePanel
@@ -4348,6 +4348,27 @@ class CanvasShell(QFrame):
     strip_mode_requested = Signal(bool)
     strip_mode_changed = Signal(bool)
     export_strip_requested = Signal()
+    photoshop_requested = Signal()
+    photoshop_stop_requested = Signal()
+
+    PHOTOSHOP_TEXT = {"idle": "Photoshop", "opening": "Abriendo…", "live": "En vivo"}
+    PHOTOSHOP_TIP = {
+        "idle": "Abrir esta página en Photoshop y ver aquí cada cambio al momento, sin guardar",
+        "opening": "Abriendo la página en Photoshop…",
+        "live": "Cada cambio de Photoshop se ve aquí al momento · clic para dejar de seguirla",
+    }
+
+    def set_photoshop_state(self, state: str) -> None:
+        self.photoshop_button.set_state(state)
+        self.photoshop_button.setText(self.PHOTOSHOP_TEXT[state])
+        self.photoshop_button.setToolTip(self.PHOTOSHOP_TIP[state])
+        self.photoshop_button.setEnabled(state != "opening")
+
+    def _photoshop_clicked(self) -> None:
+        if self.photoshop_button.state() == "live":
+            self.photoshop_stop_requested.emit()
+        else:
+            self.photoshop_requested.emit()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -4393,6 +4414,14 @@ class CanvasShell(QFrame):
         self.strip_button.setToolTip("Ver y editar el capítulo como una tira continua · la página del centro se edita igual que una página normal")
         self.strip_button.toggled.connect(self.strip_mode_requested.emit)
         toolbar.addWidget(self.strip_button)
+        self.photoshop_button = LiveButton("Photoshop", "send-out")
+        self.photoshop_button.setObjectName("CanvasTool")
+        self.photoshop_button.setFixedHeight(28)
+        self.photoshop_button.setAccessibleName("Editar en Photoshop en tiempo real")
+        self.photoshop_button.clicked.connect(self._photoshop_clicked)
+        self.photoshop_button.hide()  # only where Photoshop can be reached
+        toolbar.addWidget(self.photoshop_button)
+        self.set_photoshop_state("idle")
         self.export_strip_button = ModernButton("Exportar tira", parent=self)
         self.export_strip_button.setObjectName("CanvasTool")
         self.export_strip_button.setToolTip("Guardar todo el capítulo en un solo PNG a resolución original")

@@ -611,6 +611,68 @@ class NavButton(SpacedIcon, ButtonFeedback, QToolButton):
         return False  # the name is below, so the icon needs no room beside it
 
 
+class LiveButton(ModernButton):
+    """A button for something that stays on: a dot breathes while it is live."""
+
+    STATES = ("idle", "opening", "live")
+
+    def __init__(self, text: str, icon_name: str, parent: QWidget | None = None) -> None:
+        super().__init__(text, "", parent, icon_name)
+        self._state = "idle"
+        self._breath = 0.0
+        self._beat = QTimer(self)
+        self._beat.setInterval(1600)
+        self._beat.timeout.connect(self._breathe)
+
+    def state(self) -> str:
+        return self._state
+
+    def set_state(self, state: str) -> None:
+        if state not in self.STATES or state == self._state:
+            return
+        self._state = state
+        self.setProperty("live", state)
+        restyle(self)
+        if state == "idle" or not motion_enabled():
+            self._beat.stop()
+            animate(self, "breath", 0.0, 0.0, 0, self._set_breath)
+        else:
+            self._breathe()
+            self._beat.start()
+        self.update()
+
+    def _breathe(self) -> None:
+        if self.isVisible():
+            animate(self, "breath", 1.0, 0.0, 1300, self._set_breath, curve=QEasingCurve.OutQuad)
+
+    def _set_breath(self, value: float) -> None:
+        self._breath = value
+        self.update()
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        animate(self, "breath", 0.0, 0.0, 0, self._set_breath)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if self._state == "idle":
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        tint = QColor(color("success" if self._state == "live" else "warning"))
+        centre = QPointF(self.width() - 8.0, 8.0)
+        if self._breath:
+            ring = QColor(tint)
+            ring.setAlphaF(0.45 * self._breath)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(ring)
+            reach = 3.0 + 4.0 * (1.0 - self._breath)
+            painter.drawEllipse(centre, reach, reach)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(tint)
+        painter.drawEllipse(centre, 3.0, 3.0)
+
+
 class SegmentedTrack(QWidget):
     """Track of a segmented control: a thumb slides under the chosen button."""
 

@@ -642,6 +642,10 @@ class LayersPanel(QFrame):
         self.set_source_layers([], {})
         self._wheel_guard = WheelGuard(self)
 
+    def set_detect_offered(self, offered: bool) -> None:
+        """One place per action: hidden while the panel above already detects."""
+        self.empty_action.setVisible(bool(offered))
+
     def set_busy(self, busy: bool) -> None:
         """Detecting cannot start while another task runs."""
         self._busy = bool(busy)
