@@ -4431,6 +4431,10 @@ class MainWindow(RegionNavigation, QMainWindow):
         target = folder / f"{Path(page.name).stem.replace('%', '_')} (KuroPanel {session[:4]}).png"
         self._photoshop_pages[key] = session
         self._photoshop_opening.add(session)
+        QTimer.singleShot(20000, self, lambda: session in self._photoshop_opening and self._toast(
+            "Photoshop tarda en responder",
+            "Si tiene una ventana o un aviso abierto, ciérralo y la página se abrirá.", "info",
+        ))
         self._sync_photoshop_button()
 
         def compose(_progress, _cancelled):
@@ -4518,7 +4522,8 @@ class MainWindow(RegionNavigation, QMainWindow):
             if kind == "failed":
                 self._toast("No se pudo abrir en Photoshop", str(payload), "error")
             elif payload == "closed":
-                self._toast("Página cerrada en Photoshop", "Los cambios que hiciste se quedan aquí.", "info")
+                self._toast("Se dejó de seguir la página",
+                            "Se cerró en Photoshop. Los cambios que hiciste se quedan aquí.", "info")
             elif payload and was_following:
                 self._toast("Se dejó de seguir la página", str(payload), "warning")
 

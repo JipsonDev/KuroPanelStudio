@@ -268,7 +268,7 @@ QLabel#KeyCap { background: @bg3; border: 1px solid @float_border; border-bottom
 QFrame#ShortcutRow { border-radius: 6px; }
 QFrame#ShortcutRow:hover { background: @bg3; }
 QScrollArea#ShortcutsScroll, QWidget#ShortcutsBody { background: transparent; }
-QPushButton#CanvasTool[live="live"] { background: @selected; color: @accent_text; }
+QPushButton#CanvasTool[live="live"] { background: @success_bg; color: @text; }
 QFrame#TaskProgress[state="error"] { background: @error_bg; }
 QFrame#TaskProgress[state="error"] QPushButton:hover { background: rgba(255, 255, 255, 28); }
 QLabel#ScriptBadge[pending="true"] { color: @warning; }

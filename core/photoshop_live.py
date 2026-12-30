@@ -177,7 +177,8 @@ function Call-Com($target, [string]$name, $arguments) {
     return $script:com.InvokeMember($name, [Reflection.BindingFlags]::InvokeMethod, $null, $target, $arguments)
 }
 function Read-Com($target, [string]$name) {
-    return $script:com.InvokeMember($name, [Reflection.BindingFlags]::GetProperty, $null, $target, $null)
+    # The comma keeps a collection whole: the pipeline would unroll it.
+    return ,$script:com.InvokeMember($name, [Reflection.BindingFlags]::GetProperty, $null, $target, $null)
 }
 function Connect-Photoshop {
     $names = @('Photoshop.Application')
@@ -385,9 +386,11 @@ class LiveLink:
             except PhotoshopGone:
                 for key in list(self._pages):
                     self._forget(key, "closed")
-            except PhotoshopError as error:
+            except PhotoshopError:
+                # The question that meets Photoshop closing gets any error at all.
+                # Asking again would start it, so the pages are simply let go of.
                 for key in list(self._pages):
-                    self._forget(key, str(error))
+                    self._forget(key, "closed")
             except Exception as error:  # noqa: BLE001 - a thread must not die silently
                 for key in list(self._pages):
                     self._forget(key, str(error))
