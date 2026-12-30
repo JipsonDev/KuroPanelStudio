@@ -1034,6 +1034,7 @@ class CanvasView(QGraphicsView):
         self._strip_items: dict[str, QGraphicsRectItem] = {}
         self._strip_previews: dict[str, QPixmap] = {}
         self._strip_stale: set[str] = set()
+        self._spill_items: list[QGraphicsPixmapItem] = []
         self._strip_check_timer = QTimer(self)
         self._strip_check_timer.setSingleShot(True)
         self._strip_check_timer.setInterval(0)
@@ -1140,6 +1141,23 @@ class CanvasView(QGraphicsView):
             return
         self._strip_stale.update(self._strip_previews.keys() if keys is None else keys)
         self._request_strip_previews()
+
+    def set_spilled_text(self, pieces: list[tuple[QImage, float, float]]) -> None:
+        """Text of a neighbour's box that crosses the join into the page being edited.
+
+        It belongs to the other page, so it is only shown here: a click
+        goes through it to this page's own boxes.
+        """
+        for item in self._spill_items:
+            self.scene.removeItem(item)
+        self._spill_items = []
+        for image, x, y in pieces:
+            item = QGraphicsPixmapItem(QPixmap.fromImage(image))
+            item.setPos(x, y)
+            item.setZValue(2)
+            item.setAcceptedMouseButtons(Qt.NoButton)
+            self.scene.addItem(item)
+            self._spill_items.append(item)
 
     def strip_neighbour_keys(self) -> list[str]:
         return [self._strip_pages[index][0] for index in sorted(self._strip_rects)
@@ -3591,6 +3609,12 @@ class CanvasView(QGraphicsView):
         x = max(0, int(region["x"])); y = max(0, int(region["y"]))
         width = min(base.width() - x, max(1, int(region["width"])))
         height = min(base.height() - y, max(1, int(region["height"])))
+        # A box that crosses the join with the next or previous page of the
+        # strip is laid out whole: half of its balloon is on the other page.
+        crosses = int(region["y"]) < 0 or int(region["y"]) + int(region["height"]) > base.height()
+        if crosses:
+            x, y = int(region["x"]), int(region["y"])
+            width, height = max(1, int(region["width"])), max(1, int(region["height"]))
         if width < 12 or height < 12:
             return None
         use_balloon = bool(style.get("balloon_fit", False))
@@ -3603,7 +3627,7 @@ class CanvasView(QGraphicsView):
             int(style.get("stroke2_width", 0)) if style.get("stroke2_enabled", False) else 0
         )
         padding = effective_balloon_padding(width, height, requested_padding, outline)
-        manual_box = bool(region.get("typeset_box_manual", False))
+        manual_box = bool(region.get("typeset_box_manual", False)) or crosses
         mask_key = (
             int(self._pixmap_item.pixmap().cacheKey()), x, y, width, height,
             padding, use_balloon, shape_type, manual_box,
@@ -4336,7 +4360,11 @@ class CanvasView(QGraphicsView):
             current = self.mapToScene(event.position().toPoint())
             rectangle = QRectF(self._draw_origin, current).normalized()
             if self._strip_enabled:
-                rectangle = rectangle.intersected(self._page_scene_rect())
+                # A box may cross the join above or below: its text is drawn
+                # on both pages. Sideways it stays on the page.
+                page = self._page_scene_rect()
+                rectangle = rectangle.intersected(QRectF(
+                    page.left(), page.top() - page.height(), page.width(), page.height() * 3))
             self._drawing_item.setRect(rectangle)
             self._drawing_item._commit_geometry(notify=False)
             event.accept()

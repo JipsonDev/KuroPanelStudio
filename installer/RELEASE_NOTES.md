@@ -1,5 +1,7 @@
 # KuroPanel Studio @VERSION@
 
+**Modo Tira sobre los cortes**: una caja de texto puede cruzar el corte entre dos páginas y el texto sale bien en las dos al exportar.
+
 **Photoshop en tiempo real**: el botón «Photoshop», bajo la página, la abre en Photoshop y cada cambio que hagas allí aparece en KuroPanel al momento, sin guardar.
 
 **Aspecto tipo macOS e iOS**: esquinas redondas, grises neutros, interruptores verdes, animaciones suaves e iconos redibujados.

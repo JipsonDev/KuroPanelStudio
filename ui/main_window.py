@@ -42,7 +42,8 @@ from core.psd_manager import is_psd, load_source_image
 from PIL import Image
 from core.chapter_font_size import measure_chapter_font_size, unify_chapter_font_size
 from core.chapter_review import merge_cleaning, uncleaned_regions
-from core.seam_balloons import SEAM_CHILD_KEY, SEAM_PARTNER_KEY, purge_stitched_files, anchor_first, seam_pairs, stitched_file
+from core.seam_balloons import (SEAM_CHILD_KEY, SEAM_PARTNER_KEY, purge_stitched_files, anchor_first, seam_pairs,
+                                 spilled_regions, stitched_file, with_spilled)
 from core.project_manager import IMAGE_EXTENSIONS, ProjectManager, reading_order
 from core.psd_sync import file_signature, inspect_stable_source, reconcile_layer_states
 from core.performance_manager import (
@@ -4129,6 +4130,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             for region in self.regions
         ]
         self.canvas_shell.canvas.add_text_batched(visible_text, self.regions)
+        self._show_spilled_text(key)
         self.layers.set_regions(self.regions)
         clean_result = self.clean_results.get(key, {})
         patches = list(clean_result.get("patches", []))
@@ -6205,6 +6207,36 @@ class MainWindow(RegionNavigation, QMainWindow):
         if results:
             self._record_history()
 
+    def _show_spilled_text(self, key: str) -> None:
+        """Draw on the page being edited the neighbours' text that crosses into it."""
+        from core.export_manager import _draw_region_text
+        from PIL import Image
+        sizes = self._strip_page_sizes()
+        position = next((index for index, entry in enumerate(sizes) if entry[0] == key), -1)
+        pieces = []
+        if position >= 0:
+            _key, width, height = sizes[position]
+            for region in spilled_regions(sizes, position, self.page_regions, self.page_styles):
+                left, top = max(0, int(region["x"])), max(0, int(region["y"]))
+                right = min(width, int(region["x"]) + int(region["width"]))
+                bottom = min(height, int(region["y"]) + int(region["height"]))
+                if right <= left or bottom <= top:
+                    continue
+                band = Image.new("RGBA", (right - left, bottom - top), (0, 0, 0, 0))
+                try:
+                    _draw_region_text(band, {**region, "x": int(region["x"]) - left, "y": int(region["y"]) - top}, {})
+                except (OSError, ValueError):
+                    continue
+                raw = band.tobytes()
+                pieces.append((QImage(raw, band.width, band.height, band.width * 4,
+                                      QImage.Format_RGBA8888).copy(), left, top))
+        self.canvas_shell.canvas.set_spilled_text(pieces)
+        if position >= 0 and self.canvas_shell.canvas.strip_enabled and any(
+                spilled_regions(sizes, index, self.page_regions, self.page_styles)
+                for index in range(max(0, position - 2), min(len(sizes), position + 3))):
+            # The previews around were composed for another page being edited.
+            self.canvas_shell.canvas.invalidate_strip_previews()
+
     def _strip_page_sizes(self) -> list[tuple[str, int, int]]:
         return [(page_key(page), int(page.width), int(page.height)) for page in self.project.pages]
 
@@ -6317,7 +6349,13 @@ class MainWindow(RegionNavigation, QMainWindow):
         if mark is not None and (self._watermark_previewing
                                  or page.name in self.watermark_settings.get("enabled_pages", [])):
             styles["watermark"] = mark
-        source = ChapterStrip([page], {key: copy.deepcopy(self.page_regions.get(key, []))},
+        # Boxes of other pages that cross into this one; those of the page
+        # being edited are already on the canvas, above this preview.
+        sizes = self._strip_page_sizes()
+        position = next((index for index, entry in enumerate(sizes) if entry[0] == key), -1)
+        active_key = self._active_key() if self.project.pages else None
+        spilled = spilled_regions(sizes, position, self.page_regions, self.page_styles, skip=active_key)
+        source = ChapterStrip([page], {key: copy.deepcopy(self.page_regions.get(key, [])) + copy.deepcopy(spilled)},
                               {key: self.clean_results[key]} if key in self.clean_results else {},
                               {key: styles}, cache_bytes=0)
         generation = self._strip_preview_generation
@@ -6468,7 +6506,10 @@ class MainWindow(RegionNavigation, QMainWindow):
         self._learn_typesetting(exported=True)
         self._remember_export_folder(destination.parent)
         pages = [page for page in self.project.pages if page.path]
-        regions_by_page = copy.deepcopy(self.page_regions)
+        # A box that crosses the join between two pages is drawn on both.
+        regions_by_page = with_spilled(
+            [(page_key(page), int(page.width), int(page.height)) for page in self.project.pages],
+            copy.deepcopy(self.page_regions), self.page_styles)
         clean_by_page = dict(self.clean_results)
         styles_by_page = copy.deepcopy(self.page_styles)
         watermark_plan = chapter_watermark_settings([
@@ -6551,6 +6592,10 @@ class MainWindow(RegionNavigation, QMainWindow):
         self._remember_export_folder(destination.parent)
         key = page_key(page)
         regions = copy.deepcopy(self.page_regions.get(key, []))
+        sizes = self._strip_page_sizes()
+        regions += copy.deepcopy(spilled_regions(
+            sizes, next((i for i, entry in enumerate(sizes) if entry[0] == key), -1),
+            self.page_regions, self.page_styles))
         clean_result = self.clean_results.get(key)
         styles = copy.deepcopy(self.page_styles.get(key, {}))
         watermark = self._watermark_for_page(page)
@@ -6591,7 +6636,10 @@ class MainWindow(RegionNavigation, QMainWindow):
         pages = list(self.project.pages)
         folder = str(safe_export_folder(Path(folder), pages, extension))
         active_index = self.project.active_index
-        regions_by_page = copy.deepcopy(self.page_regions)
+        # A box that crosses the join between two pages is drawn on both.
+        regions_by_page = with_spilled(
+            [(page_key(page), int(page.width), int(page.height)) for page in self.project.pages],
+            copy.deepcopy(self.page_regions), self.page_styles)
         clean_by_page = dict(self.clean_results)
         styles_by_page = copy.deepcopy(self.page_styles)
         watermark_settings = copy.deepcopy(self.watermark_settings)

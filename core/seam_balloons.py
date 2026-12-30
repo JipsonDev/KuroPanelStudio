@@ -115,3 +115,56 @@ def purge_stitched_files(directory: Path | None = None, max_age_days: int = STIT
 def anchor_first(upper: dict, lower: dict) -> tuple[dict, dict]:
     """The half that receives the text (the taller one; the upper on a tie) and the other."""
     return (lower, upper) if _box(lower)[3] > _box(upper)[3] else (upper, lower)
+
+
+SPILLED_KEY = "spilled"   # a copy of a neighbour's box, drawn on this page too
+
+
+def spilled_regions(pages: list[tuple[str, int, int]], index: int, regions: dict,
+                    styles: dict | None = None, skip: str | None = None) -> list[dict]:
+    """Copies of the neighbours' text boxes that cross the join into page ``index``.
+
+    A strip is saved as several pages, and a box placed over a balloon cut by
+    the join belongs to one of them. Its text has to be drawn on both, so the
+    neighbour's box is copied in this page's coordinates (pages are centred on
+    each other, as in the strip). ``pages`` are ``(key, width, height)`` in
+    reading order; ``skip`` leaves one neighbour out, for the page being
+    edited, whose own boxes are already on screen.
+    """
+    if not 0 <= index < len(pages):
+        return []
+    _key, width, height = pages[index]
+    found = []
+    for other, down in ((index - 1, True), (index + 1, False)):
+        if not 0 <= other < len(pages) or pages[other][0] == skip:
+            continue
+        other_key, other_width, other_height = pages[other]
+        typography = dict(((styles or {}).get(other_key) or {}).get("typography", {}))
+        shift_x = (width - other_width) // 2
+        shift_y = -other_height if down else height
+        for region in regions.get(other_key, []):
+            if region.get(SPILLED_KEY) or not bool(region.get("visible", True)):
+                continue
+            if not str(region.get("applied_text", "")).strip():
+                continue
+            top = int(region.get("y", 0))
+            bottom = top + int(region.get("height", 0))
+            if (down and bottom <= other_height) or (not down and top >= 0):
+                continue
+            copy = dict(region)
+            copy.update(x=int(region.get("x", 0)) + shift_x, y=top + shift_y)
+            copy["style"] = {**typography, **dict(region.get("style", {}))}
+            copy[SPILLED_KEY] = True
+            found.append(copy)
+    return found
+
+
+def with_spilled(pages: list[tuple[str, int, int]], regions: dict, styles: dict | None = None) -> dict:
+    """``regions`` with, for every page, the neighbours' boxes that reach into it."""
+    regions = {key: [item for item in items if not item.get(SPILLED_KEY)] for key, items in regions.items()}
+    joined = {key: list(items) for key, items in regions.items()}
+    for index, (key, _width, _height) in enumerate(pages):
+        extra = spilled_regions(pages, index, regions, styles)
+        if extra:
+            joined[key] = list(regions.get(key, [])) + extra
+    return joined

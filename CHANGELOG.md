@@ -1,5 +1,9 @@
 # Historial de cambios
 
+## 0.3.8 — Modo Tira sobre los cortes
+
+- **En modo Tira, una caja de texto puede cruzar el corte entre dos páginas.** Dibújala o arrástrala sobre un globo partido: el texto se centra en la caja entera, se ve seguido en pantalla y al exportar sale la mitad que toca en cada página.
+
 ## 0.3.7 — Photoshop en tiempo real, recientes y atajos
 
 - **Photoshop en tiempo real.** El botón «Photoshop», bajo la página, la abre en Photoshop sin sus textos. Cada cambio que hagas allí aparece en KuroPanel en menos de un segundo, sin guardar. Deshacer en Photoshop también lo deshace aquí. Lo que llega se guarda en la capa «Pintura manual», se exporta con la página y entra en el historial. Solo vuelve lo que cambiaste, así que el resto de la página no se toca. Necesita Photoshop instalado en Windows.
