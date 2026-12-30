@@ -1,5 +1,7 @@
 # KuroPanel Studio @VERSION@
 
+**Páginas muy altas**: una tira de 60.000 px de alto ya abre aunque sea ancha.
+
 **Modo Tira sobre los cortes**: una caja de texto puede cruzar el corte entre dos páginas y el texto sale bien en las dos al exportar.
 
 **Photoshop en tiempo real**: el botón «Photoshop», bajo la página, la abre en Photoshop y cada cambio que hagas allí aparece en KuroPanel al momento, sin guardar.
