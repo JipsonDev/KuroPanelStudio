@@ -3,7 +3,7 @@ from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
 from core.recent_chapters import when
-from ui.motion import animate
+from ui.motion import animate, spring
 from ui.theme import color
 from ui.widgets.controls import ModernButton, local_paths
 from ui.widgets.icons import icon
@@ -40,7 +40,7 @@ class DropZone(QFrame):
         pen.setDashPattern([5, 4])
         painter.setPen(pen)
         painter.setBrush(fill)
-        painter.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 8, 8)
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 14, 14)
 
 
 class RecentCard(QAbstractButton):
@@ -80,10 +80,10 @@ class RecentCard(QAbstractButton):
     def arrive(self, delay: int) -> None:
         """Cards come in one after another the first time they are shown."""
         self._arrival = 0.0
-        animate(self, "arrive", -delay / 160.0, 1.0, 160 + delay, self._set_arrival)
+        animate(self, "arrive", -delay / 260.0, 1.0, 260 + delay, self._set_arrival, curve=spring(1.2))
 
     def _set_arrival(self, value: float) -> None:
-        self._arrival = max(0.0, value)
+        self._arrival = max(0.0, value)  # past 1 the card is a touch above its place
         self.update()
 
     def _set_heat(self, value: float) -> None:
@@ -126,11 +126,11 @@ class RecentCard(QAbstractButton):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
-        painter.setOpacity(self._arrival)
-        lift = (1.0 - self._arrival) * 8 - 2 * self._heat * (0 if self.isDown() else 1)
+        painter.setOpacity(min(1.0, self._arrival))
+        lift = (1.0 - self._arrival) * 10 - 2 * self._heat * (0 if self.isDown() else 1)
         frame = QRectF(1, 3 + lift, self.WIDTH - 2, self.PICTURE)
         shape = QPainterPath()
-        shape.addRoundedRect(frame, 7, 7)
+        shape.addRoundedRect(frame, 10, 10)
         painter.fillPath(shape, QColor(color("bg3")))
         painter.save()
         painter.setClipPath(shape)
@@ -161,7 +161,7 @@ class RecentCard(QAbstractButton):
         ))
         painter.setPen(QPen(line, 1 + self._heat * 0.6))
         painter.setBrush(Qt.NoBrush)
-        painter.drawRoundedRect(frame, 7, 7)
+        painter.drawRoundedRect(frame, 10, 10)
         font = painter.font()
         font.setPixelSize(12)
         font.setWeight(font.Weight.DemiBold)

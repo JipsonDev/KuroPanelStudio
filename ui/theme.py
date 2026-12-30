@@ -16,27 +16,28 @@ _ASSETS = Path(__file__).resolve().parent.parent / "assets"
 UI_FONT = "KuroPanel UI"
 
 COLORS = {
-    # Neutral charcoal around a darker table: the page is the brightest thing.
-    "canvas": "#131315",
-    "bg0": "#17171A",
-    "bg1": "#1C1C1F",
-    "bg2": "#222226",
-    "bg3": "#303036",
-    "bg4": "#3B3B42",
-    "bg5": "#4A4A53",
+    # The neutral greys of macOS in dark mode around a darker table: the page is
+    # the brightest thing.
+    "canvas": "#141416",
+    "bg0": "#19191B",
+    "bg1": "#1D1D1F",
+    "bg2": "#242426",
+    "bg3": "#2F2F32",
+    "bg4": "#3A3A3D",
+    "bg5": "#48484C",
     "selected": "#432825",
     # Lines: dividers are the gaps between panels, a field has its own line, and
     # what is small and has to be found (a box to tick) uses the control line.
-    "divider": "#0E0E10",
-    "rule": "#35353B",
-    "float_border": "#45454E",
-    "line_field": "#404048",
-    "page_edge": "#45454E",
+    "divider": "#101011",
+    "rule": "#38383B",
+    "float_border": "#4B4B50",
+    "line_field": "#3D3D41",
+    "page_edge": "#4B4B50",
     "control": "#7E7E8A",
     # Text.
-    "text": "#EDEDF0",
-    "text2": "#B9B9C3",
-    "text3": "#A8A8B3",
+    "text": "#F5F5F7",
+    "text2": "#BDBDC4",
+    "text3": "#A6A6AE",
     "disabled": "#73737E",
     # Accent: filled for the main action, soft for what is chosen.
     "accent": "#FF5C4D",
@@ -52,6 +53,8 @@ COLORS = {
     "error": "#FF7F9C",
     "error_bg": "#46212C",
     "info": "#8DB9FF",
+    # A switch that is on, as in iOS.
+    "switch_on": "#32C75A",
 }
 
 

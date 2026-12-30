@@ -137,7 +137,7 @@ class PageThumbnail(QLabel):
             veil.setAlphaF(self._cover)
             painter.setPen(Qt.NoPen)
             painter.setBrush(veil)
-            painter.drawRoundedRect(area, 4, 4)
+            painter.drawRoundedRect(area, 6, 6)
         if self._light and not self.current:
             # The page comes a little closer, inside its own frame.
             shape = QPainterPath()
@@ -152,12 +152,12 @@ class PageThumbnail(QLabel):
             painter.restore()
         if self.current:
             painter.setPen(QPen(QColor(color("accent")), 2))
-            painter.drawRoundedRect(area.adjusted(1, 1, -1, -1), 4, 4)
+            painter.drawRoundedRect(area.adjusted(1, 1, -1, -1), 6, 6)
         else:
             # Dimmed, so the page being edited stands out in the column.
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(0, 0, 0, 70 - int(55 * self._light)))
-            painter.drawRoundedRect(area, 4, 4)
+            painter.drawRoundedRect(area, 6, 6)
 
 
 class ImageListItem(QWidget):

@@ -15,6 +15,13 @@ from PySide6.QtCore import QEasingCurve, QObject, QVariantAnimation
 from PySide6.QtWidgets import QApplication, QScrollBar, QWidget
 
 UNLIMITED = 16777215  # QWIDGETSIZE_MAX
+
+
+def spring(bounce: float = 1.1) -> QEasingCurve:
+    """Arrives a little past its place and settles, like the controls of macOS and iOS."""
+    curve = QEasingCurve(QEasingCurve.OutBack)
+    curve.setOvershoot(bounce)
+    return curve
 _low_resources = False
 
 
@@ -48,7 +55,7 @@ def motion_enabled() -> bool:
 def animate(
     owner: QObject, key: str, start: float, end: float, duration: int,
     apply: Callable[[float], None], finished: Callable[[], None] | None = None,
-    curve: QEasingCurve.Type = QEasingCurve.OutCubic,
+    curve: QEasingCurve.Type | QEasingCurve = QEasingCurve.OutCubic,
 ) -> None:
     """Drive ``apply`` from start to end, replacing the animation with that key."""
     running: dict[str, QVariantAnimation] = owner.__dict__.setdefault("_motions", {})

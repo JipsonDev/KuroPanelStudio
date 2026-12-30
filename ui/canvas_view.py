@@ -4516,6 +4516,12 @@ class CanvasShell(QFrame):
         header.setContentsMargins(8, 4, 8, 12)
         pill = QFrame()
         pill.setObjectName("CanvasPill")
+        # It floats over the table, as the bars of macOS do; small enough to cost nothing.
+        shade = QGraphicsDropShadowEffect(pill)
+        shade.setBlurRadius(24)
+        shade.setOffset(0, 6)
+        shade.setColor(QColor(0, 0, 0, 120))
+        pill.setGraphicsEffect(shade)
         controls = QHBoxLayout(pill)
         controls.setContentsMargins(6, 0, 6, 0)
         controls.setSpacing(6)

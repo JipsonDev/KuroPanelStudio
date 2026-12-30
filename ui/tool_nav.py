@@ -9,7 +9,8 @@ class ToolNav(SegmentedTrack):
     tool_changed = Signal(str)
 
     track, thumb = "bg2", "selected"
-    radius, inset = 0, -8
+    radius, inset = 0, -10
+    lifted = False
 
     # Pages are always in view beside this column and settings live in the
     # header, so only what changes the right panel is a destination.

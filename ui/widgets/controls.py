@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
     QAbstractSpinBox, QCheckBox, QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton,
     QSizePolicy, QSlider, QStyle, QStyleOptionSlider, QToolButton, QVBoxLayout, QWidget,
 )
-from ui.motion import animate, motion_enabled, reveal
+from ui.motion import animate, motion_enabled, reveal, spring
 from ui.theme import color
 from ui.widgets.icons import icon, spaced
 
@@ -37,7 +37,7 @@ class ButtonFeedback:
 
     _hover = 0.0
     _ring = False
-    _radius = 6
+    _radius = 8
     _ripple = 0.0
     _touch = QPointF()
     _ripples = True
@@ -67,11 +67,11 @@ class ButtonFeedback:
     def mousePressEvent(self, event) -> None:
         if self._ripples and event.button() == Qt.LeftButton and self.isEnabled():
             self._touch = event.position()
-            animate(self, "ripple", 1.0, 0.0, 320, self._set_ripple)
+            animate(self, "ripple", 1.0, 0.0, 380, self._set_ripple, curve=QEasingCurve.InOutSine)
         super().mousePressEvent(event)
 
     def _set_ripple(self, value: float) -> None:
-        """A wave from the point that was pressed; 1 is its start and 0 its end."""
+        """The light a press leaves, fading as in iOS; 1 is its start and 0 its end."""
         self._ripple = value
         self.update()
 
@@ -79,7 +79,7 @@ class ButtonFeedback:
         """The same wave for a shortcut: the key answers on its button."""
         if self.isVisible():
             self._touch = QPointF(self.rect().center())
-            animate(self, "ripple", 1.0, 0.0, 220, self._set_ripple)
+            animate(self, "ripple", 1.0, 0.0, 280, self._set_ripple, curve=QEasingCurve.InOutSine)
 
     def focusInEvent(self, event) -> None:
         if event.reason() not in _RETURNING_FOCUS:
@@ -108,9 +108,9 @@ class ButtonFeedback:
             painter.save()
             painter.setClipPath(shape)
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(255, 255, 255, int(90 * self._ripple)))
-            reach = 6 + area.width() * (1.0 - self._ripple)
-            painter.drawEllipse(self._touch, reach, reach)
+            # The whole button lights and lets go: no wave travelling from the pointer.
+            painter.setBrush(QColor(255, 255, 255, int(46 * self._ripple)))
+            painter.drawRect(area)
             painter.restore()
         if ring:
             painter.setBrush(Qt.NoBrush)
@@ -719,7 +719,8 @@ class SegmentedTrack(QWidget):
     """Track of a segmented control: a thumb slides under the chosen button."""
 
     track, thumb = "bg0", "bg4"
-    radius, inset = 6, 2
+    radius, inset = 9, 2
+    lifted = True  # the thumb of a segmented control has a soft shadow under it
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -748,7 +749,7 @@ class SegmentedTrack(QWidget):
             )
             self.update()
 
-        animate(self, "thumb", 0.0 if origin != target else 1.0, 1.0, 140, draw)
+        animate(self, "thumb", 0.0 if origin != target else 1.0, 1.0, 260, draw, curve=spring(0.9))
 
     def event(self, event) -> bool:
         handled = super().event(event)
@@ -765,8 +766,16 @@ class SegmentedTrack(QWidget):
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(color(self.track)))
         painter.drawRoundedRect(QRectF(self.rect()), self.radius, self.radius)
+        corner = self.radius - self.inset
+        if self.lifted and self._thumb.isValid():
+            painter.setBrush(QColor(0, 0, 0, 60))
+            painter.drawRoundedRect(self._thumb.translated(0, 1).adjusted(-0.5, 0, 0.5, 0.5), corner, corner)
         painter.setBrush(QColor(color(self.thumb)))
-        painter.drawRoundedRect(self._thumb, self.radius - self.inset, self.radius - self.inset)
+        painter.drawRoundedRect(self._thumb, corner, corner)
+        if self.lifted and self._thumb.isValid():
+            painter.setBrush(Qt.NoBrush)
+            painter.setPen(QPen(QColor(255, 255, 255, 22), 1))
+            painter.drawRoundedRect(self._thumb.adjusted(0.5, 0.5, -0.5, -0.5), corner, corner)
 
 
 class SegmentedChoice(SegmentedTrack):
@@ -830,10 +839,11 @@ class Switch(QCheckBox):
             self.update()
 
         target = 1.0 if on else 0.0
-        animate(self, "knob", self._position if self.isVisible() else target, target, 120, draw)
+        animate(self, "knob", self._position if self.isVisible() else target, target, 240, draw,
+                curve=spring(1.4))
 
     def sizeHint(self) -> QSize:
-        return QSize(self.fontMetrics().horizontalAdvance(self.text()) + 48, 28)
+        return QSize(self.fontMetrics().horizontalAdvance(self.text()) + 52, 28)
 
     def minimumSizeHint(self) -> QSize:
         return QSize(80, 28)
@@ -850,18 +860,22 @@ class Switch(QCheckBox):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(QColor(color("text" if self.isEnabled() else "disabled")))
-        room = self.width() - 44
+        room = self.width() - 48
         painter.drawText(QRectF(0, 0, room, self.height()), int(Qt.AlignVCenter | Qt.AlignLeft),
                          self.fontMetrics().elidedText(self.text(), Qt.ElideRight, room))
-        _draw_switch(painter, self.width() - 32, (self.height() - 18) / 2, self._position, self.isEnabled(),
-                     self._ring and self.hasFocus())
+        _draw_switch(painter, self.width() - 36, (self.height() - 22) / 2, self._position, self.isEnabled(),
+                     self._ring and self.hasFocus(), self.isDown())
         painter.end()
 
 
-def _draw_switch(painter: QPainter, x: float, y: float, step: float, enabled: bool, ring: bool) -> None:
-    off, on = QColor(color("control")), QColor(color("accent"))
+def _draw_switch(
+    painter: QPainter, x: float, y: float, step: float, enabled: bool, ring: bool, held: bool = False,
+) -> None:
+    """The switch of iOS: green when on, a white knob that stretches while held."""
+    off, on = QColor(color("bg5")), QColor(color("switch_on"))
+    blend = max(0.0, min(1.0, step))  # the spring goes past the ends; the colour does not
     track = QColor.fromRgbF(*(
-        low + (high - low) * step for low, high in zip(off.getRgbF()[:3], on.getRgbF()[:3])
+        low + (high - low) * blend for low, high in zip(off.getRgbF()[:3], on.getRgbF()[:3])
     ))
     knob = QColor("#FFFFFF")
     if not enabled:
@@ -869,13 +883,17 @@ def _draw_switch(painter: QPainter, x: float, y: float, step: float, enabled: bo
         knob.setAlpha(150)
     painter.setPen(Qt.NoPen)
     painter.setBrush(track)
-    painter.drawRoundedRect(QRectF(x, y + 1, 32, 16), 8, 8)
+    painter.drawRoundedRect(QRectF(x, y + 1, 36, 20), 10, 10)
+    width = 20.0 if held and enabled else 16.0
+    left = x + 2 + (32 - width) * max(-0.06, min(1.06, step))
+    painter.setBrush(QColor(0, 0, 0, 50))
+    painter.drawRoundedRect(QRectF(left, y + 4, width, 16), 8, 8)
     painter.setBrush(knob)
-    painter.drawEllipse(QRectF(x + 3 + 14 * step, y + 3, 12, 12))
+    painter.drawRoundedRect(QRectF(left, y + 3, width, 16), 8, 8)
     if ring:
         painter.setPen(QPen(QColor(color("text")), 1.5))
         painter.setBrush(Qt.NoBrush)
-        painter.drawRoundedRect(QRectF(x + 1, y + 1, 30, 16), 8, 8)
+        painter.drawRoundedRect(QRectF(x - 1.5, y - 0.5, 39, 23), 11.5, 11.5)
 
 
 class SmoothProgressBar(QProgressBar):
@@ -1114,4 +1132,4 @@ class ToastNotification(QFrame):
 
     def enter(self) -> None:
         """Rise into place; the layout may move it meanwhile."""
-        animate(self, "enter", 12.0, 0.0, 160, self._shift)
+        animate(self, "enter", 16.0, 0.0, 320, self._shift, curve=spring(1.3))
