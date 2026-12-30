@@ -39,10 +39,11 @@ QLabel { background: transparent; }
 QLabel:disabled, QCheckBox:disabled, QRadioButton:disabled { color: @disabled; }
 QLabel#BrandTitle { font-size: 15px; font-weight: 600; }
 QLabel#BrandCaption, QLabel#Muted, QLabel#Caption, QLabel#FieldLabel, QLabel#PageMeta { color: @text2; }
-QLabel#SectionTitle { color: @text2; font-size: 12px; font-weight: 600; }
+QLabel#SectionTitle { color: @text3; font-size: 11px; font-weight: 600; }
 QLabel#PagesHeading { font-weight: 600; }
 QLabel#WorkflowHeading, QLabel#ProjectSummaryTitle { font-size: 15px; font-weight: 600; }
-QLabel#DialogTitle, QLabel#WelcomeTitle { font-size: 24px; font-weight: 600; }
+QLabel#DialogTitle { font-size: 24px; font-weight: 600; }
+QLabel#WelcomeTitle { font-size: 28px; font-weight: 700; }
 QLabel#ProjectFonts, QLabel#LayerOpacity { color: @text2; font-size: 12px; }
 QLabel#WarningText { color: @warning; }
 QLabel#StatusLabel { color: @text2; }
@@ -66,7 +67,8 @@ ModernButton#Primary:hover, ModernButton#Primary:focus { background: @accent; }
 QPushButton#Primary:pressed { background: @accent_press; }
 QDialog QPushButton#Primary:focus { border: 2px solid @text; }
 QPushButton#Primary:disabled { background: @bg4; color: @disabled; }
-QPushButton#Accent { color: @accent_text; font-weight: 600; min-height: 22px; }
+QPushButton#Accent { background: rgba(255, 92, 77, 40); color: @accent_text; font-weight: 600; min-height: 22px; }
+QPushButton#Accent:hover { background: rgba(255, 92, 77, 62); }
 QPushButton#Accent:disabled { color: @disabled; }
 QPushButton#ToastAction { background: transparent; border: 0; padding: 0; color: @accent_text; font-weight: 600; min-height: 22px; }
 ModernButton#ToastAction:hover { background: transparent; text-decoration: underline; }
@@ -121,7 +123,7 @@ QPushButton#Swatch:hover { border-color: @control; }
 
 /* Disclosure rows: a line, the name at the left and a chevron at the right */
 QWidget#CollapsibleSection, QFrame#ActionCard { background: transparent; border: 0; border-top: 1px solid @rule; }
-QPushButton#DisclosureHeader, QPushButton#DisclosureHeader:checked, QPushButton#DisclosureHeader:pressed { background: transparent; border: 0; border-radius: 6px; padding: 0; text-align: left; font-weight: 600; min-height: 36px; color: @text; }
+QPushButton#DisclosureHeader, QPushButton#DisclosureHeader:checked, QPushButton#DisclosureHeader:pressed { background: transparent; border: 0; border-radius: 6px; padding: 0; text-align: left; font-weight: 500; min-height: 36px; color: @text; }
 QFrame#DisclosureBody, QFrame#ActionCardBody { background: transparent; border: 0; }
 QFrame#ActionCardHeader { background: transparent; border: 0; }
 QPushButton#ActionCardButton, QPushButton#ActionCardButton:checked, QPushButton#ActionCardButton:hover { color: @text; background: transparent; border: 1px solid transparent; border-radius: 4px; font-weight: 600; text-align: left; padding: 0; margin-left: -1px; min-height: 18px; }
@@ -207,9 +209,9 @@ QFrame#LearnedRow QPushButton, QFrame#TranslationQueueCard QPushButton { backgro
 QFrame#LearnedRow QPushButton#Primary { background: @accent; }
 QLabel#CardTitle { font-weight: 600; }
 /* A line of the script: flat, and the translation only looks like a field in use */
-QFrame#DialogueScriptCard { background: transparent; border: 0; border-left: 3px solid transparent; border-bottom: 1px solid @rule; }
+QFrame#DialogueScriptCard { background: transparent; border: 0; border-bottom: 1px solid @rule; }
 QFrame#DialogueScriptCard:hover { background: @bg3; }
-QFrame#DialogueScriptCard[active="true"] { background: @selected; border-left-color: @accent; }
+QFrame#DialogueScriptCard[active="true"] { background: @selected; }
 QPlainTextEdit#ScriptEditorText { background: transparent; border-color: transparent; padding: 3px 5px; }
 QPlainTextEdit#ScriptEditorText:hover { border-color: @line_field; background: @bg0; }
 QPlainTextEdit#ScriptEditorText:focus { border-color: @accent; background: @bg0; }
@@ -264,7 +266,7 @@ QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QToolButton#RecentRemove { background: rgba(0, 0, 0, 170); border: none; border-radius: 11px; padding: 0; }
 QToolButton#RecentRemove:hover { background: @error; }
-QLabel#KeyCap { background: @bg3; border: 1px solid @float_border; border-bottom-width: 2px; border-radius: 6px; color: @text; font-size: 11px; font-weight: 600; padding: 1px 7px; min-width: 12px; }
+QLabel#KeyCap { background: rgba(255, 255, 255, 20); border: 0; border-radius: 5px; color: @text2; font-size: 11px; font-weight: 500; padding: 2px 7px; min-width: 12px; }
 QFrame#ShortcutRow { border-radius: 8px; }
 QFrame#ShortcutRow:hover { background: @bg3; }
 QScrollArea#ShortcutsScroll, QWidget#ShortcutsBody { background: transparent; }
@@ -273,3 +275,14 @@ QFrame#TaskProgress[state="error"] { background: @error_bg; }
 QFrame#TaskProgress[state="error"] QPushButton:hover { background: rgba(255, 255, 255, 28); }
 QLabel#ScriptBadge[pending="true"] { color: @warning; }
 QLabel#CanvasPeek { background: rgba(0, 0, 0, 190); color: @text; border-radius: 12px; padding: 4px 12px; font-size: 12px; font-weight: 600; }
+/* Focus as in macOS: a soft ring of the accent, and nothing moves */
+QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border: 2px solid rgba(255, 92, 77, 160); padding: 3px 8px; }
+QSpinBox:focus, QDoubleSpinBox:focus { padding-right: 19px; }
+QComboBox QLineEdit:focus, QPlainTextEdit#ScriptEditorText:focus { border-width: 1px; }
+/* A list of choices is a pop-up button, not a field */
+QComboBox:!editable { background: @bg3; border-color: transparent; }
+QComboBox:!editable:hover { background: @bg4; border-color: transparent; }
+QComboBox:!editable:focus { border-color: rgba(255, 92, 77, 160); }
+QComboBox:!editable:disabled { background: @bg1; }
+/* Small sliders of a row stay neutral: the accent is for the main one */
+QFrame#ImageLayerRow QSlider::sub-page:horizontal { background: rgba(255, 255, 255, 140); }

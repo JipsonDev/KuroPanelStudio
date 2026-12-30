@@ -8,7 +8,7 @@ from ui.widgets.controls import NavButton, SegmentedTrack
 class ToolNav(SegmentedTrack):
     tool_changed = Signal(str)
 
-    track, thumb = "bg2", "selected"
+    track, thumb = "bg2", "bg4"
     radius, inset = 0, -10
     lifted = False
 

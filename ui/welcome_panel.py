@@ -10,7 +10,7 @@ from ui.widgets.icons import icon
 
 
 class DropZone(QFrame):
-    """Dashed outline that turns blue while a folder is held over it."""
+    """A quiet card, as an empty state of macOS; its edge lights while a folder is held over it."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -27,20 +27,18 @@ class DropZone(QFrame):
         super().paintEvent(event)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        cold, hot = QColor(color("page_edge")), QColor(color("accent"))
+        cold, hot = QColor(color("rule")), QColor(color("accent"))
         line = QColor.fromRgbF(*(
             low + (high - low) * self._heat for low, high in zip(cold.getRgbF()[:3], hot.getRgbF()[:3])
         ))
-        cold_fill, hot_fill = QColor(color("bg2")), QColor(color("selected"))
+        cold_fill, hot_fill = QColor(color("bg1")), QColor(color("selected"))
         fill = QColor.fromRgbF(*(
             low + (high - low) * self._heat
             for low, high in zip(cold_fill.getRgbF()[:3], hot_fill.getRgbF()[:3])
         ))
-        pen = QPen(line, 1.2 + 0.8 * self._heat, Qt.CustomDashLine)
-        pen.setDashPattern([5, 4])
-        painter.setPen(pen)
+        painter.setPen(QPen(line, 1.0 + 1.0 * self._heat))
         painter.setBrush(fill)
-        painter.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 14, 14)
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 16, 16)
 
 
 class RecentCard(QAbstractButton):
@@ -80,7 +78,7 @@ class RecentCard(QAbstractButton):
     def arrive(self, delay: int) -> None:
         """Cards come in one after another the first time they are shown."""
         self._arrival = 0.0
-        animate(self, "arrive", -delay / 260.0, 1.0, 260 + delay, self._set_arrival, curve=spring(1.2))
+        animate(self, "arrive", -delay / 260.0, 1.0, 260 + delay, self._set_arrival, curve=spring())
 
     def _set_arrival(self, value: float) -> None:
         self._arrival = max(0.0, value)  # past 1 the card is a touch above its place

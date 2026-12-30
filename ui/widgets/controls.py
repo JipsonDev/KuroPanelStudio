@@ -67,11 +67,11 @@ class ButtonFeedback:
     def mousePressEvent(self, event) -> None:
         if self._ripples and event.button() == Qt.LeftButton and self.isEnabled():
             self._touch = event.position()
-            animate(self, "ripple", 1.0, 0.0, 380, self._set_ripple, curve=QEasingCurve.InOutSine)
+            animate(self, "ripple", 1.0, 0.0, 220, self._set_ripple)
         super().mousePressEvent(event)
 
     def _set_ripple(self, value: float) -> None:
-        """The light a press leaves, fading as in iOS; 1 is its start and 0 its end."""
+        """The dimming a press leaves, let go of as in iOS; 1 is its start and 0 its end."""
         self._ripple = value
         self.update()
 
@@ -79,7 +79,7 @@ class ButtonFeedback:
         """The same wave for a shortcut: the key answers on its button."""
         if self.isVisible():
             self._touch = QPointF(self.rect().center())
-            animate(self, "ripple", 1.0, 0.0, 280, self._set_ripple, curve=QEasingCurve.InOutSine)
+            animate(self, "ripple", 1.0, 0.0, 220, self._set_ripple)
 
     def focusInEvent(self, event) -> None:
         if event.reason() not in _RETURNING_FOCUS:
@@ -108,8 +108,8 @@ class ButtonFeedback:
             painter.save()
             painter.setClipPath(shape)
             painter.setPen(Qt.NoPen)
-            # The whole button lights and lets go: no wave travelling from the pointer.
-            painter.setBrush(QColor(255, 255, 255, int(46 * self._ripple)))
+            # The whole button dims and lets go: no wave travelling from the pointer.
+            painter.setBrush(QColor(0, 0, 0, int(46 * self._ripple)))
             painter.drawRect(area)
             painter.restore()
         if ring:
@@ -590,8 +590,8 @@ class NavButton(SpacedIcon, ButtonFeedback, QToolButton):
         self.setChecked(active)
         self.setIcon(icon(self.icon_name, color("accent_text" if active else "text2"), 20))
         if chosen and self.isVisible():
-            # The icon jumps into place, a little past its size.
-            animate(self, "pop", 13.0, 20.0, 260, self._size_icon, curve=QEasingCurve.OutBack)
+            # The icon grows into place, without going past its size.
+            animate(self, "pop", 17.0, 20.0, 200, self._size_icon)
 
     def _size_icon(self, value: float) -> None:
         self._glyph_size = round(value)
@@ -661,6 +661,7 @@ class LiveButton(ModernButton):
     def __init__(self, text: str, icon_name: str, parent: QWidget | None = None) -> None:
         super().__init__(text, "", parent, icon_name)
         self._state = "idle"
+        self._rest_icon: QIcon | None = None
         self._breath = 0.0
         self._beat = QTimer(self)
         self._beat.setInterval(1600)
@@ -675,6 +676,9 @@ class LiveButton(ModernButton):
         self._state = state
         self.setProperty("live", state)
         restyle(self)
+        if self._rest_icon is None:
+            self._rest_icon = self.icon()
+        self.setIcon(self._rest_icon if state == "idle" else self._dot_icon(state))
         if state == "idle" or not motion_enabled():
             self._beat.stop()
             animate(self, "breath", 0.0, 0.0, 0, self._set_breath)
@@ -682,6 +686,19 @@ class LiveButton(ModernButton):
             self._breathe()
             self._beat.start()
         self.update()
+
+    @staticmethod
+    def _dot_icon(state: str) -> QIcon:
+        """The dot takes the place of the icon, in line with the word."""
+        picture = QPixmap(32, 32)
+        picture.fill(Qt.transparent)
+        painter = QPainter(picture)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(color("success" if state == "live" else "warning")))
+        painter.drawEllipse(QPointF(16, 16), 7, 7)
+        painter.end()
+        return QIcon(picture)
 
     def _breathe(self) -> None:
         if self.isVisible():
@@ -701,18 +718,15 @@ class LiveButton(ModernButton):
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        tint = QColor(color("success" if self._state == "live" else "warning"))
-        centre = QPointF(self.width() - 8.0, 8.0)
-        if self._breath:
-            ring = QColor(tint)
-            ring.setAlphaF(0.45 * self._breath)
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(ring)
-            reach = 3.0 + 4.0 * (1.0 - self._breath)
-            painter.drawEllipse(centre, reach, reach)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(tint)
-        painter.drawEllipse(centre, 3.0, 3.0)
+        if not self._breath:
+            return
+        # A ring opens around the dot each time it breathes.
+        ring = QColor(color("success" if self._state == "live" else "warning"))
+        ring.setAlphaF(0.5 * self._breath)
+        painter.setPen(QPen(ring, 1.4))
+        painter.setBrush(Qt.NoBrush)
+        reach = 4.0 + 4.0 * (1.0 - self._breath)
+        painter.drawEllipse(QPointF(17.0, self.height() / 2.0), reach, reach)
 
 
 class SegmentedTrack(QWidget):
@@ -749,7 +763,7 @@ class SegmentedTrack(QWidget):
             )
             self.update()
 
-        animate(self, "thumb", 0.0 if origin != target else 1.0, 1.0, 260, draw, curve=spring(0.9))
+        animate(self, "thumb", 0.0 if origin != target else 1.0, 1.0, 280, draw, curve=spring())
 
     def event(self, event) -> bool:
         handled = super().event(event)
@@ -839,8 +853,8 @@ class Switch(QCheckBox):
             self.update()
 
         target = 1.0 if on else 0.0
-        animate(self, "knob", self._position if self.isVisible() else target, target, 240, draw,
-                curve=spring(1.4))
+        animate(self, "knob", self._position if self.isVisible() else target, target, 220, draw,
+                curve=spring())
 
     def sizeHint(self) -> QSize:
         return QSize(self.fontMetrics().horizontalAdvance(self.text()) + 52, 28)
@@ -1132,4 +1146,4 @@ class ToastNotification(QFrame):
 
     def enter(self) -> None:
         """Rise into place; the layout may move it meanwhile."""
-        animate(self, "enter", 16.0, 0.0, 320, self._shift, curve=spring(1.3))
+        animate(self, "enter", 16.0, 0.0, 320, self._shift, curve=spring())

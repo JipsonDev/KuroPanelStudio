@@ -25,11 +25,11 @@ COLORS = {
     "bg3": "#2F2F32",
     "bg4": "#3A3A3D",
     "bg5": "#48484C",
-    "selected": "#432825",
+    "selected": "#59312F",
     # Lines: dividers are the gaps between panels, a field has its own line, and
     # what is small and has to be found (a box to tick) uses the control line.
     "divider": "#101011",
-    "rule": "#38383B",
+    "rule": "#303033",
     "float_border": "#4B4B50",
     "line_field": "#3D3D41",
     "page_edge": "#4B4B50",

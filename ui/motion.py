@@ -11,16 +11,20 @@ import sys
 from contextlib import contextmanager
 from typing import Callable
 
-from PySide6.QtCore import QEasingCurve, QObject, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QObject, QPointF, QVariantAnimation
 from PySide6.QtWidgets import QApplication, QScrollBar, QWidget
 
 UNLIMITED = 16777215  # QWIDGETSIZE_MAX
 
 
-def spring(bounce: float = 1.1) -> QEasingCurve:
-    """Arrives a little past its place and settles, like the controls of macOS and iOS."""
-    curve = QEasingCurve(QEasingCurve.OutBack)
-    curve.setOvershoot(bounce)
+def spring(_bounce: float = 0.0) -> QEasingCurve:
+    """The curve of iOS and macOS: leaves at once and takes its time to settle.
+
+    It is the cubic (0.32, 0.72, 0, 1) their sheets and controls use; nothing
+    goes past its place.
+    """
+    curve = QEasingCurve(QEasingCurve.BezierSpline)
+    curve.addCubicBezierSegment(QPointF(0.32, 0.72), QPointF(0.0, 1.0), QPointF(1.0, 1.0))
     return curve
 _low_resources = False
 
