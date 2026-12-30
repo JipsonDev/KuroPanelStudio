@@ -97,7 +97,7 @@ QToolButton#LayerMore::menu-indicator, QToolButton#StatusDetails::menu-indicator
 /* Tools at the left: the moving pill is painted by ToolNav */
 QToolButton#NavButton { background: transparent; border: 0; border-radius: 10px; color: @text2; font-size: 12px; padding: 4px 0; }
 QToolButton#NavButton:hover { color: @text; }
-QToolButton#NavButton:checked { color: @accent_text; font-weight: 600; }
+QToolButton#NavButton:checked { color: @accent_text; font-weight: 500; }
 
 /* Segmented modes and tabs */
 QToolButton#AIMode { background: transparent; border: 1px solid transparent; border-radius: 7px; color: @text2; padding: 4px; }
@@ -126,7 +126,7 @@ QWidget#CollapsibleSection, QFrame#ActionCard { background: transparent; border:
 QPushButton#DisclosureHeader, QPushButton#DisclosureHeader:checked, QPushButton#DisclosureHeader:pressed { background: transparent; border: 0; border-radius: 6px; padding: 0; text-align: left; font-weight: 500; min-height: 36px; color: @text; }
 QFrame#DisclosureBody, QFrame#ActionCardBody { background: transparent; border: 0; }
 QFrame#ActionCardHeader { background: transparent; border: 0; }
-QPushButton#ActionCardButton, QPushButton#ActionCardButton:checked, QPushButton#ActionCardButton:hover { color: @text; background: transparent; border: 1px solid transparent; border-radius: 4px; font-weight: 600; text-align: left; padding: 0; margin-left: -1px; min-height: 18px; }
+QPushButton#ActionCardButton, QPushButton#ActionCardButton:checked, QPushButton#ActionCardButton:hover { color: @text; background: transparent; border: 1px solid transparent; border-radius: 4px; font-weight: 500; text-align: left; padding: 0; margin-left: -1px; min-height: 18px; }
 QPushButton#ActionCardButton:focus { border-color: @accent; }
 QLabel#ActionCardValue { color: @text2; }
 
@@ -276,7 +276,7 @@ QFrame#TaskProgress[state="error"] QPushButton:hover { background: rgba(255, 255
 QLabel#ScriptBadge[pending="true"] { color: @warning; }
 QLabel#CanvasPeek { background: rgba(0, 0, 0, 190); color: @text; border-radius: 12px; padding: 4px 12px; font-size: 12px; font-weight: 600; }
 /* Focus as in macOS: a soft ring of the accent, and nothing moves */
-QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border: 2px solid rgba(255, 92, 77, 160); padding: 3px 8px; }
+QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border: 2px solid @focus_ring; padding: 3px 8px; }
 QSpinBox:focus, QDoubleSpinBox:focus { padding-right: 19px; }
 QComboBox QLineEdit:focus, QPlainTextEdit#ScriptEditorText:focus { border-width: 1px; }
 /* A list of choices is a pop-up button, not a field */

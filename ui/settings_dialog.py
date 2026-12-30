@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
                                QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QTabWidget,
                                QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget)
+from ui.widgets.controls import Switch
 from ui.profile_settings import ProfileSettingsWidget
 from core.performance_manager import resource_policy
 from core.ocr_manager import (OCRManager, OCRConfigurationError, ALIBABA_COMPATIBLE_URL,
@@ -20,7 +21,7 @@ class SettingsDialog(QDialog):
                  learning=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Configuración")
-        self.setMinimumSize(944, 580)
+        self.setMinimumSize(976, 580)
         columns = QHBoxLayout(self)
         columns.setContentsMargins(0, 0, 0, 0)
         columns.setSpacing(0)
@@ -52,7 +53,7 @@ class SettingsDialog(QDialog):
         interface_hint = QLabel("Cambia los menús y controles de KuroPanel Studio. No modifica los idiomas de OCR ni de traducción.")
         interface_hint.setWordWrap(True); interface_hint.setObjectName("Muted")
         interface_form.addRow(interface_hint)
-        self.auto_check_updates = QCheckBox("Buscar actualizaciones automáticamente al iniciar")
+        self.auto_check_updates = Switch("Buscar actualizaciones automáticamente al iniciar")
         self.auto_check_updates.setChecked(bool(settings.get("general", {}).get("auto_check_updates", True)))
         interface_form.addRow(self.auto_check_updates)
         tabs.addTab(interface, "Interfaz")
@@ -72,7 +73,7 @@ class SettingsDialog(QDialog):
             )
             form.addRow(f"{name} API key", field)
             self.key_fields[name] = field
-        self.show_keys = QCheckBox("Mostrar claves")
+        self.show_keys = Switch("Mostrar claves")
         self.show_keys.toggled.connect(self._set_keys_visible)
         form.addRow("", self.show_keys)
         note = QLabel(
@@ -137,7 +138,7 @@ class SettingsDialog(QDialog):
         self.autosave_interval = QComboBox(); self.autosave_interval.addItems(["1", "2", "5", "10"])
         self.autosave_interval.setCurrentText(str(settings.get("general", {}).get("autosave_minutes", 2)))
         recovery_form.addRow("Autoguardado (minutos)", self.autosave_interval)
-        self.psd_auto_sync = QCheckBox("Recargar PSD automáticamente al guardarlo en Photoshop")
+        self.psd_auto_sync = Switch("Recargar PSD automáticamente al guardarlo en Photoshop")
         self.psd_auto_sync.setChecked(bool(settings.get("general", {}).get("psd_auto_sync", True)))
         self.psd_auto_sync.setToolTip(
             "Conserva el zoom, las cajas y los ajustes de capa al detectar Ctrl+S en Photoshop"

@@ -44,6 +44,8 @@ COLORS = {
     "accent_hover": "#FF7668",
     "accent_press": "#E24B3D",
     "accent_text": "#FF9084",
+    # The focus ring: the accent at two thirds over a field, opaque so its corners join.
+    "focus_ring": "#AD473E",
     "on_accent": "#1B0503",
     # States. The error is pinker than the accent and always carries text.
     "success": "#5BD19A",

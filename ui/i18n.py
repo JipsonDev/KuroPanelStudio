@@ -1193,7 +1193,7 @@ PATTERNS = (
      r"\1 page(s) cleaned · \2 already were · \3 locked"),
     (r"^Página (\d+) · caja (\S+) · (\d+) de (\d+)$", r"Page \1 · box \2 · \3 of \4"),
     (r"^Reemplazado en la caja (\S+)$", r"Replaced in box \1"),
-    (r"^(\d+) diálogos · (\d+) sin traducir$", r"\1 dialogues · \2 untranslated"),
+    (r"^(\d+) · (\d+) sin traducir$", r"\1 · \2 untranslated"),
     (r"^(\d+) reemplazo\(s\) hecho\(s\)\.$", r"\1 replacements made."),
     (r"^Reemplazado en la caja (\d+)$", r"Replaced in box \1"),
     (r"^Encontrado en la caja (\d+)$", r"Found in box \1"),

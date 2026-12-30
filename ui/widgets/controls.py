@@ -588,7 +588,7 @@ class NavButton(SpacedIcon, ButtonFeedback, QToolButton):
     def set_active(self, active: bool) -> None:
         chosen = active and not self.isChecked()
         self.setChecked(active)
-        self.setIcon(icon(self.icon_name, color("accent_text" if active else "text2"), 20))
+        self.setIcon(icon(self.icon_name, color("accent_text" if active else "text2"), 20, bold=active))
         if chosen and self.isVisible():
             # The icon grows into place, without going past its size.
             animate(self, "pop", 17.0, 20.0, 200, self._size_icon)

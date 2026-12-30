@@ -544,7 +544,7 @@ class ScriptPanel(QScrollArea):
             if card is not None:
                 card.set_pending(pending)
         self.stats_label.setText(
-            f"{len(self._regions)} diálogos" + (f" · {missing} sin traducir" if missing else ""))
+            f"{len(self._regions)} · {missing} sin traducir" if missing else f"{len(self._regions)} diálogos")
 
     def select_region(self, region_id: str) -> None:
         """Highlight and scroll to the active region's card."""
