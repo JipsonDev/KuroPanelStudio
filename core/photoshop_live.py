@@ -104,7 +104,7 @@ _HISTORY = (
 )
 _FLAT = (
     "function kpFlat(d,p){var o=new TiffSaveOptions();o.layers=false;o.alphaChannels=false;"
-    "o.embedColorProfile=false;o.imageCompression=TIFFEncoding.NONE;"
+    "o.embedColorProfile=false;o.transparency=false;o.imageCompression=TIFFEncoding.NONE;"
     "d.saveAs(new File(p),o,true,Extension.LOWERCASE);}"
 )
 
@@ -169,6 +169,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::ASCII
 $script:app = $null
 $script:direct = $true
+$script:refused = $null
 function Connect-Photoshop {
     $names = @('Photoshop.Application')
     try {
@@ -179,13 +180,15 @@ function Connect-Photoshop {
     } catch {}
     foreach ($name in $names) {
         try { $found = New-Object -ComObject $name } catch { continue }
-        try { [void]$found.DoJavaScript('1'); $script:direct = $true }
-        catch {
+        try { [void]$found.DoJavaScript('1'); $script:direct = $true; return $found } catch {}
+        try {
             [void]$found.GetType().InvokeMember('DoJavaScript', [Reflection.BindingFlags]::InvokeMethod, $null, $found, @('1'))
             $script:direct = $false
-        }
-        return $found
+            return $found
+        } catch { $script:refused = $_ }
     }
+    # Installed but still starting answers «busy»: that is not «there is none».
+    if ($null -ne $script:refused) { throw $script:refused }
     throw 'KP_NO_PHOTOSHOP'
 }
 function Send-Line([string]$kind, [string]$text) {
@@ -215,8 +218,9 @@ while ($true) {
         $problem = $_.Exception
         while ($null -ne $problem.InnerException) { $problem = $problem.InnerException }
         $code = '{0:X8}' -f $problem.HResult
-        # The server went away (Photoshop was closed): connect again next time.
-        if ($code -in @('800706BA', '800706BE', '80010108', '80010007')) { $script:app = $null }
+        # Unless it is only busy, the connection is not trusted again: the next
+        # page that is sent connects anew. Nobody asks in between.
+        if ($code -notin @('80010001', '8001010A', '80010005')) { $script:app = $null }
         Send-Line 'err' ($code + '|' + $problem.Message)
     }
 }
@@ -318,8 +322,11 @@ class LiveLink:
 
     ``on_event(kind, key, payload)`` is called from that thread with
     «opened», «changed» (payload: the patches, all of them each time),
-    «ended» (payload: why) or «failed» (payload: the message).
+    «ended» (payload: why) or «failed» (payload: the message). The payload is
+    always ``(session, value)``, so an answer that arrives late is told apart.
     """
+
+    STARTING = 60.0  # how long Photoshop may take to start before giving up
 
     GLANCE = 0.2     # how often the cheap question is asked
     CERTAIN = 0.6    # how often the one that never misses an edit is asked
@@ -348,7 +355,8 @@ class LiveLink:
 
     def shutdown(self) -> None:
         self._orders.put(("quit",))
-        self._thread.join(timeout=3)
+        self._emit = lambda *_event: None  # nobody is listening any more
+        self._thread.join(timeout=1.5)
 
     # Everything below runs in the thread of the link.
 
@@ -386,14 +394,30 @@ class LiveLink:
         if key in self._pages:
             self._forget(key, "")
         page = _Page(key, session, self._folder / f"{session}.tif")
-        try:
-            page.document, page.revision = self._photoshop.open(image, page.flat)
-            page.base = read_flat(page.flat)
-        except (PhotoshopError, OSError, ValueError) as error:
-            self._emit("failed", key, str(error))
-            return
+        deadline = time.monotonic() + self.STARTING
+        again = True
+        while True:
+            try:
+                page.document, page.revision = self._photoshop.open(image, page.flat)
+                page.base = read_flat(page.flat)
+                break
+            except PhotoshopBusy as error:
+                # Still starting, or in the middle of something.
+                if time.monotonic() > deadline:
+                    self._emit("failed", key, (session, str(error)))
+                    return
+                time.sleep(0.5)
+            except PhotoshopGone as error:
+                # It was closed since the last page: connecting again starts it.
+                if not again:
+                    self._emit("failed", key, (session, str(error)))
+                    return
+                again = False
+            except (PhotoshopError, OSError, ValueError) as error:
+                self._emit("failed", key, (session, str(error)))
+                return
         self._pages[key] = page
-        self._emit("opened", key, session)
+        self._emit("opened", key, (session, ""))
 
     def _forget(self, key: str, reason: str) -> None:
         page = self._pages.pop(key, None)
@@ -403,7 +427,7 @@ class LiveLink:
             page.flat.unlink(missing_ok=True)
         except OSError:
             pass
-        self._emit("ended", key, reason)
+        self._emit("ended", key, (page.session, reason))
 
     def _look(self) -> None:
         now = time.monotonic()
@@ -432,4 +456,4 @@ class LiveLink:
                 except ValueError as error:
                     self._forget(key, str(error))
                     continue
-                self._emit("changed", key, patches)
+                self._emit("changed", key, (page.session, patches))

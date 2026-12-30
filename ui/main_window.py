@@ -144,8 +144,9 @@ class MainWindow(RegionNavigation, QMainWindow):
         app_data = Path(os.environ.get("LOCALAPPDATA", str(Path.cwd()))) / "ManhuaSuiteEditor"
         self.app_data = app_data
         self._shortcuts_dialog = None
-        # Pages being followed in Photoshop: key of the page -> session, "" while it opens.
+        # Pages being followed in Photoshop: key of the page -> session.
         self._photoshop_pages: dict[str, str] = {}
+        self._photoshop_opening: set[str] = set()  # sessions still on their way
         self._photoshop_link: photoshop_live.LiveLink | None = None
         self._aside_tasks: set = set()
         settings_path = app_data / "settings.json"
@@ -3887,6 +3888,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             return
         if self._undo_mask_step():
             return
+        self._flush_photoshop_history()
         if self._history_timer.isActive():
             self._history_timer.stop()
             self._commit_debounced_state()
@@ -3901,6 +3903,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         if self.current_task is not None:
             self._toast("Proceso en curso", "Espera a que termine la limpieza, OCR o traducción antes de rehacer.")
             return
+        self._flush_photoshop_history()
         if self._history_timer.isActive():
             self._history_timer.stop()
             self._commit_debounced_state()
@@ -4424,8 +4427,10 @@ class MainWindow(RegionNavigation, QMainWindow):
         styles = copy.deepcopy(self.page_styles.get(key, {}))
         styles.pop("watermark", None)
         clean = self.clean_results.get(key)
-        target = folder / f"{Path(page.name).stem} (KuroPanel {session[:4]}).png"
-        self._photoshop_pages[key] = ""
+        # «%» would be read as an escape by Photoshop when it opens the file.
+        target = folder / f"{Path(page.name).stem.replace('%', '_')} (KuroPanel {session[:4]}).png"
+        self._photoshop_pages[key] = session
+        self._photoshop_opening.add(session)
         self._sync_photoshop_button()
 
         def compose(_progress, _cancelled):
@@ -4436,7 +4441,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             return target
 
         def composed(image: Path) -> None:
-            if self._photoshop_pages.get(key) != "":
+            if self._photoshop_pages.get(key) != session:
                 return  # let go of while it was being prepared
             if self._photoshop_link is None:
                 photoshop, close = self._connect_photoshop(folder)
@@ -4445,46 +4450,60 @@ class MainWindow(RegionNavigation, QMainWindow):
                 )
             self._photoshop_link.follow(key, session, image)
 
-        self._run_aside(compose, composed, lambda message: self._photoshop_event("failed", key, message))
+        self._run_aside(
+            compose, composed, lambda message: self._photoshop_event("failed", key, (session, message)),
+        )
 
     def leave_photoshop(self, key: str | None = None) -> None:
         """Stop following a page; what came from Photoshop stays."""
         key = key or self._active_key()
         if key is None or key not in self._photoshop_pages:
             return
-        if self._photoshop_link is not None and self._photoshop_pages[key]:
+        session = self._photoshop_pages.pop(key)
+        if session in self._photoshop_opening:
+            self._photoshop_opening.discard(session)  # its «opened» will find nobody and leave
+        elif self._photoshop_link is not None:
             self._photoshop_link.leave(key)
-        else:
-            self._photoshop_pages.pop(key, None)
-            self._sync_photoshop_button()
+        self._flush_photoshop_history()
+        self._sync_photoshop_button()
+
+    def _flush_photoshop_history(self) -> None:
+        if self._photoshop_history.isActive():
+            self._photoshop_history.stop()
+            self._record_history()
 
     def _leave_photoshop_everywhere(self) -> None:
         for key in list(self._photoshop_pages):
             self.leave_photoshop(key)
-        self._photoshop_pages.clear()
-        self._sync_photoshop_button()
 
     def _sync_photoshop_button(self) -> None:
         session = self._photoshop_pages.get(self._active_key() or "")
-        self.canvas_shell.set_photoshop_state("idle" if session is None else "live" if session else "opening")
+        self.canvas_shell.set_photoshop_state(
+            "idle" if session is None else "opening" if session in self._photoshop_opening else "live"
+        )
 
     def _photoshop_event(self, kind: str, key: str, payload) -> None:
+        session, payload = payload
+        if self._photoshop_pages.get(key) != session:
+            # An answer for a page that was let go of, or sent again, meanwhile.
+            if kind == "opened" and self._photoshop_link is not None and key not in self._photoshop_pages:
+                self._photoshop_link.leave(key)
+            return
         if kind == "opened":
-            if key not in self._photoshop_pages:
-                if self._photoshop_link is not None:
-                    self._photoshop_link.leave(key)
-                return
-            self._photoshop_pages[key] = str(payload)
+            self._photoshop_opening.discard(session)
             self._sync_photoshop_button()
             self._toast("Página abierta en Photoshop",
                         "Cada cambio se ve aquí al momento. No hace falta guardar.", "success")
         elif kind == "changed":
-            session = self._photoshop_pages.get(key)
-            if not session:
-                return
             current = self.clean_results.get(key, {"patches": [], "targets": [], "runtime": "photoshop"})
-            patches = [*photoshop_live.without_session(current.get("patches", []), session), *payload]
+            before = list(current.get("patches", []))
+            # They stay where they were: what was retouched here afterwards stays on top.
+            place = next((index for index, patch in enumerate(before) if patch.get("session") == session),
+                         len(before))
+            patches = [*photoshop_live.without_session(before[:place], session), *payload,
+                       *photoshop_live.without_session(before[place:], session)]
             self.clean_results[key] = {**current, "patches": patches}
+            self._dirty = True
             if key == self._active_key():
                 self.canvas_shell.canvas.apply_cleaning(patches, replace=True)
                 self._refresh_image_layers(key)
@@ -4493,10 +4512,9 @@ class MainWindow(RegionNavigation, QMainWindow):
             self._photoshop_history.start()
         elif kind in {"ended", "failed"}:
             was_following = self._photoshop_pages.pop(key, None) is not None
+            self._photoshop_opening.discard(session)
             self._sync_photoshop_button()
-            if self._photoshop_history.isActive():
-                self._photoshop_history.stop()
-                self._record_history()
+            self._flush_photoshop_history()
             if kind == "failed":
                 self._toast("No se pudo abrir en Photoshop", str(payload), "error")
             elif payload == "closed":
@@ -6383,6 +6401,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             return
         self.cancel_clean_mask_preview(silent=True)
         key = page_key(page)
+        self.leave_photoshop(key)  # or its next change would bring the page back
         for store in (self.page_regions, self.clean_results, self.page_texts, self.page_styles,
                       self._page_view_states, self._page_failures):
             store.pop(key, None)

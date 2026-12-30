@@ -32,6 +32,12 @@ No se instala nada en Photoshop ni se añade ninguna dependencia a KuroPanel.
 - Cambias el tamaño del lienzo en Photoshop: se deja de seguir y se avisa, porque los parches ya no encajarían.
 - Cerrar KuroPanel no cierra Photoshop ni sus documentos.
 
+## Límites conocidos
+
+- Mientras la página se sigue, lo que hiciste en Photoshop vuelve a llegar con el siguiente cambio aunque lo deshagas en KuroPanel. Para quitarlo, deshazlo en Photoshop.
+- Si Photoshop está arrancando, KuroPanel espera hasta un minuto antes de avisar de que no pudo abrir la página.
+- Lo que pintes en KuroPanel después queda por encima de lo que llegó de Photoshop.
+
 ## Pruebas
 
 `tests/test_photoshop_live.py` recorre el viaje completo con un Photoshop simulado: edición, deshacer, trazos seguidos, otra pestaña, ocupado, cierre, error al abrir, el protocolo del proceso auxiliar y el botón en la ventana.

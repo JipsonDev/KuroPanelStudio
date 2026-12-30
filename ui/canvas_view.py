@@ -2030,7 +2030,7 @@ class CanvasView(QGraphicsView):
                 self._comparison_divider.setVisible(self._comparison_enabled and self._clean_layer_visible)
             if value is not None:
                 self._clean_layer_opacity = value
-            if visible is not None:
+            if visible is not None and not self._peeking:
                 self._clean_clip_item.setVisible(bool(visible))
             if value is not None:
                 self._clean_clip_item.setOpacity(value)

@@ -1,6 +1,6 @@
 """Workspace composition and responsive panel placement, independent of editing logic."""
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QHBoxLayout, QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QTabWidget, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QTabWidget, QWidget
 
 
 class EditorWorkspace(QWidget):
@@ -106,7 +106,11 @@ class EditorWorkspace(QWidget):
         """A section that opens or closes changes what its panel needs."""
         if isinstance(panel, QScrollArea) and not panel.property("_shared"):
             panel.setProperty("_shared", True)
-            panel.verticalScrollBar().rangeChanged.connect(lambda *_: QTimer.singleShot(0, self._share_side))
+            panel.verticalScrollBar().rangeChanged.connect(lambda *_: QTimer.singleShot(0, self._settle_side))
+
+    def _settle_side(self) -> None:
+        if QApplication.mouseButtons() == Qt.NoButton:  # never under a drag of the divider
+            self._share_side()
 
     def _panel_need(self) -> int:
         """Height the panel of the tool takes without scrolling."""

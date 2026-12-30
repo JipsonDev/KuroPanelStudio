@@ -260,7 +260,7 @@ class WelcomePanel(QWidget):
         """Show the chapters opened last; without any the section is not there."""
         pictures = pictures or {}
         shown = [(entry.get("kind"), entry.get("path"), entry.get("opened"),
-                  pictures.get(entry.get("path", ""), QPixmap()).cacheKey()) for entry in entries]
+                  entry.get("path", "") in pictures) for entry in entries]
         if shown == self._shown:
             return
         fresh = not self._shown and bool(shown) and self.isVisible()

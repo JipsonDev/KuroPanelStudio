@@ -142,17 +142,17 @@ def test_each_edit_arrives_without_saving_and_undo_takes_it_back(linked):
     until(lambda: kinds(events) == ["opened"])
     photoshop.paint("1", (10, 20, 30, 15), 255)
     until(lambda: kinds(events).count("changed") == 1)
-    patches = events[-1][2]
-    assert np.array_equal(apply(base, patches), photoshop.documents["1"])
+    session, patches = events[-1][2]
+    assert session == "s1" and np.array_equal(apply(base, patches), photoshop.documents["1"])
     photoshop.paint("1", (40, 200, 20, 20), 0)
     until(lambda: kinds(events).count("changed") == 2)
-    assert np.array_equal(apply(base, events[-1][2]), photoshop.documents["1"])
+    assert np.array_equal(apply(base, events[-1][2][1]), photoshop.documents["1"])
     # Undo in Photoshop: the page is the one that was sent again.
     with photoshop.lock:
         photoshop.documents["1"] = base.copy()
         photoshop.revision += 1
     until(lambda: kinds(events).count("changed") == 3)
-    assert events[-1][2] == []
+    assert events[-1][2] == ("s1", [])
 
 
 def test_strokes_in_a_row_wait_for_the_hand_to_stop(linked):
@@ -193,7 +193,7 @@ def test_busy_is_waited_and_closing_the_document_ends_it(linked):
     with photoshop.lock:
         del photoshop.documents["1"]
         photoshop.front = ""
-    until(lambda: events[-1] == ("ended", "p1", "closed"))
+    until(lambda: events[-1] == ("ended", "p1", ("s1", "closed")))
     assert not list(tmp_path.glob("*.tif"))
 
 
@@ -202,7 +202,7 @@ def test_photoshop_closed_ends_every_page_without_asking_again(linked):
     send(tmp_path, link)
     until(lambda: kinds(events) == ["opened"])
     photoshop.gone = True
-    until(lambda: events[-1] == ("ended", "p1", "closed"))
+    until(lambda: events[-1] == ("ended", "p1", ("s1", "closed")))
 
 
 def test_a_page_that_cannot_open_says_why(tmp_path):
@@ -216,7 +216,36 @@ def test_a_page_that_cannot_open_says_why(tmp_path):
     link.follow("p1", "s1", tmp_path / "x.png")
     until(lambda: bool(events))
     link.shutdown()
-    assert events == [("failed", "p1", "No encontré Photoshop instalado en este equipo.")]
+    assert events == [("failed", "p1", ("s1", "No encontré Photoshop instalado en este equipo."))]
+
+
+def test_a_photoshop_that_is_starting_or_was_closed_is_tried_again(tmp_path):
+    events = []
+
+    class Slow(FakePhotoshop):
+        answers = [PhotoshopBusy("arrancando"), PhotoshopGone("cerrado"), None]
+
+        def open(self, image, flat):
+            problem = self.answers.pop(0)
+            if problem is not None:
+                raise problem
+            return super().open(image, flat)
+
+    link = LiveLink(Slow(), tmp_path, lambda *event: events.append(event))
+    send(tmp_path, link)
+    until(lambda: bool(events), 8)
+    link.shutdown()
+    assert events[0] == ("opened", "p1", ("s1", ""))
+
+
+def test_after_shutdown_nothing_more_is_told(tmp_path):
+    events = []
+    link = LiveLink(FakePhotoshop(), tmp_path, lambda *event: events.append(event))
+    send(tmp_path, link)
+    until(lambda: bool(events))
+    link.shutdown()
+    link._emit("changed", "p1", ("s1", []))
+    assert kinds(events) == ["opened"]
 
 
 def test_scripts_carry_paths_with_any_letter_and_read_the_answer(tmp_path):
@@ -359,3 +388,42 @@ def test_without_photoshop_the_button_comes_back_and_says_why(empty_window, tmp_
     window.open_in_photoshop()
     wait_for(lambda: window.canvas_shell.photoshop_button.state() == "idle" and not window._photoshop_pages)
     assert any("Photoshop" in getattr(toast, "message_key", ("",))[0] for toast in window._active_toasts)
+
+
+def test_a_late_answer_for_a_page_let_go_of_changes_nothing(following):
+    window, photoshop = following
+    shell = window.canvas_shell
+    key = window._active_key()
+    window.open_in_photoshop()
+    first = window._photoshop_pages[key]
+    window.leave_photoshop()
+    assert shell.photoshop_button.state() == "idle"
+    window.open_in_photoshop()
+    second = window._photoshop_pages[key]
+    assert second != first
+    window._photoshop_event("ended", key, (first, "closed"))
+    window._photoshop_event("changed", key, (first, [{"x": 0, "y": 0, "session": first}]))
+    assert window._photoshop_pages.get(key) == second and not window.clean_results.get(key, {}).get("patches")
+    wait_for(lambda: shell.photoshop_button.state() == "live")
+
+
+def test_what_is_painted_here_afterwards_stays_on_top_and_undo_keeps_its_step(following):
+    window, photoshop = following
+    key = window._active_key()
+    window.open_in_photoshop()
+    wait_for(lambda: window.canvas_shell.photoshop_button.state() == "live")
+    link = window._photoshop_link
+    link.GLANCE, link.CERTAIN, link.QUIET = 0.01, 0.01, 0.03
+    photoshop.paint("1", (20, 30, 40, 25), 255)
+    wait_for(lambda: bool(window.clean_results.get(key, {}).get("patches")))
+    assert window._dirty
+    mine = {"x": 0, "y": 0, "pixels": np.zeros((4, 4, 3), np.uint8), "mask": np.full((4, 4), 255, np.uint8),
+            "kind": "manual", "id": "mine"}
+    window.clean_results[key]["patches"].append(mine)
+    photoshop.paint("1", (100, 200, 30, 30), 0)
+    wait_for(lambda: len(window.clean_results[key]["patches"]) == 3)
+    assert window.clean_results[key]["patches"][-1] is mine
+    steps = len(window.history._entries)
+    assert window._photoshop_history.isActive()
+    window.undo()  # the pending step is written first, then undone
+    assert not window._photoshop_history.isActive() and len(window.history._entries) >= steps

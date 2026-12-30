@@ -69,6 +69,8 @@ def test_holding_o_shows_the_page_as_it_was_and_letting_go_brings_the_work_back(
     assert not canvas._peeking and canvas._regions[0].isVisible() and canvas._clean_clip_item.isVisible()
     assert window.canvas_shell.peek_label.isHidden()
     canvas.peek_original(True)
+    canvas.set_image_layer_state("clean", visible=True)  # a change arriving while held
+    assert not canvas._clean_clip_item.isVisible()
     canvas.set_regions([])  # the page changed with the key down
     canvas.peek_original(False)
     assert not canvas._peeking

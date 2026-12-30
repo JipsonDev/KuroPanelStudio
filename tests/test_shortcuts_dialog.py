@@ -41,6 +41,8 @@ def test_search_narrows_rows_and_hides_empty_groups():
     assert shown and all("pincel" in text for text in shown)
     titles = {heading.text(): heading.isVisible() for heading, _ in dialog.headings}
     assert titles["Retoque"] and not titles["General"]
+    dialog.search.setText("save project")  # the English name finds it too
+    assert [text for row, text in dialog.rows if not row.isHidden() and "guardar" in text]
     dialog.search.setText("zzzz")
     assert dialog.none.isVisible()
     dialog.none.cleared.emit()

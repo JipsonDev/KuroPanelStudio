@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QVBoxLayout, QWidget,
 )
 
+from ui.i18n import translate_text
 from ui.widgets.controls import EmptyFilter
 
 # What the mouse and the keys do in the canvas: there is no action to read them from.
@@ -77,7 +78,9 @@ class ShortcutsDialog(QDialog):
             for label, keys, alternatives in entries:
                 row = self._row(label, keys, alternatives)
                 column.addWidget(row)
-                self.rows.append((row, f"{group} {label} {' '.join(keys)}".casefold()))
+                # Found in either language of the interface.
+                words = f"{group} {label} {translate_text(group, 'en')} {translate_text(label, 'en')} {' '.join(keys)}"
+                self.rows.append((row, words.casefold()))
                 members.append(row)
             self.headings.append((heading, members))
         self.none = EmptyFilter("Ningún atajo con esa búsqueda")
