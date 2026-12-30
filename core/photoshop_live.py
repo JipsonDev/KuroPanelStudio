@@ -168,24 +168,28 @@ $ErrorActionPreference = 'Stop'
 [Console]::InputEncoding = [Text.Encoding]::ASCII
 [Console]::OutputEncoding = [Text.Encoding]::ASCII
 $script:app = $null
-$script:direct = $true
 $script:refused = $null
+# Everything is asked through IDispatch by name. Where the type library of
+# Photoshop is missing from the registry, $object.Property fails for every
+# member (TYPE_E_REGISTRYACCESS), and so does $object.GetType().
+$script:com = [Type]::GetType('System.__ComObject')
+function Call-Com($target, [string]$name, $arguments) {
+    return $script:com.InvokeMember($name, [Reflection.BindingFlags]::InvokeMethod, $null, $target, $arguments)
+}
+function Read-Com($target, [string]$name) {
+    return $script:com.InvokeMember($name, [Reflection.BindingFlags]::GetProperty, $null, $target, $null)
+}
 function Connect-Photoshop {
     $names = @('Photoshop.Application')
     try {
-        $names += Get-Item 'Registry::HKEY_CLASSES_ROOT\Photoshop.Application.*' |
-            Where-Object { $_.PSChildName -match '^Photoshop\.Application\.\d+$' } |
-            Sort-Object { [int]($_.PSChildName -replace '^.*\.', '') } -Descending |
-            ForEach-Object { $_.PSChildName }
+        # A wildcard over the registry provider walks all of HKCR: minutes.
+        $names += [Microsoft.Win32.Registry]::ClassesRoot.GetSubKeyNames() |
+            Where-Object { $_ -match '^Photoshop\.Application\.\d+$' } |
+            Sort-Object { [int]($_ -replace '^.*\.', '') } -Descending
     } catch {}
     foreach ($name in $names) {
         try { $found = New-Object -ComObject $name } catch { continue }
-        try { [void]$found.DoJavaScript('1'); $script:direct = $true; return $found } catch {}
-        try {
-            [void]$found.GetType().InvokeMember('DoJavaScript', [Reflection.BindingFlags]::InvokeMethod, $null, $found, @('1'))
-            $script:direct = $false
-            return $found
-        } catch { $script:refused = $_ }
+        try { [void](Call-Com $found 'DoJavaScript' @('1')); return $found } catch { $script:refused = $_ }
     }
     # Installed but still starting answers «busy»: that is not «there is none».
     if ($null -ne $script:refused) { throw $script:refused }
@@ -199,21 +203,21 @@ while ($true) {
     $line = [Console]::In.ReadLine()
     if ($null -eq $line) { break }
     try {
-        if ($null -eq $script:app) { $script:app = Connect-Photoshop }
+        if ($null -eq $script:app) { $script:refused = $null; $script:app = Connect-Photoshop }
         if ($line -eq 'glance') {
             # Without a document, or in the middle of a stroke, there is nothing to tell.
             $seen = ''
             try {
-                $doc = $script:app.ActiveDocument
-                $seen = [string]$doc.ID + '|' + [string]$doc.HistoryStates.Count + '|' + [string]$doc.ActiveHistoryState.Name
+                $doc = Read-Com $script:app 'ActiveDocument'
+                $states = Read-Com $doc 'HistoryStates'
+                $state = Read-Com $doc 'ActiveHistoryState'
+                $seen = [string](Read-Com $doc 'ID') + '|' + [string](Read-Com $states 'Count') + '|' + [string](Read-Com $state 'Name')
             } catch {}
             Send-Line 'ok' $seen
             continue
         }
         $code = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line))
-        if ($script:direct) { $answer = $script:app.DoJavaScript($code) }
-        else { $answer = $script:app.GetType().InvokeMember('DoJavaScript', [Reflection.BindingFlags]::InvokeMethod, $null, $script:app, @($code)) }
-        Send-Line 'ok' ([string]$answer)
+        Send-Line 'ok' ([string](Call-Com $script:app 'DoJavaScript' @($code)))
     } catch {
         $problem = $_.Exception
         while ($null -ne $problem.InnerException) { $problem = $problem.InnerException }
