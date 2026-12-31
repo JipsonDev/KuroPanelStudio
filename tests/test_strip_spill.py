@@ -64,3 +64,15 @@ def test_strip_draws_the_text_on_both_sides_of_the_join(tmp_path):
     lower = np.asarray(strip.render_page(1))
     assert (upper[340:] < 128).any() and (lower[:60] < 128).any()
     assert not (lower[60:] < 128).any()
+
+
+def test_the_half_with_the_text_grows_over_the_other_half():
+    from core.seam_balloons import join_boxes
+    upper = {"x": 100, "y": 340, "width": 200, "height": 60}
+    lower = {"x": 60, "y": 0, "width": 180, "height": 40}
+    join_boxes(upper, dict(lower), (400, 400), (300, 500), True)
+    # The lower page is 100 px narrower and centred: its box is 50 px further right.
+    assert upper == {"x": 100, "y": 340, "width": 200, "height": 100}
+    lower_anchor = dict(lower)
+    join_boxes(lower_anchor, {"x": 100, "y": 340, "width": 200, "height": 60}, (300, 500), (400, 400), False)
+    assert lower_anchor == {"x": 50, "y": -60, "width": 200, "height": 100}

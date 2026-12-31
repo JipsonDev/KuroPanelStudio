@@ -2831,8 +2831,10 @@ class CleaningManager:
         for region in regions:
             x1 = max(0, int(region["x"]))
             y1 = max(0, int(region["y"]))
-            x2 = min(page_width, x1 + max(1, int(region["width"])))
-            y2 = min(page_height, y1 + max(1, int(region["height"])))
+            # From the box's own edge: one that starts above or left of the
+            # page (it crosses the join of a strip) must not grow inside it.
+            x2 = min(page_width, max(x1 + 1, int(region["x"]) + max(1, int(region["width"]))))
+            y2 = min(page_height, max(y1 + 1, int(region["y"]) + max(1, int(region["height"]))))
             target_boxes.append((x1, y1, x2, y2))
             context_boxes.append((
                 max(0, x1 - self.DETECTION_CONTEXT),
@@ -3091,8 +3093,10 @@ class CleaningManager:
         context_boxes: list[tuple[int, int, int, int]] = []
         for region in regions:
             x1 = max(0, int(region["x"])); y1 = max(0, int(region["y"]))
-            x2 = min(page_width, x1 + max(1, int(region["width"])))
-            y2 = min(page_height, y1 + max(1, int(region["height"])))
+            # From the box's own edge: one that starts above or left of the
+            # page (it crosses the join of a strip) must not grow inside it.
+            x2 = min(page_width, max(x1 + 1, int(region["x"]) + max(1, int(region["width"]))))
+            y2 = min(page_height, max(y1 + 1, int(region["y"]) + max(1, int(region["height"]))))
             target_boxes.append((x1, y1, x2, y2))
             context_boxes.append((
                 max(0, x1 - self.DETECTION_CONTEXT), max(0, y1 - self.DETECTION_CONTEXT),

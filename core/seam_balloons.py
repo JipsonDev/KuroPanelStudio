@@ -117,6 +117,24 @@ def anchor_first(upper: dict, lower: dict) -> tuple[dict, dict]:
     return (lower, upper) if _box(lower)[3] > _box(upper)[3] else (upper, lower)
 
 
+def join_boxes(anchor: dict, other: dict, anchor_size: tuple[int, int], other_size: tuple[int, int],
+               anchor_is_upper: bool) -> None:
+    """Grow the half that holds the text over its other half, across the join.
+
+    The two halves of a cut balloon are one balloon to the reader: its text
+    is set in the whole of it. The other half keeps its own box, with no
+    text, so its page is still cleaned. Pages are centred on each other.
+    """
+    x, y, width, height = _box(anchor)
+    other_x, other_y, other_width, other_height = _box(other)
+    other_x += (anchor_size[0] - other_size[0]) // 2
+    other_y += anchor_size[1] if anchor_is_upper else -other_size[1]
+    left, top = min(x, other_x), min(y, other_y)
+    right = max(x + width, other_x + other_width)
+    bottom = max(y + height, other_y + other_height)
+    anchor.update(x=left, y=top, width=right - left, height=bottom - top)
+
+
 SPILLED_KEY = "spilled"   # a copy of a neighbour's box, drawn on this page too
 
 

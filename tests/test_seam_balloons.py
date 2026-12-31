@@ -49,7 +49,7 @@ def test_chapter_ocr_reads_a_cut_balloon_once(tmp_path):
         path = tmp_path / f"{number}.png"
         Image.new("RGB", (400, 300), "white").save(path)
         paths.append(path)
-    pages = [SimpleNamespace(path=path) for path in paths]
+    pages = [SimpleNamespace(path=path, width=400, height=300) for path in paths]
     upper, lone = region(100, 250, 100, 50, "u"), region(10, 10, 50, 50, "x")
     lower = region(110, 0, 90, 40, "l")
     work = [(pages[0], [lone, upper]), (pages[1], [lower])]
@@ -66,4 +66,7 @@ def test_chapter_ocr_reads_a_cut_balloon_once(tmp_path):
     assert upper["text"] == "UN SOLO GLOBO" and lower["text"] == ""
     assert upper["seam_partner"] == "l" and lower["seam_partner"] == "u"
     assert len(sent) == 1 and not upper.get(OCRManager.FAILED_KEY)
+    # One balloon, one box: the half with the text now covers the other half too.
+    assert (upper["x"], upper["y"], upper["width"], upper["height"]) == (100, 250, 100, 90)
+    assert (lower["x"], lower["y"], lower["width"], lower["height"]) == (110, 0, 90, 40)
     assert page_key(pages[0]) != page_key(pages[1])

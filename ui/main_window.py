@@ -42,7 +42,8 @@ from core.psd_manager import is_psd, load_source_image
 from PIL import Image
 from core.chapter_font_size import measure_chapter_font_size, unify_chapter_font_size
 from core.chapter_review import merge_cleaning, uncleaned_regions
-from core.seam_balloons import (SEAM_CHILD_KEY, SEAM_PARTNER_KEY, purge_stitched_files, anchor_first, seam_pairs,
+from core.seam_balloons import (SEAM_CHILD_KEY, SEAM_PARTNER_KEY, purge_stitched_files, anchor_first, join_boxes,
+                                 seam_pairs,
                                  spilled_regions, stitched_file, with_spilled)
 from core.project_manager import IMAGE_EXTENSIONS, ProjectManager, reading_order
 from core.psd_sync import file_signature, inspect_stable_source, reconcile_layer_states
@@ -5287,6 +5288,12 @@ class MainWindow(RegionNavigation, QMainWindow):
         other[SEAM_PARTNER_KEY] = anchor.get("id")
         anchor.pop(SEAM_CHILD_KEY, None)
         other[SEAM_CHILD_KEY] = True
+        # One balloon, one box: the text is set across the join.
+        if not anchor.get("seam_joined"):
+            anchor_page, other_page = (upper_page, lower_page) if anchor is upper else (lower_page, upper_page)
+            join_boxes(anchor, other, (int(anchor_page.width), int(anchor_page.height)),
+                       (int(other_page.width), int(other_page.height)), anchor is upper)
+            anchor["seam_joined"] = True
 
     def _show_chapter_ocr(
         self, results: dict[str, list[dict]],

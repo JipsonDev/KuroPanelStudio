@@ -3,6 +3,7 @@
 ## 0.3.8 — Modo Tira sobre los cortes
 
 - **Las páginas muy altas y anchas ya abren.** Una tira de 60.000 px de alto dejaba de abrirse a partir de 1.119 px de ancho: se veía la miniatura y el centro quedaba vacío.
+- **Un globo partido entre dos páginas queda como un solo globo.** Al leerlo, la caja que lleva el texto pasa a cubrir las dos mitades, así el texto se compone en el globo entero.
 - **En modo Tira, una caja de texto puede cruzar el corte entre dos páginas.** Dibújala o arrástrala sobre un globo partido: el texto se centra en la caja entera, se ve seguido en pantalla y al exportar sale la mitad que toca en cada página.
 
 ## 0.3.7 — Photoshop en tiempo real, recientes y atajos
