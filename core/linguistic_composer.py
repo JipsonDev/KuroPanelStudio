@@ -174,6 +174,7 @@ def _word_wrap(
     space = float(measure(" "))
     hang = max((float(measure(mark)) for mark in set(text) if mark in HANGING_PUNCTUATION), default=0.0) * 0.42 if hanging else 0.0
     needed: dict[tuple[str, ...], float] = {}
+    hang_room = max((float(measure(mark)) for mark in HANGING_PUNCTUATION if mark in text), default=0.0)
 
     @lru_cache(maxsize=4096)
     def solve(words: tuple[str, ...], line: int):
@@ -209,6 +210,8 @@ def _word_wrap(
             prefix_words = []
             for word_index, word in enumerate(words):
                 base = " ".join(prefix_words)
+                if base and float(measure(base)) > widths[line] + hang_room:
+                    break  # the words before it no longer fit: nor will a piece more
                 for point in reversed(spanish_hyphen_points(word)):
                     prefix = word[:point] + "-"
                     candidate = f"{base} {prefix}".strip()
@@ -228,6 +231,8 @@ def _word_wrap(
             prefix_words = []
             for word_index, word in enumerate(words):
                 base = " ".join(prefix_words)
+                if base and float(measure(base)) > widths[line] + hang_room:
+                    break  # the words before it no longer fit: nor will a piece more
                 for point in reversed(_emergency_hyphen_points(word)):
                     if unicodedata.category(word[point]).startswith("M"):
                         continue
