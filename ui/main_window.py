@@ -290,7 +290,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         self._history_timer = QTimer(self)
         self._history_timer.setSingleShot(True)
         self._history_timer.setInterval(450)
-        self._history_timer.timeout.connect(self._commit_debounced_state)
+        self._history_timer.timeout.connect(self._commit_when_text_is_ready)
         self._watermark_persist_timer = QTimer(self)
         self._watermark_persist_timer.setSingleShot(True)
         self._watermark_persist_timer.setInterval(350)
@@ -1315,6 +1315,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         if self.current_task:
             self._toast("Proceso en curso", "Espera a que termine la tarea actual.")
             return
+        self.canvas_shell.canvas.finish_text_layers()
         task = ModelTask(operation)
         self.current_task = task
         self._active_operation_key = f"foreground:{id(task)}"
@@ -3188,6 +3189,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         else:
             self.canvas_shell.canvas.update_text_layers(
                 list(self._pending_text_render_indices), lines, self.regions,
+                first=self.layers.current_index(),
             )
         self._pending_text_render_all = False
         self._pending_text_render_indices.clear()
@@ -3810,6 +3812,7 @@ class MainWindow(RegionNavigation, QMainWindow):
 
     def _snapshot(self) -> dict:
         if self.project.pages and not self._restoring_state:
+            self.canvas_shell.canvas.finish_text_layers()
             self._refresh_page_text(self._active_key())
         return {
             "active_index": self.project.active_index,
@@ -3886,6 +3889,14 @@ class MainWindow(RegionNavigation, QMainWindow):
                 if self.tool_panel.currentWidget() is self.script_panel:
                     self._sync_script_panel()
             self._history_timer.start()
+
+    def _commit_when_text_is_ready(self) -> None:
+        # Recording needs the final text of every box: while some are still
+        # being composed, wait instead of composing them all at once.
+        if self.canvas_shell.canvas.text_layers_waiting:
+            self._history_timer.start()
+            return
+        self._commit_debounced_state()
 
     def _commit_debounced_state(self) -> None:
         if self.project.pages and not self._restoring_state:
@@ -4106,6 +4117,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         if not self.project.pages:
             self._set_empty_canvas()
             return
+        self.canvas_shell.canvas.finish_text_layers()
         if self.canvas_shell.canvas.strip_enabled:
             # Announce the page before its pixels load so the strip keeps the
             # reader's place and shows the outgoing page as a neighbour.
