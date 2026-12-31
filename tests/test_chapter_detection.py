@@ -104,7 +104,16 @@ def test_batch_detection_keeps_existing_boxes_and_applies_to_the_correct_pages(t
         result=operation(lambda *args:None,lambda:False)
         finished(result)
         third=w.page_regions[str(pages[2].path)]
-        assert [r['id'] for r in third][0]=='stray' and len(third)==2
+        assert [r['id'] for r in third][1]=='stray' and len(third)==2  # in reading order
+        # Already detected: a box deleted there does not come back.
+        w.page_regions[str(pages[2].path)]=[r for r in third if r['id']!='stray']
+        w.page_regions[str(pages[1].path)]=[]
+        w.run_detection_chapter()
+        operation,finished=operations.pop()
+        calls.clear();result=operation(lambda *args:None,lambda:False)
+        assert calls==[pages[1].path]
+        finished(result)
+        assert len(w.page_regions[str(pages[2].path)])==1
         assert w.page_regions[str(pages[0].path)][0]['text']=='OCR saved' and len(w.page_regions[str(pages[0].path)])==1
         w.close()
 

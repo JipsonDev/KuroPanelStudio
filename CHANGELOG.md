@@ -3,7 +3,7 @@
 ## Sin publicar
 
 - **Ctrl + clic vuelve a borrar la caja**, como antes de la 0.3.0. Para elegir varias cajas usa Mayús + clic.
-- **«Detectar cajas» en todo el capítulo ya no se salta una página por tener una caja suelta.** Si las cajas de una página aún no tienen texto leído, se conservan y se añaden las que faltan. Las páginas con texto ya leído siguen sin tocarse.
+- **«Detectar cajas» en todo el capítulo ya no se salta una página por tener una caja suelta.** Si la página solo tiene cajas dibujadas a mano y sin leer, se conservan y se añaden las que faltan. Las páginas ya detectadas o con texto leído siguen sin tocarse, así una caja borrada no vuelve.
 
 ## 0.3.8 — Modo Tira sobre los cortes
 

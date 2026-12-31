@@ -4833,10 +4833,13 @@ class MainWindow(RegionNavigation, QMainWindow):
         # available for an explicit rerun on a particular page.
         # A page whose boxes are all still empty (drawn by hand, nothing read
         # yet) is completed too: one stray box used to hide the whole page.
+        # A box from the detector (confidence below 1) means the page was
+        # already detected: boxes deleted there must not come back.
         def untouched(regions):
             return not any(
-                str(region.get(name) or "").strip() for region in regions
-                for name in ("text", "translation", "applied_text"))
+                float(region.get("confidence", 1.0) or 0.0) < 1.0
+                or any(str(region.get(name) or "").strip() for name in ("text", "translation", "applied_text"))
+                for region in regions)
 
         pages = [p for p in self.project.pages
                  if p.path and untouched(self.page_regions.get(page_key(p)) or [])]
@@ -4868,7 +4871,7 @@ class MainWindow(RegionNavigation, QMainWindow):
                     regions = [region for region in regions if not any(overlaps(region, box) for box in own)]
                     if not regions:
                         continue
-                    regions = copy.deepcopy(own) + regions
+                    regions = sorted(copy.deepcopy(own) + regions, key=lambda region: (region["y"], region["x"]))
                 for region in regions:
                     region.setdefault("id", f"region-{uuid.uuid4().hex}")
                 if self._manga_mode_for_key(key):
