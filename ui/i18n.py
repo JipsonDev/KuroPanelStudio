@@ -305,8 +305,8 @@ ES_TO_EN = {
         "Drag to move · Ctrl + click or Delete to remove",
     "Arrastra para mover · Esquinas para redimensionar · Ctrl + clic para borrar":
         "Drag to move · Corners to resize · Ctrl + click to remove",
-    "Arrastra para mover · Esquinas y lados para redimensionar · Ctrl + arrastrar esquina para escalar texto · Ctrl + clic para seleccionar varias · Supr para borrar":
-        "Drag to move · Corners and sides to resize · Ctrl + drag a corner to scale text · Ctrl + click to select several · Delete to remove",
+    "Arrastra para mover · Esquinas y lados para redimensionar · Ctrl + arrastrar esquina para escalar texto · Mayús + clic para seleccionar varias · Ctrl + clic o Supr para borrar":
+        "Drag to move · Corners and sides to resize · Ctrl + drag a corner to scale text · Shift + click to select several · Ctrl + click or Delete to remove",
     "Lo rojo se va a borrar.":
         "Red areas will be erased.",
     "Añadir": "Add",

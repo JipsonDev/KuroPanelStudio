@@ -73,15 +73,25 @@ def stroke(window, start, end, modifier=Qt.NoModifier):
     QApplication.processEvents()
 
 
-def test_ctrl_click_selects_several_boxes_and_deletes_none(window):
+def test_shift_click_selects_several_boxes_and_deletes_none(window):
     click(window, 2)
-    click(window, 0, Qt.ControlModifier)
+    click(window, 0, Qt.ShiftModifier)
     assert selected(window) == [0, 2] and len(window.regions) == 3
     assert window.layers.current_index() == 0  # the panels show the box just added
-    click(window, 2, Qt.ControlModifier)
-    click(window, 0, Qt.ControlModifier)
+    click(window, 2, Qt.ShiftModifier)
+    click(window, 0, Qt.ShiftModifier)
     assert selected(window) == [0]  # one box always stays selected
 
+
+def test_ctrl_click_deletes_only_that_box(window):
+    click(window, 2)
+    kept = [region["id"] for region in window.regions[:2]]
+    click(window, 2, Qt.ControlModifier)
+    assert [region["id"] for region in window.regions] == kept
+
+    window._layer_lock_changed(0, True)
+    click(window, 0, Qt.ControlModifier)
+    assert len(window.regions) == 2  # a locked box stays
 
 def preview(window):
     mask = np.zeros((60, 200), np.uint8)
@@ -220,7 +230,7 @@ def test_boxes_with_different_fonts_can_all_take_the_one_shown_first(window):
         "Diálogo": {"family": "Arial"}, "Grito": {"family": "Arial"}})
     window.regions[0]["font_role"], window.regions[1]["font_role"] = "Grito", "Diálogo"
     click(window, 0)
-    click(window, 1, Qt.ControlModifier)
+    click(window, 1, Qt.ShiftModifier)
     combo, chosen = window.text_panel.font_role, []
     assert combo.currentIndex() == -1
     window.text_panel.font_role_selected.connect(lambda alias, *_: chosen.append(alias))

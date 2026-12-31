@@ -1,5 +1,10 @@
 # Historial de cambios
 
+## 0.3.9 — Ctrl + clic y detección del capítulo
+
+- **Ctrl + clic vuelve a borrar la caja**, como antes de la 0.3.0. Para elegir varias cajas usa Mayús + clic.
+- **«Detectar cajas» en todo el capítulo ya no se salta una página por tener una caja suelta.** Si la página solo tiene cajas dibujadas a mano y sin leer, se conservan y se añaden las que faltan. Las páginas ya detectadas o con texto leído siguen sin tocarse, así una caja borrada no vuelve.
+
 ## 0.3.8 — Modo Tira sobre los cortes
 
 - **Las páginas muy altas y anchas ya abren.** Una tira de 60.000 px de alto dejaba de abrirse a partir de 1.119 px de ancho: se veía la miniatura y el centro quedaba vacío.

@@ -4831,7 +4831,19 @@ class MainWindow(RegionNavigation, QMainWindow):
         # Existing boxes may contain paid OCR, translations and manual edits.
         # Batch detection fills pages without boxes; page detection remains
         # available for an explicit rerun on a particular page.
-        pages = [p for p in self.project.pages if p.path and not self.page_regions.get(page_key(p))]
+        # A page whose boxes are all still empty (drawn by hand, nothing read
+        # yet) is completed too: one stray box used to hide the whole page.
+        # A box from the detector (confidence below 1) means the page was
+        # already detected: boxes deleted there must not come back.
+        def untouched(regions):
+            return not any(
+                float(region.get("confidence", 1.0) or 0.0) < 1.0
+                or any(str(region.get(name) or "").strip() for name in ("text", "translation", "applied_text"))
+                for region in regions)
+
+        pages = [p for p in self.project.pages
+                 if p.path and untouched(self.page_regions.get(page_key(p)) or [])]
+        before = {page_key(p): copy.deepcopy(self.page_regions.get(page_key(p)) or []) for p in pages}
         if not pages:
             self._toast("Cajas ya disponibles", "Todas las páginas ya tienen cajas. Puedes volver a detectar en una página desde Página actual.")
             return
@@ -4845,8 +4857,21 @@ class MainWindow(RegionNavigation, QMainWindow):
             for key, regions in results.items():
                 # Do not overwrite boxes drawn or PSD visibility changed
                 # while the model was running in the background.
-                if self.page_regions.get(key) or states[key] != self._source_layer_states(key):
+                if ((self.page_regions.get(key) or []) != before.get(key, [])
+                        or states[key] != self._source_layer_states(key)):
                     continue
+                own = before.get(key, [])
+                if own:
+                    # Keep the boxes drawn by hand; add what they do not cover.
+                    def overlaps(found, box):
+                        across = min(found["x"] + found["width"], box["x"] + box["width"]) - max(found["x"], box["x"])
+                        down = min(found["y"] + found["height"], box["y"] + box["height"]) - max(found["y"], box["y"])
+                        smaller = min(found["width"] * found["height"], box["width"] * box["height"])
+                        return across > 0 and down > 0 and across * down >= max(1, smaller) * .3
+                    regions = [region for region in regions if not any(overlaps(region, box) for box in own)]
+                    if not regions:
+                        continue
+                    regions = sorted(copy.deepcopy(own) + regions, key=lambda region: (region["y"], region["x"]))
                 for region in regions:
                     region.setdefault("id", f"region-{uuid.uuid4().hex}")
                 if self._manga_mode_for_key(key):

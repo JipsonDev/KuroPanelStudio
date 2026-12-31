@@ -317,7 +317,7 @@ class TextRegionItem(QGraphicsRectItem):
         self.setVisible(bool(region.get("visible", True)))
         # The label and handles must stay visible above OCR text overlays.
         self.setZValue(3)
-        self.setToolTip("Arrastra para mover · Esquinas y lados para redimensionar · Ctrl + arrastrar esquina para escalar texto · Ctrl + clic para seleccionar varias · Supr para borrar")
+        self.setToolTip("Arrastra para mover · Esquinas y lados para redimensionar · Ctrl + arrastrar esquina para escalar texto · Mayús + clic para seleccionar varias · Ctrl + clic o Supr para borrar")
 
     def _zoom(self) -> float:
         views = self.scene().views() if self.scene() is not None else []
@@ -456,6 +456,18 @@ class TextRegionItem(QGraphicsRectItem):
             return
 
         if event.button() == Qt.LeftButton and event.modifiers() & Qt.ControlModifier:
+            # Ctrl + click removes the box, as it always did before 0.3.0.
+            self._selection_gesture = True
+            self._gesture_start_geometry = None
+            scene = self.scene()
+            view = scene.views()[0] if scene is not None and scene.views() else None
+            if view is not None and hasattr(view, "_delete_region_item"):
+                # After this event: Qt is still delivering the press to the item.
+                QTimer.singleShot(0, view, lambda: view._delete_region_item(self))
+            event.accept()
+            return
+
+        if event.button() == Qt.LeftButton and event.modifiers() & Qt.ShiftModifier:
             self._toggle_in_selection()
             event.accept()
             return
@@ -500,7 +512,7 @@ class TextRegionItem(QGraphicsRectItem):
                 item.setSelected(False)
 
     def _toggle_in_selection(self) -> None:
-        """Ctrl + click: add this box to the selection, or take it out."""
+        """Shift + click: add this box to the selection, or take it out."""
         self._selection_gesture = True
         self._gesture_start_geometry = None
         views = self.scene().views() if self.scene() is not None else []

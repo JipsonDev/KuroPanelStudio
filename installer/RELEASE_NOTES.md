@@ -1,5 +1,7 @@
 # KuroPanel Studio @VERSION@
 
+**Ctrl + clic vuelve a borrar la caja**; para elegir varias, Mayús + clic. «Detectar cajas» en todo el capítulo ya no se salta una página por tener una caja suelta.
+
 **Páginas muy altas**: una tira de 60.000 px de alto ya abre aunque sea ancha.
 
 **Modo Tira sobre los cortes**: una caja de texto y el pincel pueden cruzar el corte entre dos páginas; un globo partido se lee, se limpia y se rotula como uno solo.
