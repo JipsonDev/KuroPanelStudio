@@ -127,3 +127,13 @@ def test_failed_page_aborts_the_batch_instead_of_returning_partial_detections():
     pages=[Page(f'{i}.png',Path(f'{i}.png'),900,2000) for i in range(3)]
     with pytest.raises(RuntimeError,match='Unreadable image'):
         detect_chapter(Detector(),pages,{},lambda *args:None,lambda:False)
+
+
+def test_a_site_mark_at_the_same_place_of_every_page_is_not_read():
+    from core.chapter_detection import mark_repeated_captions
+    pages={f'{n}.png':[
+        {'id':f'm{n}','x':738+n%3,'y':900*n,'width':150+n%4,'height':57,'confidence':.35},
+        {'id':f'd{n}','x':100+90*n,'y':300,'width':152,'height':58,'confidence':.4},  # dialogue of that size, elsewhere
+        {'id':f't{n}','x':200,'y':600,'width':300,'height':200,'confidence':.9}] for n in range(5)}
+    assert mark_repeated_captions(pages)==5
+    assert all(bool(r.get('repeated_caption'))==(r['id'][0]=='m') for regions in pages.values() for r in regions)

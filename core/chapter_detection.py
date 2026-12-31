@@ -40,7 +40,7 @@ def mark_repeated_captions(pages: dict[str, list[dict]], minimum: int = 3, toler
         if not region.get(REPEATED_CAPTION_KEY) and not str(region.get("text", "")).strip()
         and not region.get("manual") and not str(region.get("id", "")).startswith("manual-")
         and int(region.get("height", 0)) > 0
-        and int(region.get("width", 0)) >= 4 * int(region.get("height", 0))
+        and int(region.get("width", 0)) >= 2.4 * int(region.get("height", 0))
         and float(region.get("confidence", 1.0)) < .5
     ]
     marked = 0
@@ -51,11 +51,19 @@ def mark_repeated_captions(pages: dict[str, list[dict]], minimum: int = 3, toler
         group = [region for region in remaining
                  if abs(int(region["width"]) - width) <= width * tolerance
                  and abs(int(region["height"]) - height) <= max(2, height * tolerance * 2)]
-        if len(group) >= minimum:
+        if any(int(region["width"]) < 4 * int(region["height"]) for region in group):
+            # A shorter mark (a site's logo beside every panel) is only told
+            # from equal-sized dialogue by always sitting at the same place.
+            left = sorted(int(region["x"]) for region in group)[len(group) // 2]
+            group = [region for region in group if abs(int(region["x"]) - left) <= 10]
+            needed = max(4, minimum)
+        else:
+            needed = minimum
+        if len(group) >= needed:
             for region in group:
                 region[REPEATED_CAPTION_KEY] = True
                 region["ocr_checked"] = True
             marked += len(group)
-        chosen = {id(region) for region in group}
+        chosen = {id(region) for region in group} | {id(first)}
         remaining = [region for region in remaining if id(region) not in chosen]
     return marked
