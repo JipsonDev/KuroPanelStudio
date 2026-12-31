@@ -166,12 +166,26 @@ def _word_wrap(
 ) -> list[str] | None:
     initial = tuple(" ".join(str(text).replace("\n", " ").split()).split())
     count = len(widths)
+    # What is left can never fit in the lines that are left: say so before
+    # trying every break and every hyphen (most of the time of a failed size).
+    room = [0.0] * (count + 1)
+    for index in range(count - 1, -1, -1):
+        room[index] = room[index + 1] + float(widths[index])
+    space = float(measure(" "))
+    hang = max((float(measure(mark)) for mark in set(text) if mark in HANGING_PUNCTUATION), default=0.0) * 0.42 if hanging else 0.0
+    needed: dict[tuple[str, ...], float] = {}
 
     @lru_cache(maxsize=4096)
     def solve(words: tuple[str, ...], line: int):
         if not words:
             return (0.0, ()) if line == count else None
         if line >= count:
+            return None
+        natural = needed.get(words)
+        if natural is None:
+            natural = needed[words] = float(measure(" ".join(words)))
+        left = count - line
+        if natural * 0.97 - (left - 1) * space - left * hang > room[line]:
             return None
         best = None
         for end in range(1, len(words) + 1):
