@@ -1035,6 +1035,9 @@ class CanvasView(QGraphicsView):
         self._strip_previews: dict[str, QPixmap] = {}
         self._strip_stale: set[str] = set()
         self._spill_items: list[QGraphicsPixmapItem] = []
+        # A page chosen by hand stays the edited one until the view is scrolled.
+        self._strip_hold = False
+        self._strip_by_scroll = False
         self._strip_check_timer = QTimer(self)
         self._strip_check_timer.setSingleShot(True)
         self._strip_check_timer.setInterval(0)
@@ -1251,6 +1254,10 @@ class CanvasView(QGraphicsView):
                     jumped = previous_center is not None
                 self._strip_active = new_active
                 self._strip_pending = None
+                # Chosen with a click or in the list: near a join the middle
+                # of the view is still on the other page, which took it back.
+                self._strip_hold = not self._strip_by_scroll
+                self._strip_by_scroll = False
             self._strip_requested = -1
             rects = self._strip_layout(self._strip_active)
             self._strip_rects = rects
@@ -1320,14 +1327,16 @@ class CanvasView(QGraphicsView):
                 return index
         return None
 
-    def _schedule_strip_check(self, *_args) -> None:
+    def _schedule_strip_check(self, *scrolled) -> None:
         if self._strip_enabled and not self._strip_applying:
+            if scrolled:
+                self._strip_hold = False
             self._strip_check_timer.start()
 
     def _check_strip_boundary(self) -> None:
         """Hand editing to the neighbour that now fills the middle of the view."""
         if (not self._strip_enabled or self._strip_applying or self._strip_pending is not None
-                or self._strip_requested >= 0 or self._pixmap_item.pixmap().isNull()):
+                or self._strip_requested >= 0 or self._pixmap_item.pixmap().isNull() or self._strip_hold):
             return
         # Never switch pages in the middle of a gesture or while typing.
         if (self._inline_editor is not None or self._drawing_item is not None
@@ -1346,6 +1355,7 @@ class CanvasView(QGraphicsView):
                 target = self._strip_active + 1
         if target is not None and target != self._strip_active:
             self._strip_requested = target
+            self._strip_by_scroll = True
             self.strip_page_requested.emit(target)
 
     def fit_width(self) -> None:

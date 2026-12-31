@@ -5815,10 +5815,29 @@ class MainWindow(RegionNavigation, QMainWindow):
         key = self._active_key()
         source_states = copy.deepcopy(self._source_layer_states(key))
         regions = self._with_learned_margin(regions)
+        pages = [item for item in self.project.pages if item.path]
+        place = next((index for index, item in enumerate(pages) if item.path == page.path), -1)
+
+        def prepare(progress, cancelled):
+            if (place < 0 or source_states or is_psd(page.path)
+                    or not any(crosses_join(box, int(page.height)) for box in regions)):
+                return self.cleaner.prepare_masks(page.path, regions, progress, cancelled, source_states)
+            # A balloon cut by the join: the ink is looked for with the other
+            # half in sight, and the mask comes back cut to this page.
+            above = pages[place - 1].path if place > 0 and not is_psd(pages[place - 1].path) else None
+            below = pages[place + 1].path if place + 1 < len(pages) and not is_psd(pages[place + 1].path) else None
+            joined, top = page_with_context(page.path, above, below)
+            plan = self.cleaner.prepare_masks(
+                joined, [dict(box, y=int(box.get("y", 0)) + top) for box in regions],
+                progress, cancelled, source_states)
+            plan = without_context(plan, top, int(page.height))
+            plan["image_path"] = str(page.path)
+            if "masked_pixels" in plan:
+                plan["masked_pixels"] = sum(int(np.count_nonzero(entry["mask"])) for entry in plan["entries"])
+            return plan
+
         self._start_task(
-            lambda progress, cancelled: self.cleaner.prepare_masks(
-                page.path, regions, progress, cancelled, source_states
-            ),
+            prepare,
             "Máscara de texto",
             "La máscara está lista para revisión.",
             lambda plan: self._show_mask_preview(

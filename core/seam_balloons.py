@@ -253,6 +253,9 @@ def without_context(result: dict, top: int, page_height: int) -> dict:
         if last <= first:
             return None
         cut_item = dict(item, y=y + first)
+        origin = item.get("gradient_origin")
+        if origin is not None:
+            cut_item["gradient_origin"] = [origin[0], int(origin[1]) - top]
         if pixels is not None:
             cut_item["pixels"] = pixels[first:last].copy()
         if mask is not None:
@@ -262,13 +265,13 @@ def without_context(result: dict, top: int, page_height: int) -> dict:
         return cut_item
 
     restored = dict(result)
-    for name in ("patches", "review_entries"):
+    for name in ("patches", "review_entries", "entries"):
         if name in result:
             restored[name] = [kept for kept in (cut(item) for item in result[name]) if kept is not None]
     if "targets" in result:
         restored["targets"] = [dict(target, y=int(target["y"]) - top) if "y" in target else dict(target)
                                for target in result["targets"]]
-    for entry in restored.get("review_entries", []):
+    for entry in [*restored.get("review_entries", []), *restored.get("entries", [])]:
         target = entry.get("target")
         if isinstance(target, dict) and "y" in target:
             entry["target"] = dict(target, y=int(target["y"]) - top)
