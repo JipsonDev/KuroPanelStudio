@@ -164,94 +164,82 @@ def _word_wrap(
     text: str, widths: list[float], measure: Callable[[str], float], language: str,
     hyphenate: bool, orphan_control: bool, hanging: bool,
 ) -> list[str] | None:
-    initial = tuple(" ".join(str(text).replace("\n", " ").split()).split())
-    count = len(widths)
-    # What is left can never fit in the lines that are left: say so before
-    # trying every break and every hyphen (most of the time of a failed size).
+    words = " ".join(str(text).replace("\n", " ").split()).split()
+    count, total = len(widths), len(words)
+    # What is left to place is always the end of the text, so the word and the
+    # letter where it starts say everything about it.
+    space = float(measure(" ")) if total > 1 else 0.0
+    rest = [0.0] * (total + 1)
+    for index in range(total - 1, -1, -1):
+        rest[index] = float(measure(words[index])) + (space + rest[index + 1] if index + 1 < total else 0.0)
+    # Room left from each line on: a break hides one space, and the mark that
+    # hangs outside is never wider than the widest one.
+    hung = max((float(measure(word[-1])) for word in words if word[-1] in HANGING_PUNCTUATION), default=0.0) \
+        if hanging else 0.0
     room = [0.0] * (count + 1)
-    for index in range(count - 1, -1, -1):
-        room[index] = room[index + 1] + float(widths[index])
-    space = float(measure(" "))
-    hang = max((float(measure(mark)) for mark in set(text) if mark in HANGING_PUNCTUATION), default=0.0) * 0.42 if hanging else 0.0
-    needed: dict[tuple[str, ...], float] = {}
-    hang_room = max((float(measure(mark)) for mark in HANGING_PUNCTUATION if mark in text), default=0.0)
+    for line in range(count - 1, -1, -1):
+        room[line] = room[line + 1] + widths[line] + space + hung * 0.42
+    slack = 1.0 + (rest[0] if total else 0.0) * 0.03  # kerning lost or won at a cut
 
-    @lru_cache(maxsize=4096)
-    def solve(words: tuple[str, ...], line: int):
-        if not words:
+    @lru_cache(maxsize=None)
+    def solve(start: int, offset: int, line: int):
+        if start == total:
             return (0.0, ()) if line == count else None
         if line >= count:
             return None
-        natural = needed.get(words)
-        if natural is None:
-            natural = needed[words] = float(measure(" ".join(words)))
-        left = count - line
-        if natural * 0.97 - (left - 1) * space - left * hang > room[line]:
-            return None
+        first = words[start][offset:]
+        left = rest[start] if not offset else float(measure(first)) + (
+            space + rest[start + 1] if start + 1 < total else 0.0)
+        if left > room[line] + slack:
+            return None  # not even filling every line that is left
+        width = widths[line]
         best = None
-        for end in range(1, len(words) + 1):
-            candidate = " ".join(words[:end])
+        candidate = ""
+        for end in range(start + 1, total + 1):
+            candidate = first if end == start + 1 else f"{candidate} {words[end - 1]}"
             used = _visible_width(candidate, measure, hanging)
-            if used > widths[line]:
+            if used > width:
                 break
-            if language == "ko" and end < len(words):
+            if language == "ko" and end < total:
                 # Korean uses spaces like a word language, while its paired
                 # punctuation follows the same non-starter rules as CJK.
                 if candidate[-1] in CJK_OPENING or words[end][:1] in CJK_CLOSING:
                     continue
-            tail = solve(words[end:], line + 1)
+            tail = solve(end, 0, line + 1)
             if tail is not None:
-                empty = (widths[line] - used) / max(1.0, widths[line])
-                cost = tail[0] + empty * empty + _line_penalty(words[:end], line, count, language, orphan_control)
-                result = (cost, (candidate, *tail[1]))
-                if best is None or result[0] < best[0]:
-                    best = result
-        if best is None and hyphenate and language == "es":
-            prefix_words = []
-            for word_index, word in enumerate(words):
-                base = " ".join(prefix_words)
-                if base and float(measure(base)) > widths[line] + hang_room:
-                    break  # the words before it no longer fit: nor will a piece more
-                for point in reversed(spanish_hyphen_points(word)):
-                    prefix = word[:point] + "-"
-                    candidate = f"{base} {prefix}".strip()
-                    used = _visible_width(candidate, measure, hanging)
-                    if used > widths[line]:
-                        continue
-                    remainder = (word[point:], *words[word_index + 1:])
-                    tail = solve(tuple(remainder), line + 1)
-                    if tail is None:
-                        continue
-                    empty = (widths[line] - used) / max(1.0, widths[line])
-                    result = (tail[0] + empty * empty + 0.08, (candidate, *tail[1]))
-                    if best is None or result[0] < best[0]:
-                        best = result
-                prefix_words.append(word)
-        if best is None and hyphenate and language == "es":
-            prefix_words = []
-            for word_index, word in enumerate(words):
-                base = " ".join(prefix_words)
-                if base and float(measure(base)) > widths[line] + hang_room:
-                    break  # the words before it no longer fit: nor will a piece more
-                for point in reversed(_emergency_hyphen_points(word)):
-                    if unicodedata.category(word[point]).startswith("M"):
+                empty = (width - used) / max(1.0, width)
+                cost = tail[0] + empty * empty + _line_penalty(
+                    (first, *words[start + 1:end]), line, count, language, orphan_control)
+                if best is None or cost < best[0]:
+                    best = (cost, (candidate, *tail[1]))
+        if best is not None or not hyphenate or language != "es":
+            return best
+        for points_of, penalty in ((spanish_hyphen_points, 0.08), (_emergency_hyphen_points, 0.5)):
+            base = ""
+            for index in range(start, total):
+                word = first if index == start else words[index]
+                if base and float(measure(base)) > width + hung:
+                    break  # the words before it already fill the line
+                for point in reversed(points_of(word)):
+                    if penalty == 0.5 and unicodedata.category(word[point]).startswith("M"):
                         continue
                     candidate = f"{base} {word[:point]}-".strip()
                     used = _visible_width(candidate, measure, hanging)
-                    if used > widths[line]:
+                    if used > width:
                         continue
-                    remainder = (word[point:], *words[word_index + 1:])
-                    tail = solve(tuple(remainder), line + 1)
+                    tail = solve(index, (offset if index == start else 0) + point, line + 1)
                     if tail is None:
                         continue
-                    empty = (widths[line] - used) / max(1.0, widths[line])
-                    result = (tail[0] + empty * empty + 0.5, (candidate, *tail[1]))
-                    if best is None or result[0] < best[0]:
-                        best = result
-                prefix_words.append(word)
+                    empty = (width - used) / max(1.0, width)
+                    cost = tail[0] + empty * empty + penalty
+                    if best is None or cost < best[0]:
+                        best = (cost, (candidate, *tail[1]))
+                base = f"{base} {word}".strip()
+            if best is not None:
+                return best
         return best
 
-    result = solve(initial, 0)
+    result = solve(0, 0, 0)
     return list(result[1]) if result else None
 
 

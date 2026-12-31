@@ -605,6 +605,9 @@ class TextRegionItem(QGraphicsRectItem):
                 self._commit_geometry(change_kind=change_kind, notify=False)
             elif was_dragged:
                 self._restore_look()
+            views = self.scene().views() if self.scene() is not None else []
+            if views and getattr(views[0], "_resize_fit_pending", None) is self:
+                views[0]._fit_pending_resize()  # what stays is composed for the final size
             # On whole pixels, like what is stored: the next press must not
             # find another size.
             place = self.pos()
@@ -1052,6 +1055,11 @@ class CanvasView(QGraphicsView):
         # A page chosen by hand stays the edited one until the view is scrolled.
         self._strip_hold = False
         self._strip_by_scroll = False
+        self._resize_fit_due = 0.0
+        self._resize_fit_pending = None
+        self._resize_fit_timer = QTimer(self)
+        self._resize_fit_timer.setSingleShot(True)
+        self._resize_fit_timer.timeout.connect(self._fit_pending_resize)
         self._strip_check_timer = QTimer(self)
         self._strip_check_timer.setSingleShot(True)
         self._strip_check_timer.setInterval(0)
@@ -2676,13 +2684,33 @@ class CanvasView(QGraphicsView):
             if change_kind == "resize":
                 region["typeset_box_manual"] = True
             # The same composition that stays on release, effects included:
-            # whatever is seen while dragging is the result.
+            # whatever is seen while dragging is the result. A long text takes
+            # longer to compose than the mouse to move again: while the corner
+            # is held the box follows every step and the text the latest one.
+            now = perf_counter()
+            dragging = bool(region_item._resize_edges and any(region_item._resize_edges))
+            if dragging and now < self._resize_fit_due:
+                self._resize_fit_pending = region_item
+                self._resize_fit_timer.start(max(1, int((self._resize_fit_due - now) * 1000)))
+                return
+            self._resize_fit_pending = None
+            self._resize_fit_timer.stop()
             text = self._text_values[index] if index < len(self._text_values) else region.get("applied_text", "")
             self.scene.removeItem(old_item)
             self._text_items[index] = self._make_text_item(str(text), region)
             region_item.overflowing = bool(region.get("text_overflow"))
+            # Only a slow composition is spaced out: the interface then gets at
+            # least as long as it took. A quick one follows every step.
+            spent = perf_counter() - now
+            self._resize_fit_due = perf_counter() + min(.25, spent * 1.5) if spent > .04 else 0.0
             return
         self._position_text_item(old_item, region)
+
+    def _fit_pending_resize(self) -> None:
+        item, self._resize_fit_pending = self._resize_fit_pending, None
+        if item is not None and item in self._regions:
+            self._resize_fit_due = 0.0
+            self._preview_region_geometry(item, "resize")
 
     def redraw_region_text(self, region_item: TextRegionItem) -> None:
         if region_item not in self._regions:
