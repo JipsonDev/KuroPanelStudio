@@ -864,6 +864,8 @@ class CanvasView(QGraphicsView):
         super().focusOutEvent(event)
     regions_changed = Signal(object)
     retouch_committed = Signal(object)
+    # The part of a stroke that went on into the page above (-1) or below (1).
+    neighbour_retouch_committed = Signal(int, object)
     mask_stroke_committed = Signal(object)
     mask_preview_erase_committed = Signal(object)
     mask_apply_requested = Signal()
@@ -1034,6 +1036,10 @@ class CanvasView(QGraphicsView):
         self._strip_items: dict[str, QGraphicsRectItem] = {}
         self._strip_previews: dict[str, QPixmap] = {}
         self._strip_stale: set[str] = set()
+        self._spill_items: list[QGraphicsPixmapItem] = []
+        # A page chosen by hand stays the edited one until the view is scrolled.
+        self._strip_hold = False
+        self._strip_by_scroll = False
         self._strip_check_timer = QTimer(self)
         self._strip_check_timer.setSingleShot(True)
         self._strip_check_timer.setInterval(0)
@@ -1141,6 +1147,23 @@ class CanvasView(QGraphicsView):
         self._strip_stale.update(self._strip_previews.keys() if keys is None else keys)
         self._request_strip_previews()
 
+    def set_spilled_text(self, pieces: list[tuple[QImage, float, float]]) -> None:
+        """Text of a neighbour's box that crosses the join into the page being edited.
+
+        It belongs to the other page, so it is only shown here: a click
+        goes through it to this page's own boxes.
+        """
+        for item in self._spill_items:
+            self.scene.removeItem(item)
+        self._spill_items = []
+        for image, x, y in pieces:
+            item = QGraphicsPixmapItem(QPixmap.fromImage(image))
+            item.setPos(x, y)
+            item.setZValue(2)
+            item.setAcceptedMouseButtons(Qt.NoButton)
+            self.scene.addItem(item)
+            self._spill_items.append(item)
+
     def strip_neighbour_keys(self) -> list[str]:
         return [self._strip_pages[index][0] for index in sorted(self._strip_rects)
                 if 0 <= index < len(self._strip_pages) and index != self._strip_active]
@@ -1233,6 +1256,10 @@ class CanvasView(QGraphicsView):
                     jumped = previous_center is not None
                 self._strip_active = new_active
                 self._strip_pending = None
+                # Chosen with a click or in the list: near a join the middle
+                # of the view is still on the other page, which took it back.
+                self._strip_hold = not self._strip_by_scroll
+                self._strip_by_scroll = False
             self._strip_requested = -1
             rects = self._strip_layout(self._strip_active)
             self._strip_rects = rects
@@ -1302,14 +1329,16 @@ class CanvasView(QGraphicsView):
                 return index
         return None
 
-    def _schedule_strip_check(self, *_args) -> None:
+    def _schedule_strip_check(self, *scrolled) -> None:
         if self._strip_enabled and not self._strip_applying:
+            if scrolled:
+                self._strip_hold = False
             self._strip_check_timer.start()
 
     def _check_strip_boundary(self) -> None:
         """Hand editing to the neighbour that now fills the middle of the view."""
         if (not self._strip_enabled or self._strip_applying or self._strip_pending is not None
-                or self._strip_requested >= 0 or self._pixmap_item.pixmap().isNull()):
+                or self._strip_requested >= 0 or self._pixmap_item.pixmap().isNull() or self._strip_hold):
             return
         # Never switch pages in the middle of a gesture or while typing.
         if (self._inline_editor is not None or self._drawing_item is not None
@@ -1328,6 +1357,7 @@ class CanvasView(QGraphicsView):
                 target = self._strip_active + 1
         if target is not None and target != self._strip_active:
             self._strip_requested = target
+            self._strip_by_scroll = True
             self.strip_page_requested.emit(target)
 
     def fit_width(self) -> None:
@@ -1369,20 +1399,26 @@ class CanvasView(QGraphicsView):
         if not self._strip_enabled or not self._strip_rects:
             return
         painter.save()
+        # Nothing is drawn across the artwork: a balloon cut by the join has
+        # to read as one. The joins are ticks in the margins, and the page
+        # being edited carries a line down each side.
         page = self._page_scene_rect()
-        pen = QPen(QColor(theme_color("accent")), 1, Qt.DashLine)
+        pixel = 1.0 / max(0.01, self.transform().m11())
+        pen = QPen(QColor(theme_color("accent")), 1)
         pen.setCosmetic(True)
         painter.setPen(pen)
         left = min([page.left(), *(r.left() for r in self._strip_rects.values())])
         right = max([page.right(), *(r.right() for r in self._strip_rects.values())])
+        tick = 14 * pixel
         for edge in {page.top(), page.bottom(), *(r.top() for r in self._strip_rects.values())}:
             if rect.top() - 1 <= edge <= rect.bottom() + 1:
-                painter.drawLine(QPointF(left, edge), QPointF(right, edge))
+                painter.drawLine(QPointF(left - tick, edge), QPointF(left - 3 * pixel, edge))
+                painter.drawLine(QPointF(right + 3 * pixel, edge), QPointF(right + tick, edge))
         active = QPen(QColor(theme_color("accent")), 2)
         active.setCosmetic(True)
         painter.setPen(active)
-        painter.setBrush(Qt.NoBrush)
-        painter.drawRect(page)
+        painter.drawLine(QPointF(page.left() - 3 * pixel, page.top()), QPointF(page.left() - 3 * pixel, page.bottom()))
+        painter.drawLine(QPointF(page.right() + 3 * pixel, page.top()), QPointF(page.right() + 3 * pixel, page.bottom()))
         painter.restore()
 
     def set_resource_policy(self, policy) -> None:
@@ -2291,16 +2327,40 @@ class CanvasView(QGraphicsView):
             else QColor(self._brush_color)
         )
 
+    STROKE_REACH = 4000
+
+    def _stroke_reach(self) -> tuple[int, int]:
+        """Rows above and below the page that the stroke in progress may enter.
+
+        In the strip a colour or restoring stroke goes on into the next
+        page; the mask, clone and heal brushes need that page's pixels and
+        stop at the join.
+        """
+        if (not self._strip_enabled or self._stroke_mode in {"mask", "mask_erase"}
+                or self._brush_mode in {"clone", "heal"}):
+            return 0, 0
+        reach = []
+        for index in (self._strip_active - 1, self._strip_active + 1):
+            rect = self._strip_rects.get(index)
+            reach.append(min(self.STROKE_REACH, int(rect.height())) if rect is not None else 0)
+        return reach[0], reach[1]
+
+    def _rasterize_stroke(self, padding: int):
+        """The stroke and the rows it may use above the page (its ``y`` counts from there)."""
+        pixmap = self._pixmap_item.pixmap()
+        above, below = self._stroke_reach()
+        stroke = StrokeEngine.rasterize(
+            [(point.x(), point.y() + above) if point is not None else None for point in self._stroke_points],
+            self._brush_size, pixmap.width(), above + pixmap.height() + below, padding=padding,
+            trusted_continuous=True,
+        )
+        return stroke, above
+
     def _update_raster_stroke_preview(self) -> None:
         """Display the exact compact dab mask; never build a vector connector."""
         if self._stroke_preview is None or not self._stroke_points:
             return
-        pixmap = self._pixmap_item.pixmap()
-        stroke = StrokeEngine.rasterize(
-            [(point.x(), point.y()) if point is not None else None for point in self._stroke_points],
-            self._brush_size, pixmap.width(), pixmap.height(), padding=2,
-            trusted_continuous=True,
-        )
+        stroke, above = self._rasterize_stroke(2)
         if stroke is None:
             self._stroke_preview.setPixmap(QPixmap())
             return
@@ -2316,7 +2376,7 @@ class CanvasView(QGraphicsView):
             rgba.data, stroke.width, stroke.height, int(rgba.strides[0]), QImage.Format_RGBA8888,
         ).copy()
         self._stroke_preview.setPixmap(QPixmap.fromImage(image, Qt.NoFormatConversion))
-        self._stroke_preview.setPos(stroke.x, stroke.y)
+        self._stroke_preview.setPos(stroke.x, stroke.y - above)
 
     def _finish_retouch(self) -> None:
         if not self._stroke_points:
@@ -2335,12 +2395,8 @@ class CanvasView(QGraphicsView):
                 scale = max(abs(float(self.transform().m11())), 0.01)
                 expected_extent = view_extent / scale + float(self._brush_size * 2 + 12)
                 coordinate_jump = local_extent > expected_extent * 1.65 + 24.0
-            stroke = None if coordinate_jump else StrokeEngine.rasterize(
-                [(point.x(), point.y()) if point is not None else None for point in self._stroke_points],
-                self._brush_size, pixmap.width(), pixmap.height(),
-                padding=8 if self._brush_mode in {"mask", "mask_erase"} else 2,
-                trusted_continuous=True,
-            )
+            stroke, above = (None, 0) if coordinate_jump else self._rasterize_stroke(
+                8 if self._brush_mode in {"mask", "mask_erase"} else 2)
             if stroke is not None and self._stroke_view_points:
                 xs = [point.x() for point in self._stroke_view_points]
                 ys = [point.y() for point in self._stroke_view_points]
@@ -2351,6 +2407,32 @@ class CanvasView(QGraphicsView):
                     # The raster moved much farther than the physical cursor.
                     # Discard it instead of persisting a page-edge connector.
                     stroke = None
+            beyond = []
+            if stroke is not None and above + pixmap.height() < stroke.y + stroke.height or (
+                    stroke is not None and stroke.y < above):
+                # The stroke went on into a neighbour: each page takes its rows.
+                whole, page_height = stroke, pixmap.height()
+                first, last = max(0, above - whole.y), min(whole.height, above + page_height - whole.y)
+                if first > 0 and whole.mask[:first].any():
+                    beyond.append((-1, whole.y, whole.mask[:first]))
+                if last < whole.height and whole.mask[max(last, 0):].any():
+                    beyond.append((1, whole.y + max(last, 0) - above - page_height, whole.mask[max(last, 0):]))
+                stroke = None
+                if last > first and whole.mask[first:last].any():
+                    stroke = type(whole)(whole.x, whole.y + first - above, np.ascontiguousarray(whole.mask[first:last]))
+                for delta, row, mask in beyond:
+                    # One stroke, one undo: this page's part records the step.
+                    part = {"x": whole.x, "y": int(row), "mask": np.ascontiguousarray(mask),
+                            "alone": stroke is None}
+                    if delta < 0:
+                        part["from_bottom"] = above - whole.y   # rows of this part above the join
+                    if self._brush_mode == "restore":
+                        part["kind"] = "restore"
+                    else:
+                        part["color"] = (self._brush_color.red(), self._brush_color.green(), self._brush_color.blue())
+                    self.neighbour_retouch_committed.emit(delta, part)
+            elif stroke is not None and above:
+                stroke = type(stroke)(stroke.x, stroke.y - above, stroke.mask)
             if stroke is not None:
                 if self._stroke_mode == "mask":
                     # A mask stroke is a non-destructive draft. Show the exact
@@ -3591,6 +3673,12 @@ class CanvasView(QGraphicsView):
         x = max(0, int(region["x"])); y = max(0, int(region["y"]))
         width = min(base.width() - x, max(1, int(region["width"])))
         height = min(base.height() - y, max(1, int(region["height"])))
+        # A box that crosses the join with the next or previous page of the
+        # strip is laid out whole: half of its balloon is on the other page.
+        crosses = int(region["y"]) < 0 or int(region["y"]) + int(region["height"]) > base.height()
+        if crosses:
+            x, y = int(region["x"]), int(region["y"])
+            width, height = max(1, int(region["width"])), max(1, int(region["height"]))
         if width < 12 or height < 12:
             return None
         use_balloon = bool(style.get("balloon_fit", False))
@@ -3603,7 +3691,7 @@ class CanvasView(QGraphicsView):
             int(style.get("stroke2_width", 0)) if style.get("stroke2_enabled", False) else 0
         )
         padding = effective_balloon_padding(width, height, requested_padding, outline)
-        manual_box = bool(region.get("typeset_box_manual", False))
+        manual_box = bool(region.get("typeset_box_manual", False)) or crosses
         mask_key = (
             int(self._pixmap_item.pixmap().cacheKey()), x, y, width, height,
             padding, use_balloon, shape_type, manual_box,
@@ -4177,7 +4265,14 @@ class CanvasView(QGraphicsView):
             self.finish_inline_text_edit(commit=True)
             event.accept()
             return
+        over_own_box = False
         if self._strip_enabled and not self._page_scene_rect().contains(scene_position):
+            # A box of this page that crosses the join is still this page's.
+            parent = clicked_item
+            while parent is not None and not isinstance(parent, TextRegionItem):
+                parent = parent.parentItem()
+            over_own_box = parent is not None or self._region_at(scene_position) is not None
+        if self._strip_enabled and not over_own_box and not self._page_scene_rect().contains(scene_position):
             # Neighbour pages are previews: a click makes that page editable.
             if event.button() == Qt.LeftButton:
                 index = self._strip_index_at(scene_position)
@@ -4271,7 +4366,8 @@ class CanvasView(QGraphicsView):
             # webtoon this transformed a small move outside the image into a
             # connector from the brush point to y=0. Finish at the last valid
             # point and discard the out-of-image event instead.
-            if not image_scene.contains(current_scene):
+            above, below = self._stroke_reach()
+            if not image_scene.adjusted(0, -above, 0, below).contains(current_scene):
                 self._finish_retouch()
                 event.accept()
                 return
@@ -4336,7 +4432,11 @@ class CanvasView(QGraphicsView):
             current = self.mapToScene(event.position().toPoint())
             rectangle = QRectF(self._draw_origin, current).normalized()
             if self._strip_enabled:
-                rectangle = rectangle.intersected(self._page_scene_rect())
+                # A box may cross the join above or below: its text is drawn
+                # on both pages. Sideways it stays on the page.
+                page = self._page_scene_rect()
+                rectangle = rectangle.intersected(QRectF(
+                    page.left(), page.top() - page.height(), page.width(), page.height() * 3))
             self._drawing_item.setRect(rectangle)
             self._drawing_item._commit_geometry(notify=False)
             event.accept()

@@ -42,7 +42,10 @@ from core.psd_manager import is_psd, load_source_image
 from PIL import Image
 from core.chapter_font_size import measure_chapter_font_size, unify_chapter_font_size
 from core.chapter_review import merge_cleaning, uncleaned_regions
-from core.seam_balloons import SEAM_CHILD_KEY, SEAM_PARTNER_KEY, purge_stitched_files, anchor_first, seam_pairs, stitched_file
+from core.seam_balloons import (SEAM_CHILD_KEY, SEAM_PARTNER_KEY, crosses_join, page_with_context,
+                                 purge_stitched_files, anchor_first, join_boxes, without_context,
+                                 seam_pairs,
+                                 spilled_regions, stitched_file, with_spilled)
 from core.project_manager import IMAGE_EXTENSIONS, ProjectManager, reading_order
 from core.psd_sync import file_signature, inspect_stable_source, reconcile_layer_states
 from core.performance_manager import (
@@ -662,6 +665,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         self.layers.psd_auto_sync_changed.connect(self._set_psd_auto_sync)
         self.canvas_shell.canvas.paths_dropped.connect(self.load_dropped_paths)
         self.canvas_shell.canvas.retouch_committed.connect(self._commit_retouch_patch)
+        self.canvas_shell.canvas.neighbour_retouch_committed.connect(self._commit_neighbour_patch)
         self.canvas_shell.canvas.mask_stroke_committed.connect(self._add_mask_brush_stroke)
         self.canvas_shell.canvas.mask_preview_erase_committed.connect(self._erase_from_mask_preview)
         self.canvas_shell.canvas.mask_apply_requested.connect(self.apply_clean_mask_preview)
@@ -1112,6 +1116,49 @@ class MainWindow(RegionNavigation, QMainWindow):
     def _commit_retouch_patch(self, patch: dict) -> None:
         runtime = "Restauración original" if str(patch.get("kind", "")) == "restore" else "Pincel de color"
         self._append_manual_patch(patch, runtime)
+
+    def _commit_neighbour_patch(self, delta: int, part: dict) -> None:
+        """The rows of a stroke that went on into the page above or below, in the strip."""
+        pages = self.project.pages
+        index = self.project.active_index + int(delta)
+        if not pages or not 0 <= index < len(pages) or pages[index].path is None:
+            return
+        page, active = pages[index], self.project.active_page
+        key = page_key(page)
+        mask = np.ascontiguousarray(part["mask"], dtype=np.uint8)
+        x = int(part["x"]) + (int(page.width) - int(active.width)) // 2
+        # Above, the stroke is measured from the join: its last row is the page's last.
+        y = int(page.height) - int(part["from_bottom"]) if delta < 0 else int(part["y"])
+        left, top = max(0, -x), max(0, -y)
+        right, bottom = min(mask.shape[1], int(page.width) - x), min(mask.shape[0], int(page.height) - y)
+        if right <= left or bottom <= top:
+            return
+        mask = np.ascontiguousarray(mask[top:bottom, left:right])
+        x, y = x + left, y + top
+        if not mask.any() or StrokeEngine.is_suspicious_connector(mask):
+            return
+        restore = part.get("kind") == "restore"
+        patch = {"x": x, "y": y, "mask": mask, "id": uuid.uuid4().hex, "kind": "restore" if restore else "manual"}
+        if self._retouch_layer_state(key)[patch_layer(patch)].get("locked", False):
+            return
+        if restore:
+            try:
+                with load_source_image(page.path, self._source_layer_states(key)) as image:
+                    patch["pixels"] = np.asarray(image.convert("RGB").crop(
+                        (x, y, x + mask.shape[1], y + mask.shape[0])), dtype=np.uint8).copy()
+            except (OSError, ValueError):
+                return
+        else:
+            pixels = np.empty((*mask.shape, 3), dtype=np.uint8)
+            pixels[:, :] = tuple(part["color"])
+            patch["pixels"] = pixels
+        runtime = "Restauración original" if restore else "Pincel de color"
+        current = self.clean_results.get(key, {"patches": [], "targets": [], "runtime": runtime})
+        self.clean_results[key] = {**current, "patches": [*current.get("patches", []), patch], "runtime": runtime}
+        self._dirty = True
+        self.canvas_shell.canvas.invalidate_strip_previews([key])
+        if part.get("alone", True):
+            self._record_history()
 
     def _append_manual_patch(self, patch: dict, runtime: str) -> None:
         if not self.project.pages:
@@ -4129,6 +4176,7 @@ class MainWindow(RegionNavigation, QMainWindow):
             for region in self.regions
         ]
         self.canvas_shell.canvas.add_text_batched(visible_text, self.regions)
+        self._show_spilled_text(key)
         self.layers.set_regions(self.regions)
         clean_result = self.clean_results.get(key, {})
         patches = list(clean_result.get("patches", []))
@@ -4985,6 +5033,14 @@ class MainWindow(RegionNavigation, QMainWindow):
             target.update({
                 key: recognized[key] for key in ("text", SEAM_PARTNER_KEY, SEAM_CHILD_KEY) if key in recognized
             })
+            if recognized.get("seam_joined") and not target.get("seam_joined"):
+                # One balloon, one box: the half with the text covers both. Not
+                # if the box was moved while it was being read.
+                box = [int(recognized.get(name, 0)) for name in ("x", "y", "width", "height")]
+                own = [int(target.get(name, 0)) for name in ("x", "y", "width", "height")]
+                if (box[0] <= own[0] and box[1] <= own[1] and box[0] + box[2] >= own[0] + own[2]
+                        and box[1] + box[3] >= own[1] + own[3]):
+                    target.update(x=box[0], y=box[1], width=box[2], height=box[3], seam_joined=True)
             if SEAM_PARTNER_KEY not in recognized:
                 target.pop(SEAM_PARTNER_KEY, None)
                 target.pop(SEAM_CHILD_KEY, None)
@@ -5285,6 +5341,12 @@ class MainWindow(RegionNavigation, QMainWindow):
         other[SEAM_PARTNER_KEY] = anchor.get("id")
         anchor.pop(SEAM_CHILD_KEY, None)
         other[SEAM_CHILD_KEY] = True
+        # One balloon, one box: the text is set across the join.
+        if not anchor.get("seam_joined"):
+            anchor_page, other_page = (upper_page, lower_page) if anchor is upper else (lower_page, upper_page)
+            join_boxes(anchor, other, (int(anchor_page.width), int(anchor_page.height)),
+                       (int(other_page.width), int(other_page.height)), anchor is upper)
+            anchor["seam_joined"] = True
 
     def _show_chapter_ocr(
         self, results: dict[str, list[dict]],
@@ -5797,10 +5859,29 @@ class MainWindow(RegionNavigation, QMainWindow):
         key = self._active_key()
         source_states = copy.deepcopy(self._source_layer_states(key))
         regions = self._with_learned_margin(regions)
+        pages = [item for item in self.project.pages if item.path]
+        place = next((index for index, item in enumerate(pages) if item.path == page.path), -1)
+
+        def prepare(progress, cancelled):
+            if (place < 0 or source_states or is_psd(page.path)
+                    or not any(crosses_join(box, int(page.height)) for box in regions)):
+                return self.cleaner.prepare_masks(page.path, regions, progress, cancelled, source_states)
+            # A balloon cut by the join: the ink is looked for with the other
+            # half in sight, and the mask comes back cut to this page.
+            above = pages[place - 1].path if place > 0 and not is_psd(pages[place - 1].path) else None
+            below = pages[place + 1].path if place + 1 < len(pages) and not is_psd(pages[place + 1].path) else None
+            joined, top = page_with_context(page.path, above, below)
+            plan = self.cleaner.prepare_masks(
+                joined, [dict(box, y=int(box.get("y", 0)) + top) for box in regions],
+                progress, cancelled, source_states)
+            plan = without_context(plan, top, int(page.height))
+            plan["image_path"] = str(page.path)
+            if "masked_pixels" in plan:
+                plan["masked_pixels"] = sum(int(np.count_nonzero(entry["mask"])) for entry in plan["entries"])
+            return plan
+
         self._start_task(
-            lambda progress, cancelled: self.cleaner.prepare_masks(
-                page.path, regions, progress, cancelled, source_states
-            ),
+            prepare,
             "Máscara de texto",
             "La máscara está lista para revisión.",
             lambda plan: self._show_mask_preview(
@@ -6060,6 +6141,14 @@ class MainWindow(RegionNavigation, QMainWindow):
         if locked:
             summary += f" · {len(locked)} bloqueadas"
 
+        source_states = {page_key(page): copy.deepcopy(self._source_layer_states(page_key(page))) for page in pages}
+        every = [page for page in self.project.pages if page.path]
+        neighbours = {}
+        for index, page in enumerate(every):
+            above = every[index - 1].path if index > 0 and not is_psd(every[index - 1].path) else None
+            below = every[index + 1].path if index + 1 < len(every) and not is_psd(every[index + 1].path) else None
+            neighbours[str(page.path)] = (above, below)
+
         def clean_pages(progress, cancelled):
             results = {}
             for index, page in enumerate(pages, start=1):
@@ -6069,15 +6158,25 @@ class MainWindow(RegionNavigation, QMainWindow):
                 span = max(1, int(100 / len(pages)))
                 page_stage = f"Página {index} de {len(pages)} · limpieza"
                 progress(start, page_stage, page_key(page))
-                results[str(page.path)] = self.cleaner.clean(
-                    page.path,
-                    learned[str(page.path)],
+                boxes, states = learned[str(page.path)], source_states[page_key(page)]
+                image_path, top = page.path, 0
+                if (not states and not is_psd(page.path)
+                        and any(crosses_join(box, int(page.height)) for box in boxes)):
+                    # A balloon cut by the join is cleaned with the other half in sight.
+                    above, below = neighbours[str(page.path)]
+                    image_path, top = page_with_context(page.path, above, below)
+                    boxes = [dict(box, y=int(box.get("y", 0)) + top) for box in boxes]
+                result = self.cleaner.clean(
+                    image_path,
+                    boxes,
                     lambda value, offset=start, amount=span, label=page_stage, current=page_key(page): progress(
                         min(99, offset + int(value * amount / 100)), label, current,
                     ),
                     cancelled,
-                    copy.deepcopy(self._source_layer_states(page_key(page))),
+                    states,
                 )
+                results[str(page.path)] = (
+                    without_context(result, top, int(page.height)) if image_path != page.path else result)
             progress(100)
             return results
 
@@ -6205,6 +6304,36 @@ class MainWindow(RegionNavigation, QMainWindow):
         if results:
             self._record_history()
 
+    def _show_spilled_text(self, key: str) -> None:
+        """Draw on the page being edited the neighbours' text that crosses into it."""
+        from core.export_manager import _draw_region_text
+        from PIL import Image
+        sizes = self._strip_page_sizes()
+        position = next((index for index, entry in enumerate(sizes) if entry[0] == key), -1)
+        pieces = []
+        if position >= 0:
+            _key, width, height = sizes[position]
+            for region in spilled_regions(sizes, position, self.page_regions, self.page_styles):
+                left, top = max(0, int(region["x"])), max(0, int(region["y"]))
+                right = min(width, int(region["x"]) + int(region["width"]))
+                bottom = min(height, int(region["y"]) + int(region["height"]))
+                if right <= left or bottom <= top:
+                    continue
+                band = Image.new("RGBA", (right - left, bottom - top), (0, 0, 0, 0))
+                try:
+                    _draw_region_text(band, {**region, "x": int(region["x"]) - left, "y": int(region["y"]) - top}, {})
+                except (OSError, ValueError):
+                    continue
+                raw = band.tobytes()
+                pieces.append((QImage(raw, band.width, band.height, band.width * 4,
+                                      QImage.Format_RGBA8888).copy(), left, top))
+        self.canvas_shell.canvas.set_spilled_text(pieces)
+        if position >= 0 and self.canvas_shell.canvas.strip_enabled and any(
+                spilled_regions(sizes, index, self.page_regions, self.page_styles)
+                for index in range(max(0, position - 2), min(len(sizes), position + 3))):
+            # The previews around were composed for another page being edited.
+            self.canvas_shell.canvas.invalidate_strip_previews()
+
     def _strip_page_sizes(self) -> list[tuple[str, int, int]]:
         return [(page_key(page), int(page.width), int(page.height)) for page in self.project.pages]
 
@@ -6317,7 +6446,13 @@ class MainWindow(RegionNavigation, QMainWindow):
         if mark is not None and (self._watermark_previewing
                                  or page.name in self.watermark_settings.get("enabled_pages", [])):
             styles["watermark"] = mark
-        source = ChapterStrip([page], {key: copy.deepcopy(self.page_regions.get(key, []))},
+        # Boxes of other pages that cross into this one; those of the page
+        # being edited are already on the canvas, above this preview.
+        sizes = self._strip_page_sizes()
+        position = next((index for index, entry in enumerate(sizes) if entry[0] == key), -1)
+        active_key = self._active_key() if self.project.pages else None
+        spilled = spilled_regions(sizes, position, self.page_regions, self.page_styles, skip=active_key)
+        source = ChapterStrip([page], {key: copy.deepcopy(self.page_regions.get(key, [])) + copy.deepcopy(spilled)},
                               {key: self.clean_results[key]} if key in self.clean_results else {},
                               {key: styles}, cache_bytes=0)
         generation = self._strip_preview_generation
@@ -6468,7 +6603,10 @@ class MainWindow(RegionNavigation, QMainWindow):
         self._learn_typesetting(exported=True)
         self._remember_export_folder(destination.parent)
         pages = [page for page in self.project.pages if page.path]
-        regions_by_page = copy.deepcopy(self.page_regions)
+        # A box that crosses the join between two pages is drawn on both.
+        regions_by_page = with_spilled(
+            [(page_key(page), int(page.width), int(page.height)) for page in self.project.pages],
+            copy.deepcopy(self.page_regions), self.page_styles)
         clean_by_page = dict(self.clean_results)
         styles_by_page = copy.deepcopy(self.page_styles)
         watermark_plan = chapter_watermark_settings([
@@ -6551,6 +6689,10 @@ class MainWindow(RegionNavigation, QMainWindow):
         self._remember_export_folder(destination.parent)
         key = page_key(page)
         regions = copy.deepcopy(self.page_regions.get(key, []))
+        sizes = self._strip_page_sizes()
+        regions += copy.deepcopy(spilled_regions(
+            sizes, next((i for i, entry in enumerate(sizes) if entry[0] == key), -1),
+            self.page_regions, self.page_styles))
         clean_result = self.clean_results.get(key)
         styles = copy.deepcopy(self.page_styles.get(key, {}))
         watermark = self._watermark_for_page(page)
@@ -6591,7 +6733,10 @@ class MainWindow(RegionNavigation, QMainWindow):
         pages = list(self.project.pages)
         folder = str(safe_export_folder(Path(folder), pages, extension))
         active_index = self.project.active_index
-        regions_by_page = copy.deepcopy(self.page_regions)
+        # A box that crosses the join between two pages is drawn on both.
+        regions_by_page = with_spilled(
+            [(page_key(page), int(page.width), int(page.height)) for page in self.project.pages],
+            copy.deepcopy(self.page_regions), self.page_styles)
         clean_by_page = dict(self.clean_results)
         styles_by_page = copy.deepcopy(self.page_styles)
         watermark_settings = copy.deepcopy(self.watermark_settings)

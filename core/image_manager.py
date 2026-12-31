@@ -7,6 +7,11 @@ import threading
 from PySide6.QtCore import QRect, QSize
 from PySide6.QtGui import QImage, QImageReader, QPixmap
 
+# Qt refuses any image over 256 MB once decoded: a strip 60 000 px tall stopped
+# opening from 1119 px of width, with only its thumbnail shown.
+IMAGE_MEMORY_LIMIT_MB = 2048
+QImageReader.setAllocationLimit(IMAGE_MEMORY_LIMIT_MB)
+
 from core.performance_manager import ByteLRUCache
 from core.psd_manager import is_psd, load_source_image, state_signature
 
@@ -114,7 +119,7 @@ class ImageManager:
             reader.setAutoTransform(True)
             image = reader.read()
             if image.isNull():
-                raise RuntimeError(reader.errorString() or f"No se pudo abrir {path.name}.")
+                raise RuntimeError(f"No se pudo leer {path.name}. Puede estar dañada o ser demasiado grande para la memoria.")
         with self._cache_lock:
             self._active_path = cache_key
             self._active_image = image

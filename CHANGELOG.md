@@ -1,5 +1,12 @@
 # Historial de cambios
 
+## 0.3.8 — Modo Tira sobre los cortes
+
+- **Las páginas muy altas y anchas ya abren.** Una tira de 60.000 px de alto dejaba de abrirse a partir de 1.119 px de ancho: se veía la miniatura y el centro quedaba vacío.
+- **Un globo partido entre dos páginas queda como un solo globo.** Al leerlo, la caja que lleva el texto pasa a cubrir las dos mitades, así el texto se compone en el globo entero. Al limpiar el capítulo, cada mitad se limpia viendo la otra, así no quedan letras junto al corte. Los cortes ya no se dibujan sobre la página: son marcas en el margen.
+- **En modo Tira, el pincel de color y el de restaurar cruzan el corte.** Un solo trazo sigue en la página de arriba o de abajo, y se deshace de una vez. La máscara de limpieza, el clon y el corrector todavía se detienen en el corte.
+- **En modo Tira, una caja de texto puede cruzar el corte entre dos páginas.** Dibújala o arrástrala sobre un globo partido: el texto se centra en la caja entera, se ve seguido en pantalla y al exportar sale la mitad que toca en cada página.
+
 ## 0.3.7 — Photoshop en tiempo real, recientes y atajos
 
 - **Photoshop en tiempo real.** El botón «Photoshop», bajo la página, la abre en Photoshop sin sus textos. Cada cambio que hagas allí aparece en KuroPanel en menos de un segundo, sin guardar. Deshacer en Photoshop también lo deshace aquí. Lo que llega se guarda en la capa «Pintura manual», se exporta con la página y entra en el historial. Solo vuelve lo que cambiaste, así que el resto de la página no se toca. Necesita Photoshop instalado en Windows.

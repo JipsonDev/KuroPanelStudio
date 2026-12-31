@@ -15,6 +15,7 @@ from PIL import Image
 from core.export_manager import compose_page
 from core.performance_manager import ByteLRUCache
 from core.project_io import page_key
+from core.seam_balloons import with_spilled
 from core.project_manager import Page
 
 
@@ -45,9 +46,11 @@ class ChapterStrip:
         self.pages = tuple(pages)
         self.width = max(p.width for p in pages)
         self.height = sum(p.height for p in pages)
-        self.regions = regions or {}
         self.clean_results = clean_results or {}
         self.styles = styles or {}
+        # A box that crosses the join between two pages is drawn on both.
+        self.regions = with_spilled(
+            [(page_key(page), page.width, page.height) for page in pages], regions or {}, self.styles)
         self.spans = []
         offset = 0
         for index, page in enumerate(pages):

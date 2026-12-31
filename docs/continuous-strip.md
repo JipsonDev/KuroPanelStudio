@@ -81,3 +81,10 @@ Pillow, cancelación, conservación de parches/marcas, el paso de una página a
 otra al desplazarse sin saltos de vista, que las cajas no salgan de la página
 editable y la integración real con los controles de la ventana.
 Consulta también [la investigación estática de la referencia](reference-38-watermarks-strip.md).
+
+## Cajas sobre el corte entre dos páginas
+
+Una caja de texto puede cruzar el corte: dibújala o arrástrala más allá del borde
+de la página. El texto se centra en la caja entera. La caja pertenece a la página
+donde empezó; en la otra se ve su texto, y al exportar cada página lleva la mitad
+que le toca.
