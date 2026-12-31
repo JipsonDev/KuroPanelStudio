@@ -4207,7 +4207,14 @@ class CanvasView(QGraphicsView):
             self.finish_inline_text_edit(commit=True)
             event.accept()
             return
+        over_own_box = False
         if self._strip_enabled and not self._page_scene_rect().contains(scene_position):
+            # A box of this page that crosses the join is still this page's.
+            parent = clicked_item
+            while parent is not None and not isinstance(parent, TextRegionItem):
+                parent = parent.parentItem()
+            over_own_box = parent is not None or self._region_at(scene_position) is not None
+        if self._strip_enabled and not over_own_box and not self._page_scene_rect().contains(scene_position):
             # Neighbour pages are previews: a click makes that page editable.
             if event.button() == Qt.LeftButton:
                 index = self._strip_index_at(scene_position)

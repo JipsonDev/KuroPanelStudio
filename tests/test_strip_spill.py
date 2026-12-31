@@ -76,3 +76,28 @@ def test_the_half_with_the_text_grows_over_the_other_half():
     lower_anchor = dict(lower)
     join_boxes(lower_anchor, {"x": 100, "y": 340, "width": 200, "height": 60}, (300, 500), (400, 400), False)
     assert lower_anchor == {"x": 50, "y": -60, "width": 200, "height": 100}
+
+
+def test_page_with_context_and_back(tmp_path):
+    from core.seam_balloons import crosses_join, page_with_context, without_context
+    for name, colour, size in (("1.png", "red", (200, 400)), ("2.png", "white", (200, 500)),
+                               ("3.png", "blue", (180, 400))):
+        Image.new("RGB", size, colour).save(tmp_path / name)
+    joined, top = page_with_context(tmp_path / "2.png", tmp_path / "1.png", tmp_path / "3.png",
+                                    context=300, directory=tmp_path / "seams")
+    with Image.open(joined) as image:
+        # 300 px of the page above; the one below has another width and is left out.
+        assert top == 300 and image.size == (200, 800)
+        assert image.getpixel((5, 299)) == (255, 0, 0) and image.getpixel((5, 300)) == (255, 255, 255)
+    mask = np.zeros((100, 20), np.uint8)
+    mask[:, :] = 255
+    pixels = np.arange(100, dtype=np.uint8)[:, None, None].repeat(20, 1).repeat(3, 2)
+    result = {"patches": [{"x": 4, "y": 250, "pixels": pixels, "mask": mask},      # 50 rows above the page
+                          {"x": 4, "y": 100, "pixels": pixels, "mask": mask}],     # all of it in the band above
+              "targets": [{"id": "a", "y": 310}]}
+    back = without_context(result, top, 500)
+    assert [(p["y"], p["mask"].shape, int(p["pixels"][0, 0, 0])) for p in back["patches"]] == [(0, (50, 20), 50)]
+    assert back["targets"] == [{"id": "a", "y": 10}]
+    assert crosses_join({"x": 0, "y": 450, "width": 10, "height": 80}, 500)
+    assert crosses_join({"x": 0, "y": 10, "width": 10, "height": 80, "seam_partner": "b"}, 500)
+    assert not crosses_join({"x": 0, "y": 10, "width": 10, "height": 80}, 500)

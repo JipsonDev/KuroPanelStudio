@@ -186,3 +186,90 @@ def with_spilled(pages: list[tuple[str, int, int]], regions: dict, styles: dict 
         if extra:
             joined[key] = list(regions.get(key, [])) + extra
     return joined
+
+
+SEAM_CONTEXT = 300
+
+
+def crosses_join(region: dict, page_height: int) -> bool:
+    """A box read with its other half, or one that goes past the top or bottom of its page."""
+    _x, y, _width, height = _box(region)
+    return bool(region.get(SEAM_PARTNER_KEY)) or int(region.get("y", 0)) < 0 or y + height > page_height
+
+
+def page_with_context(page_path: Path, above: Path | None, below: Path | None,
+                      context: int = SEAM_CONTEXT, directory: Path | None = None) -> tuple[Path, int]:
+    """The page with a band of its neighbours pasted above and below, and the band's height above.
+
+    Half a balloon gives the cleaner half the evidence: letters next to the
+    join were left behind, while the same balloon in one image came out
+    clean. Neighbours of another width are left out.
+    """
+    signature = []
+    for path in (page_path, above, below):
+        if path is not None:
+            stat = Path(path).stat()
+            signature.append(f"{Path(path).resolve()}|{stat.st_mtime_ns}|{stat.st_size}")
+        else:
+            signature.append("-")
+    name = "ctx-" + hashlib.sha256(f"{context}\n{chr(10).join(signature)}".encode("utf-8")).hexdigest()[:24] + ".png"
+    folder = Path(directory or Path(tempfile.gettempdir()) / "kuropanel-seams")
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / name
+    with Image.open(page_path) as page:
+        page = page.convert("RGB")
+        bands = []
+        for path, from_bottom in ((above, True), (below, False)):
+            band = None
+            if path is not None:
+                with Image.open(path) as neighbour:
+                    if neighbour.width == page.width:
+                        size = min(context, neighbour.height)
+                        box = (0, neighbour.height - size, neighbour.width, neighbour.height) if from_bottom \
+                            else (0, 0, neighbour.width, size)
+                        band = neighbour.convert("RGB").crop(box)
+            bands.append(band)
+        top = bands[0].height if bands[0] is not None else 0
+        if not target.exists():
+            joined = Image.new("RGB", (page.width, top + page.height + (bands[1].height if bands[1] else 0)), "white")
+            if bands[0] is not None:
+                joined.paste(bands[0], (0, 0))
+            joined.paste(page, (0, top))
+            if bands[1] is not None:
+                joined.paste(bands[1], (0, top + page.height))
+            temporary = target.with_suffix(".tmp.png")
+            joined.save(temporary, compress_level=1)
+            temporary.replace(target)
+    return target, top
+
+
+def without_context(result: dict, top: int, page_height: int) -> dict:
+    """Bring a cleaning made on ``page_with_context`` back to the page: shifted and cut to it."""
+    def cut(item: dict) -> dict | None:
+        y = int(item["y"]) - top
+        pixels, mask = item.get("pixels"), item.get("mask")
+        rows = (mask if mask is not None else pixels).shape[0]
+        first, last = max(0, -y), min(rows, page_height - y)
+        if last <= first:
+            return None
+        cut_item = dict(item, y=y + first)
+        if pixels is not None:
+            cut_item["pixels"] = pixels[first:last].copy()
+        if mask is not None:
+            if not mask[first:last].any():
+                return None
+            cut_item["mask"] = mask[first:last].copy()
+        return cut_item
+
+    restored = dict(result)
+    for name in ("patches", "review_entries"):
+        if name in result:
+            restored[name] = [kept for kept in (cut(item) for item in result[name]) if kept is not None]
+    if "targets" in result:
+        restored["targets"] = [dict(target, y=int(target["y"]) - top) if "y" in target else dict(target)
+                               for target in result["targets"]]
+    for entry in restored.get("review_entries", []):
+        target = entry.get("target")
+        if isinstance(target, dict) and "y" in target:
+            entry["target"] = dict(target, y=int(target["y"]) - top)
+    return restored

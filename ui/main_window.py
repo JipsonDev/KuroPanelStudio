@@ -42,7 +42,8 @@ from core.psd_manager import is_psd, load_source_image
 from PIL import Image
 from core.chapter_font_size import measure_chapter_font_size, unify_chapter_font_size
 from core.chapter_review import merge_cleaning, uncleaned_regions
-from core.seam_balloons import (SEAM_CHILD_KEY, SEAM_PARTNER_KEY, purge_stitched_files, anchor_first, join_boxes,
+from core.seam_balloons import (SEAM_CHILD_KEY, SEAM_PARTNER_KEY, crosses_join, page_with_context,
+                                 purge_stitched_files, anchor_first, join_boxes, without_context,
                                  seam_pairs,
                                  spilled_regions, stitched_file, with_spilled)
 from core.project_manager import IMAGE_EXTENSIONS, ProjectManager, reading_order
@@ -4988,6 +4989,14 @@ class MainWindow(RegionNavigation, QMainWindow):
             target.update({
                 key: recognized[key] for key in ("text", SEAM_PARTNER_KEY, SEAM_CHILD_KEY) if key in recognized
             })
+            if recognized.get("seam_joined") and not target.get("seam_joined"):
+                # One balloon, one box: the half with the text covers both. Not
+                # if the box was moved while it was being read.
+                box = [int(recognized.get(name, 0)) for name in ("x", "y", "width", "height")]
+                own = [int(target.get(name, 0)) for name in ("x", "y", "width", "height")]
+                if (box[0] <= own[0] and box[1] <= own[1] and box[0] + box[2] >= own[0] + own[2]
+                        and box[1] + box[3] >= own[1] + own[3]):
+                    target.update(x=box[0], y=box[1], width=box[2], height=box[3], seam_joined=True)
             if SEAM_PARTNER_KEY not in recognized:
                 target.pop(SEAM_PARTNER_KEY, None)
                 target.pop(SEAM_CHILD_KEY, None)
@@ -6069,6 +6078,14 @@ class MainWindow(RegionNavigation, QMainWindow):
         if locked:
             summary += f" · {len(locked)} bloqueadas"
 
+        source_states = {page_key(page): copy.deepcopy(self._source_layer_states(page_key(page))) for page in pages}
+        every = [page for page in self.project.pages if page.path]
+        neighbours = {}
+        for index, page in enumerate(every):
+            above = every[index - 1].path if index > 0 and not is_psd(every[index - 1].path) else None
+            below = every[index + 1].path if index + 1 < len(every) and not is_psd(every[index + 1].path) else None
+            neighbours[str(page.path)] = (above, below)
+
         def clean_pages(progress, cancelled):
             results = {}
             for index, page in enumerate(pages, start=1):
@@ -6078,15 +6095,25 @@ class MainWindow(RegionNavigation, QMainWindow):
                 span = max(1, int(100 / len(pages)))
                 page_stage = f"Página {index} de {len(pages)} · limpieza"
                 progress(start, page_stage, page_key(page))
-                results[str(page.path)] = self.cleaner.clean(
-                    page.path,
-                    learned[str(page.path)],
+                boxes, states = learned[str(page.path)], source_states[page_key(page)]
+                image_path, top = page.path, 0
+                if (not states and not is_psd(page.path)
+                        and any(crosses_join(box, int(page.height)) for box in boxes)):
+                    # A balloon cut by the join is cleaned with the other half in sight.
+                    above, below = neighbours[str(page.path)]
+                    image_path, top = page_with_context(page.path, above, below)
+                    boxes = [dict(box, y=int(box.get("y", 0)) + top) for box in boxes]
+                result = self.cleaner.clean(
+                    image_path,
+                    boxes,
                     lambda value, offset=start, amount=span, label=page_stage, current=page_key(page): progress(
                         min(99, offset + int(value * amount / 100)), label, current,
                     ),
                     cancelled,
-                    copy.deepcopy(self._source_layer_states(page_key(page))),
+                    states,
                 )
+                results[str(page.path)] = (
+                    without_context(result, top, int(page.height)) if image_path != page.path else result)
             progress(100)
             return results
 
