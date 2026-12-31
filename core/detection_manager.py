@@ -557,7 +557,7 @@ class DetectionManager:
         return len(glyphs) >= 6 and sum(area for _, _, area in glyphs) >= ink_pixels * .75
 
     # Part of the cache key: results of an older way of detecting are not reused.
-    ALGORITHM = 2
+    ALGORITHM = 3
     # A strip this tall keeps 14 px lettering readable once reduced to 640 px.
     FINE_TILE, FINE_OVERLAP = 1280, 300
 
@@ -721,6 +721,8 @@ class DetectionManager:
         deliberately conservative so nearby but independent bubbles stay apart.
         """
         regions = list(regions)
+        if image is not None:
+            regions = DetectionManager._drop_boxes_over_joined_balloons(regions, image)
         evidence_cache: dict[tuple, bool | None] = {}
         changed = True
         while changed:
@@ -794,7 +796,97 @@ class DetectionManager:
         second_mask = first_mask if first is second else enclosed_balloon_mask(rgb, selections[1])
         if first_mask is None or second_mask is None:
             return None
-        return bool(np.any((first_mask > 0) & (second_mask > 0)))
+        if not np.any((first_mask > 0) & (second_mask > 0)):
+            return False
+        # Two balloons drawn touching share one background. A box lying over
+        # the other is the same text found twice, not a second balloon.
+        across = min(first.x + first.width, second.x + second.width) - max(first.x, second.x)
+        down = min(first.y + first.height, second.y + second.height) - max(first.y, second.y)
+        smaller = min(first.width * first.height, second.width * second.height)
+        if max(0, across) * max(0, down) > smaller * .1:
+            return True
+        return not DetectionManager._narrows_between(
+            DetectionManager._edge_distance(first_mask), first, second, left, top)
+
+    # Lines of one balloon stay connected at the full depth of the shallower
+    # one (1.00 measured); two touching balloons part at .70 to .85 of it.
+    BALLOON_NECK = .92
+
+    @staticmethod
+    def _edge_distance(mask: np.ndarray) -> np.ndarray:
+        import cv2
+        inside = np.pad((mask > 0).astype(np.uint8), 1)
+        return cv2.distanceTransform(inside, cv2.DIST_L2, 5)[1:-1, 1:-1]
+
+    @staticmethod
+    def _narrows_between(distance: np.ndarray, first: TextRegion, second: TextRegion,
+                         left: int, top: int) -> bool:
+        """Tell whether the background pinches between two texts.
+
+        ``distance`` is how far each pixel is from the outline. False also
+        when one of the texts is outside that background: nothing is known.
+        """
+        import cv2
+        depths, places = [], []
+        for region in (first, second):
+            y, x = max(0, region.y - top), max(0, region.x - left)
+            part = distance[y:max(0, region.y + region.height - top), x:max(0, region.x + region.width - left)]
+            if not part.size:
+                return False
+            row, column = np.unravel_index(int(part.argmax()), part.shape)
+            depths.append(float(part[row, column]))
+            places.append((y + int(row), x + int(column)))
+        if min(depths) <= 0:
+            return False
+        wide = (distance >= min(depths) * DetectionManager.BALLOON_NECK).astype(np.uint8)
+        labels = cv2.connectedComponents(wide)[1]
+        return bool(labels[places[0]] != labels[places[1]])
+
+    @staticmethod
+    def _drop_boxes_over_joined_balloons(regions: list[TextRegion], image: Image.Image) -> list[TextRegion]:
+        """Drop a box laid over two touching balloons that also have their own.
+
+        The model gives the pair and each balloon. The merge below would let
+        the large box swallow the good ones, and both texts be read as one.
+        """
+        from core.balloon_geometry import enclosed_balloon_mask
+        dropped: set[int] = set()
+        for big in regions:
+            inner = []
+            for item in regions:
+                if item is big or item.width * item.height > big.width * big.height * .7:
+                    continue
+                across = min(big.x + big.width, item.x + item.width) - max(big.x, item.x)
+                down = min(big.y + big.height, item.y + item.height) - max(big.y, item.y)
+                if across > 0 and down > 0 and across * down >= item.width * item.height * .9:
+                    inner.append(item)
+            if len(inner) < 2:
+                continue
+            # The small boxes must account for the whole text of the large one.
+            if (max(i.x + i.width for i in inner) - min(i.x for i in inner) < big.width * .8
+                    or max(i.y + i.height for i in inner) - min(i.y for i in inner) < big.height * .8):
+                continue
+            inner.sort(key=lambda item: (item.y, item.x))
+            for margin in (80, 200):
+                left, top = max(0, big.x - margin), max(0, big.y - margin)
+                right = min(image.width, big.x + big.width + margin)
+                bottom = min(image.height, big.y + big.height + margin)
+                if right <= left or bottom <= top or (right - left) * (bottom - top) > 1_000_000:
+                    break
+                rgb = np.asarray(image.crop((left, top, right, bottom)))
+                selection = np.zeros(rgb.shape[:2], np.uint8)
+                own = inner[0]
+                selection[max(0, own.y - top):own.y + own.height - top,
+                          max(0, own.x - left):own.x + own.width - left] = 255
+                mask = enclosed_balloon_mask(rgb, selection)
+                if mask is None:
+                    continue
+                distance = DetectionManager._edge_distance(mask)
+                if any(DetectionManager._narrows_between(distance, a, b, left, top)
+                       for a, b in zip(inner, inner[1:])):
+                    dropped.add(id(big))
+                break
+        return [item for item in regions if id(item) not in dropped]
 
     @staticmethod
     def _are_adjacent_lines(first: TextRegion, second: TextRegion) -> bool:

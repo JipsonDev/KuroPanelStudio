@@ -1,5 +1,11 @@
 # Historial de cambios
 
+## 0.3.10 — Editar sin tirones
+
+- **Estirar una caja, pasar por la lista de fuentes y cambiar el tamaño ya no congelan la ventana.** El reparto del texto en líneas es de 3 a 5 veces más rápido y da las mismas líneas. Al estirar, la caja sigue al ratón aunque el texto tarde en componerse.
+- **Dos globos pegados ya no salen como una sola caja.** Si la detección da una caja sobre los dos y otra para cada uno, se queda con las de cada globo.
+- **La marca del sitio repetida en el borde de cada página ya no se manda a leer.**
+
 ## 0.3.9 — Ctrl + clic y detección del capítulo
 
 - **Ctrl + clic vuelve a borrar la caja**, como antes de la 0.3.0. Para elegir varias cajas usa Mayús + clic.
