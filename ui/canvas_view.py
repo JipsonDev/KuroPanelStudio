@@ -1387,20 +1387,26 @@ class CanvasView(QGraphicsView):
         if not self._strip_enabled or not self._strip_rects:
             return
         painter.save()
+        # Nothing is drawn across the artwork: a balloon cut by the join has
+        # to read as one. The joins are ticks in the margins, and the page
+        # being edited carries a line down each side.
         page = self._page_scene_rect()
-        pen = QPen(QColor(theme_color("accent")), 1, Qt.DashLine)
+        pixel = 1.0 / max(0.01, self.transform().m11())
+        pen = QPen(QColor(theme_color("accent")), 1)
         pen.setCosmetic(True)
         painter.setPen(pen)
         left = min([page.left(), *(r.left() for r in self._strip_rects.values())])
         right = max([page.right(), *(r.right() for r in self._strip_rects.values())])
+        tick = 14 * pixel
         for edge in {page.top(), page.bottom(), *(r.top() for r in self._strip_rects.values())}:
             if rect.top() - 1 <= edge <= rect.bottom() + 1:
-                painter.drawLine(QPointF(left, edge), QPointF(right, edge))
+                painter.drawLine(QPointF(left - tick, edge), QPointF(left - 3 * pixel, edge))
+                painter.drawLine(QPointF(right + 3 * pixel, edge), QPointF(right + tick, edge))
         active = QPen(QColor(theme_color("accent")), 2)
         active.setCosmetic(True)
         painter.setPen(active)
-        painter.setBrush(Qt.NoBrush)
-        painter.drawRect(page)
+        painter.drawLine(QPointF(page.left() - 3 * pixel, page.top()), QPointF(page.left() - 3 * pixel, page.bottom()))
+        painter.drawLine(QPointF(page.right() + 3 * pixel, page.top()), QPointF(page.right() + 3 * pixel, page.bottom()))
         painter.restore()
 
     def set_resource_policy(self, policy) -> None:
