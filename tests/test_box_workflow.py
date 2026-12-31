@@ -221,7 +221,7 @@ def test_a_locked_box_is_not_joined_but_can_be_chosen(window):
 
 def test_right_click_keeps_what_was_chosen(window):
     click(window, 0)
-    click(window, 1, Qt.ControlModifier)
+    click(window, 1, Qt.ShiftModifier)
     canvas = window.canvas_shell.canvas
     centre = canvas.mapFromScene(canvas._regions[1].sceneBoundingRect().center())
     QTest.mousePress(canvas.viewport(), Qt.RightButton, Qt.NoModifier, centre)
