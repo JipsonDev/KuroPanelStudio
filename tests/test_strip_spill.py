@@ -101,3 +101,37 @@ def test_page_with_context_and_back(tmp_path):
     assert crosses_join({"x": 0, "y": 450, "width": 10, "height": 80}, 500)
     assert crosses_join({"x": 0, "y": 10, "width": 10, "height": 80, "seam_partner": "b"}, 500)
     assert not crosses_join({"x": 0, "y": 10, "width": 10, "height": 80}, 500)
+
+
+def test_a_stroke_that_goes_on_into_the_next_page_is_shared_between_both(tmp_path):
+    import pytest
+    pytest.importorskip("PySide6")
+    from types import SimpleNamespace
+    from ui.main_window import MainWindow
+
+    pages = []
+    for name in ("1.png", "2.png"):
+        Image.new("RGB", (400, 400), (10, 20, 30)).save(tmp_path / name)
+        pages.append(Page(name, tmp_path / name, 400, 400))
+    recorded, refreshed = [], []
+    fake = SimpleNamespace(
+        project=SimpleNamespace(pages=pages, active_index=1, active_page=pages[1]),
+        clean_results={}, _dirty=False,
+        _retouch_layer_state=lambda key: {"paint": {}, "restore": {}, "automatic": {}},
+        _source_layer_states=lambda key: {},
+        canvas_shell=SimpleNamespace(canvas=SimpleNamespace(invalidate_strip_previews=refreshed.append)),
+        _record_history=lambda: recorded.append(1),
+    )
+    mask = np.full((30, 20), 255, np.uint8)
+    # 30 rows above the join, painted from the page below: the last 30 rows of the page above.
+    MainWindow._commit_neighbour_patch(fake, -1, {"x": 50, "y": 0, "mask": mask, "from_bottom": 30,
+                                                  "color": (255, 0, 0), "alone": False})
+    patch = fake.clean_results[page_key(pages[0])]["patches"][0]
+    assert (patch["x"], patch["y"], patch["mask"].shape) == (50, 370, (30, 20))
+    assert tuple(patch["pixels"][0, 0]) == (255, 0, 0) and not recorded and fake._dirty
+    fake.project.active_index, fake.project.active_page = 0, pages[0]
+    MainWindow._commit_neighbour_patch(fake, 1, {"x": 390, "y": 0, "mask": mask, "kind": "restore", "alone": True})
+    patch = fake.clean_results[page_key(pages[1])]["patches"][0]
+    # Cut to the page, with the original pixels of that page.
+    assert (patch["x"], patch["y"], patch["mask"].shape, patch["kind"]) == (390, 0, (30, 10), "restore")
+    assert tuple(patch["pixels"][0, 0]) == (10, 20, 30) and recorded == [1]

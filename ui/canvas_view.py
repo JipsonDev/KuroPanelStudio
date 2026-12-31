@@ -864,6 +864,8 @@ class CanvasView(QGraphicsView):
         super().focusOutEvent(event)
     regions_changed = Signal(object)
     retouch_committed = Signal(object)
+    # The part of a stroke that went on into the page above (-1) or below (1).
+    neighbour_retouch_committed = Signal(int, object)
     mask_stroke_committed = Signal(object)
     mask_preview_erase_committed = Signal(object)
     mask_apply_requested = Signal()
@@ -2325,16 +2327,40 @@ class CanvasView(QGraphicsView):
             else QColor(self._brush_color)
         )
 
+    STROKE_REACH = 4000
+
+    def _stroke_reach(self) -> tuple[int, int]:
+        """Rows above and below the page that the stroke in progress may enter.
+
+        In the strip a colour or restoring stroke goes on into the next
+        page; the mask, clone and heal brushes need that page's pixels and
+        stop at the join.
+        """
+        if (not self._strip_enabled or self._stroke_mode in {"mask", "mask_erase"}
+                or self._brush_mode in {"clone", "heal"}):
+            return 0, 0
+        reach = []
+        for index in (self._strip_active - 1, self._strip_active + 1):
+            rect = self._strip_rects.get(index)
+            reach.append(min(self.STROKE_REACH, int(rect.height())) if rect is not None else 0)
+        return reach[0], reach[1]
+
+    def _rasterize_stroke(self, padding: int):
+        """The stroke and the rows it may use above the page (its ``y`` counts from there)."""
+        pixmap = self._pixmap_item.pixmap()
+        above, below = self._stroke_reach()
+        stroke = StrokeEngine.rasterize(
+            [(point.x(), point.y() + above) if point is not None else None for point in self._stroke_points],
+            self._brush_size, pixmap.width(), above + pixmap.height() + below, padding=padding,
+            trusted_continuous=True,
+        )
+        return stroke, above
+
     def _update_raster_stroke_preview(self) -> None:
         """Display the exact compact dab mask; never build a vector connector."""
         if self._stroke_preview is None or not self._stroke_points:
             return
-        pixmap = self._pixmap_item.pixmap()
-        stroke = StrokeEngine.rasterize(
-            [(point.x(), point.y()) if point is not None else None for point in self._stroke_points],
-            self._brush_size, pixmap.width(), pixmap.height(), padding=2,
-            trusted_continuous=True,
-        )
+        stroke, above = self._rasterize_stroke(2)
         if stroke is None:
             self._stroke_preview.setPixmap(QPixmap())
             return
@@ -2350,7 +2376,7 @@ class CanvasView(QGraphicsView):
             rgba.data, stroke.width, stroke.height, int(rgba.strides[0]), QImage.Format_RGBA8888,
         ).copy()
         self._stroke_preview.setPixmap(QPixmap.fromImage(image, Qt.NoFormatConversion))
-        self._stroke_preview.setPos(stroke.x, stroke.y)
+        self._stroke_preview.setPos(stroke.x, stroke.y - above)
 
     def _finish_retouch(self) -> None:
         if not self._stroke_points:
@@ -2369,12 +2395,8 @@ class CanvasView(QGraphicsView):
                 scale = max(abs(float(self.transform().m11())), 0.01)
                 expected_extent = view_extent / scale + float(self._brush_size * 2 + 12)
                 coordinate_jump = local_extent > expected_extent * 1.65 + 24.0
-            stroke = None if coordinate_jump else StrokeEngine.rasterize(
-                [(point.x(), point.y()) if point is not None else None for point in self._stroke_points],
-                self._brush_size, pixmap.width(), pixmap.height(),
-                padding=8 if self._brush_mode in {"mask", "mask_erase"} else 2,
-                trusted_continuous=True,
-            )
+            stroke, above = (None, 0) if coordinate_jump else self._rasterize_stroke(
+                8 if self._brush_mode in {"mask", "mask_erase"} else 2)
             if stroke is not None and self._stroke_view_points:
                 xs = [point.x() for point in self._stroke_view_points]
                 ys = [point.y() for point in self._stroke_view_points]
@@ -2385,6 +2407,32 @@ class CanvasView(QGraphicsView):
                     # The raster moved much farther than the physical cursor.
                     # Discard it instead of persisting a page-edge connector.
                     stroke = None
+            beyond = []
+            if stroke is not None and above + pixmap.height() < stroke.y + stroke.height or (
+                    stroke is not None and stroke.y < above):
+                # The stroke went on into a neighbour: each page takes its rows.
+                whole, page_height = stroke, pixmap.height()
+                first, last = max(0, above - whole.y), min(whole.height, above + page_height - whole.y)
+                if first > 0 and whole.mask[:first].any():
+                    beyond.append((-1, whole.y, whole.mask[:first]))
+                if last < whole.height and whole.mask[max(last, 0):].any():
+                    beyond.append((1, whole.y + max(last, 0) - above - page_height, whole.mask[max(last, 0):]))
+                stroke = None
+                if last > first and whole.mask[first:last].any():
+                    stroke = type(whole)(whole.x, whole.y + first - above, np.ascontiguousarray(whole.mask[first:last]))
+                for delta, row, mask in beyond:
+                    # One stroke, one undo: this page's part records the step.
+                    part = {"x": whole.x, "y": int(row), "mask": np.ascontiguousarray(mask),
+                            "alone": stroke is None}
+                    if delta < 0:
+                        part["from_bottom"] = above - whole.y   # rows of this part above the join
+                    if self._brush_mode == "restore":
+                        part["kind"] = "restore"
+                    else:
+                        part["color"] = (self._brush_color.red(), self._brush_color.green(), self._brush_color.blue())
+                    self.neighbour_retouch_committed.emit(delta, part)
+            elif stroke is not None and above:
+                stroke = type(stroke)(stroke.x, stroke.y - above, stroke.mask)
             if stroke is not None:
                 if self._stroke_mode == "mask":
                     # A mask stroke is a non-destructive draft. Show the exact
@@ -4318,7 +4366,8 @@ class CanvasView(QGraphicsView):
             # webtoon this transformed a small move outside the image into a
             # connector from the brush point to y=0. Finish at the last valid
             # point and discard the out-of-image event instead.
-            if not image_scene.contains(current_scene):
+            above, below = self._stroke_reach()
+            if not image_scene.adjusted(0, -above, 0, below).contains(current_scene):
                 self._finish_retouch()
                 event.accept()
                 return

@@ -665,6 +665,7 @@ class MainWindow(RegionNavigation, QMainWindow):
         self.layers.psd_auto_sync_changed.connect(self._set_psd_auto_sync)
         self.canvas_shell.canvas.paths_dropped.connect(self.load_dropped_paths)
         self.canvas_shell.canvas.retouch_committed.connect(self._commit_retouch_patch)
+        self.canvas_shell.canvas.neighbour_retouch_committed.connect(self._commit_neighbour_patch)
         self.canvas_shell.canvas.mask_stroke_committed.connect(self._add_mask_brush_stroke)
         self.canvas_shell.canvas.mask_preview_erase_committed.connect(self._erase_from_mask_preview)
         self.canvas_shell.canvas.mask_apply_requested.connect(self.apply_clean_mask_preview)
@@ -1115,6 +1116,49 @@ class MainWindow(RegionNavigation, QMainWindow):
     def _commit_retouch_patch(self, patch: dict) -> None:
         runtime = "Restauración original" if str(patch.get("kind", "")) == "restore" else "Pincel de color"
         self._append_manual_patch(patch, runtime)
+
+    def _commit_neighbour_patch(self, delta: int, part: dict) -> None:
+        """The rows of a stroke that went on into the page above or below, in the strip."""
+        pages = self.project.pages
+        index = self.project.active_index + int(delta)
+        if not pages or not 0 <= index < len(pages) or pages[index].path is None:
+            return
+        page, active = pages[index], self.project.active_page
+        key = page_key(page)
+        mask = np.ascontiguousarray(part["mask"], dtype=np.uint8)
+        x = int(part["x"]) + (int(page.width) - int(active.width)) // 2
+        # Above, the stroke is measured from the join: its last row is the page's last.
+        y = int(page.height) - int(part["from_bottom"]) if delta < 0 else int(part["y"])
+        left, top = max(0, -x), max(0, -y)
+        right, bottom = min(mask.shape[1], int(page.width) - x), min(mask.shape[0], int(page.height) - y)
+        if right <= left or bottom <= top:
+            return
+        mask = np.ascontiguousarray(mask[top:bottom, left:right])
+        x, y = x + left, y + top
+        if not mask.any() or StrokeEngine.is_suspicious_connector(mask):
+            return
+        restore = part.get("kind") == "restore"
+        patch = {"x": x, "y": y, "mask": mask, "id": uuid.uuid4().hex, "kind": "restore" if restore else "manual"}
+        if self._retouch_layer_state(key)[patch_layer(patch)].get("locked", False):
+            return
+        if restore:
+            try:
+                with load_source_image(page.path, self._source_layer_states(key)) as image:
+                    patch["pixels"] = np.asarray(image.convert("RGB").crop(
+                        (x, y, x + mask.shape[1], y + mask.shape[0])), dtype=np.uint8).copy()
+            except (OSError, ValueError):
+                return
+        else:
+            pixels = np.empty((*mask.shape, 3), dtype=np.uint8)
+            pixels[:, :] = tuple(part["color"])
+            patch["pixels"] = pixels
+        runtime = "Restauración original" if restore else "Pincel de color"
+        current = self.clean_results.get(key, {"patches": [], "targets": [], "runtime": runtime})
+        self.clean_results[key] = {**current, "patches": [*current.get("patches", []), patch], "runtime": runtime}
+        self._dirty = True
+        self.canvas_shell.canvas.invalidate_strip_previews([key])
+        if part.get("alone", True):
+            self._record_history()
 
     def _append_manual_patch(self, patch: dict, runtime: str) -> None:
         if not self.project.pages:
