@@ -1,5 +1,7 @@
 # KuroPanel Studio @VERSION@
 
+**Editar sin tirones**: estirar una caja, previsualizar fuentes y cambiar el tamaño ya no congelan la ventana. Dos globos pegados ya no salen como una sola caja.
+
 **Ctrl + clic vuelve a borrar la caja**; para elegir varias, Mayús + clic. «Detectar cajas» en todo el capítulo ya no se salta una página por tener una caja suelta.
 
 **Páginas muy altas**: una tira de 60.000 px de alto ya abre aunque sea ancha.
