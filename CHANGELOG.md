@@ -1,5 +1,10 @@
 # Historial de cambios
 
+## 0.3.11 — Cambiar la fuente de varias cajas sin parón
+
+- **Cambiar la fuente o el tamaño de varias cajas a la vez ya no congela la ventana.** La caja activa cambia al momento y las demás una tras otra.
+- **La primera vez que se usa una fuente cuyo nombre empieza por «[» ya no para el programa unos segundos.** Con miles de fuentes instaladas, sus datos se cargan poco a poco tras arrancar.
+
 ## 0.3.10 — Editar sin tirones
 
 - **Estirar una caja, pasar por la lista de fuentes y cambiar el tamaño ya no congelan la ventana.** El reparto del texto en líneas es de 3 a 5 veces más rápido y da las mismas líneas. Al estirar, la caja sigue al ratón aunque el texto tarde en componerse.

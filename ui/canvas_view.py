@@ -978,6 +978,14 @@ class CanvasView(QGraphicsView):
         self._text_viewport_margin = 0.35
         self._retain_offscreen_text = True
         self._deferred_text_indices: set[int] = set()
+        # Boxes changed together whose text is still to be composed.
+        self._queued_text_layers: dict[int, dict] = {}
+        self._queued_text_regions: list[dict] = []
+        self._queued_text_generation = 0
+        self._queued_text_timer = QTimer(self)
+        self._queued_text_timer.setSingleShot(True)
+        self._queued_text_timer.setInterval(1)
+        self._queued_text_timer.timeout.connect(self._compose_queued_text_layers)
         self._visible_text_timer = QTimer(self)
         self._visible_text_timer.setSingleShot(True)
         self._visible_text_timer.setInterval(35)
@@ -1887,6 +1895,7 @@ class CanvasView(QGraphicsView):
     ) -> None:
         if not 0 <= index < len(self._regions):
             return
+        self.finish_text_layers()
         region_item = self._regions[index]
         if visible is not None:
             region_item.region["visible"] = bool(visible)
@@ -3004,8 +3013,17 @@ class CanvasView(QGraphicsView):
                 bool(region.get("text_overflow", False)) for region in regions
             ])
 
-    def update_text_layers(self, indices: list[int], lines: list[str], regions: list[dict]) -> None:
-        """Rebuild only changed layers instead of walking the complete chapter."""
+    def update_text_layers(
+        self, indices: list[int], lines: list[str], regions: list[dict], first: int = -1,
+    ) -> None:
+        """Rebuild only changed layers instead of walking the complete chapter.
+
+        With several boxes, ``first`` (the active one) is composed now and the
+        rest one after another, keeping their previous text meanwhile: thirteen
+        boxes in one turn held the window for more than half a second.
+        """
+        queued = self._queued_text_layers if self.text_layers_waiting else {}
+        self._queued_text_layers = {}
         if len(self._text_items) != len(regions) or len(self._text_values) != len(regions):
             self.add_text(lines, regions)
             return
@@ -3017,6 +3035,7 @@ class CanvasView(QGraphicsView):
         for index in sorted(set(indices)):
             if not 0 <= index < len(regions):
                 continue
+            queued.pop(index, None)
             region = regions[index]
             text = str(lines[index] if index < len(lines) else region.get("applied_text", ""))
             self._text_values[index] = text
@@ -3033,13 +3052,49 @@ class CanvasView(QGraphicsView):
                 item.setVisible(bool(region.get("visible", True)))
                 item.setOpacity(max(0.0, min(1.0, int(region.get("opacity", 100)) / 100.0)))
                 continue
-            self.scene.removeItem(item)
-            self._text_items[index] = self._make_text_item(text, region)
-            self._deferred_text_indices.discard(index)
-        self.text_layout_status_changed.emit([bool(region.get("text_overflow", False)) for region in regions])
+            queued[index] = region
+        centre = self._text_render_rect(0).center().y() if len(queued) > 1 else 0
+        order = sorted(queued, key=lambda index: (
+            index != first, abs(self._region_rect(queued[index]).center().y() - centre), index))
+        self._queued_text_layers = {index: queued[index] for index in order}
+        self._queued_text_regions = regions
+        self._queued_text_generation = self._text_render_generation
+        self._compose_queued_text_layers()
+
+    @property
+    def text_layers_waiting(self) -> bool:
+        # A page or a complete rebuild asked for later replaces what was queued.
+        return bool(self._queued_text_layers) and self._queued_text_generation == self._text_render_generation
+
+    def _compose_queued_text_layers(self, everything: bool = False) -> None:
+        if self._queued_text_generation != self._text_render_generation:
+            self._queued_text_layers = {}
+            return
+        deadline = perf_counter() + self.TEXT_FRAME_SECONDS
+        while self._queued_text_layers:
+            index = next(iter(self._queued_text_layers))
+            region = self._queued_text_layers.pop(index)
+            if index < len(self._text_items) and index < len(self._text_values):
+                self.scene.removeItem(self._text_items[index])
+                self._text_items[index] = self._make_text_item(self._text_values[index], region)
+                self._deferred_text_indices.discard(index)
+            if not everything and self._queued_text_layers and perf_counter() >= deadline:
+                self._queued_text_timer.start()
+                return
+        self._queued_text_timer.stop()
+        self.text_layout_status_changed.emit([
+            bool(region.get("text_overflow", False)) for region in self._queued_text_regions
+        ])
+        self._queued_text_regions = []
+
+    def finish_text_layers(self) -> None:
+        """Compose now what is queued, before its result is read or changed."""
+        if self.text_layers_waiting:
+            self._compose_queued_text_layers(everything=True)
 
     def preview_text_value(self, index: int, text: str, region: dict) -> None:
         """Update the existing item while typing, without replacement or auto-resizing."""
+        self.finish_text_layers()
         if not 0 <= index < len(self._text_items):
             return
         # ``MainWindow`` and the canvas deliberately keep separate region
@@ -3077,6 +3132,7 @@ class CanvasView(QGraphicsView):
 
     def begin_inline_text_edit(self, index: int, scene_position: QPointF | None = None) -> bool:
         """Edit a layer's final text without leaving the canvas."""
+        self.finish_text_layers()
         if not 0 <= index < len(self._regions) or not 0 <= index < len(self._text_items):
             return False
         if self._inline_editor is not None:
@@ -4223,6 +4279,7 @@ class CanvasView(QGraphicsView):
         if self._inline_editor is not None:
             super().keyPressEvent(event)
             return
+        self.finish_text_layers()
         if event.key() == Qt.Key_O and event.modifiers() == Qt.NoModifier:
             if not event.isAutoRepeat() and not self._comparison_enabled:
                 self.peek_original(True)
@@ -4270,6 +4327,7 @@ class CanvasView(QGraphicsView):
         super().keyReleaseEvent(event)
 
     def mousePressEvent(self, event) -> None:
+        self.finish_text_layers()  # what is about to be touched is what will stay
         scene_position = self.mapToScene(event.position().toPoint())
         clicked_item = self.itemAt(event.position().toPoint())
         if self._inline_editor is not None and event.button() == Qt.LeftButton:

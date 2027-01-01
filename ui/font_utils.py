@@ -3,9 +3,10 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from time import perf_counter
 
 from PySide6.QtCore import QAbstractListModel, QEvent, QModelIndex, QObject, QTimer, Qt
-from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import QComboBox
 
 from ui.theme import UI_FONT
@@ -383,3 +384,48 @@ def register_profile_fonts(manager) -> None:
                     changed = True
     if changed:
         invalidate_font_cache()
+
+
+class FontFamilyLoader(QObject):
+    """Load what Qt knows of each installed font a little at a time.
+
+    Qt reads "[x] Name" as a foundry without a family, and looks for it in
+    every installed font. With two thousand fonts the first text drawn with
+    one of those froze the window for four seconds. Loaded beforehand, that
+    search takes a few milliseconds.
+
+    It runs on the interface thread, in short slices: the font database is
+    locked while it loads, so a worker would hold the window all the same.
+    """
+
+    INTERVAL_MS = 15
+    SLICE_SECONDS = .004
+
+    def __init__(self, parent: QObject, families: list[str], delay_ms: int = 2500) -> None:
+        super().__init__(parent)
+        self._pending = list(families)
+        self._timer = QTimer(self)
+        self._timer.setInterval(self.INTERVAL_MS)
+        self._timer.timeout.connect(self._load_some)
+        QTimer.singleShot(delay_ms, self._timer, self._timer.start)
+
+    def _load_some(self) -> None:
+        if QGuiApplication.mouseButtons():
+            return  # not while something is being dragged
+        deadline = perf_counter() + self.SLICE_SECONDS
+        while self._pending and perf_counter() < deadline:
+            QFontDatabase.styles(self._pending.pop())
+        if not self._pending:
+            self._timer.stop()
+
+    @property
+    def finished(self) -> bool:
+        return not self._pending
+
+
+def load_font_families_when_idle(parent: QObject, delay_ms: int = 2500) -> FontFamilyLoader | None:
+    """Only computers with a font named "[…" need it."""
+    families = QFontDatabase.families()
+    if not any(family.startswith("[") for family in families):
+        return None
+    return FontFamilyLoader(parent, [family for family in families if "[" not in family], delay_ms)

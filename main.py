@@ -91,6 +91,8 @@ def main() -> int:
     WindowThreadCollector(app)
     splash.finish(window)
     window.record_startup_time(perf_counter() - startup_started)
+    from ui.font_utils import load_font_families_when_idle
+    load_font_families_when_idle(window)
     return app.exec()
 
 
