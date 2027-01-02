@@ -861,6 +861,8 @@ class TextOptionsPanel(QScrollArea):
             self.previewing = False
 
     def _family_editing_finished(self) -> None:
+        if self.family.view().isVisible():
+            return  # the list of matches took the focus: the search is still going
         family = commit_font_combo_text(self.family)
         self._update_font_preview(family)
         if not self._loading and self._layer_index >= 0 and not self._font_role_changing:

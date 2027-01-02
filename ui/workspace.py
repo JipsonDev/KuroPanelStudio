@@ -86,6 +86,8 @@ class EditorWorkspace(QWidget):
                 self._follow_panel(tools.widget(index))
             tools.widgetAdded.connect(lambda index: self._follow_panel(tools.widget(index)))
         self.side.splitterMoved.connect(self._remember_layers_height)
+        self.layers_scroll.verticalScrollBar().rangeChanged.connect(
+            lambda *_: QTimer.singleShot(0, self._settle_side))
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -121,6 +123,12 @@ class EditorWorkspace(QWidget):
                     + 2 * panel.frameWidth())
         return panel.sizeHint().height() if panel is not None else 0
 
+    def _layers_need(self) -> int:
+        panel = self.layers_scroll.widget()
+        if panel is None:
+            return 0
+        return panel.minimumSizeHint().height() + 2 * self.layers_scroll.frameWidth()
+
     def _share_side(self):
         """The layers keep their place under the tool while there is height for both."""
         both = self.height() >= self.LAYERS_HEIGHT and not self.panel_only
@@ -135,6 +143,9 @@ class EditorWorkspace(QWidget):
             if not self._layers_chosen:
                 # What the tool leaves empty is room for more layers.
                 layers = max(layers, min(self.height() - self._panel_need(), int(self.height() * 0.62)))
+            # Never less than what the layers need with the list at its smallest:
+            # the rows of the images at the end were left out of sight.
+            layers = max(layers, min(self._layers_need(), int(self.height() * 0.7)))
             if self.side.sizes() != [self.height() - layers, layers]:
                 self._sharing = True
                 try:

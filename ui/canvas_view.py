@@ -1975,7 +1975,15 @@ class CanvasView(QGraphicsView):
         target = current if current is not None else (indices[-1] if indices else -1)
         if reveal and 0 <= target < len(self._regions):
             box = self._regions[target]
-            self.ensureVisible(box.mapRectToScene(box.rect()), 24, 24)
+            rect = box.mapRectToScene(box.rect())
+            seen = self.mapToScene(self.viewport().rect()).boundingRect()
+            margin = min(seen.width(), seen.height()) * .08
+            if seen.adjusted(margin, margin, -margin, -margin).contains(rect):
+                return
+            if rect.width() <= seen.width() and rect.height() <= seen.height():
+                self.centerOn(rect.center())  # in the middle, not at the edge under the bars
+            else:
+                self.ensureVisible(rect, 24, 24)
 
     def clear_cleaning(self) -> None:
         self._clean_render_generation += 1

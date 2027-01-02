@@ -957,6 +957,8 @@ class ProfileSettingsWidget(QWidget):
             self._update_preview(str(model.data(model.index(row, 0), Qt.DisplayRole) or model.selected))
 
     def _family_editing_finished(self) -> None:
+        if self.family.view().isVisible():
+            return  # the list of matches took the focus: the search is still going
         family = commit_font_combo_text(self.family)
         self.font_search.blockSignals(True)
         self.font_search.setText(family)

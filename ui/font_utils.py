@@ -344,6 +344,16 @@ def configure_searchable_font_combo(combo: QComboBox, selected: str = "") -> Non
         combo.blockSignals(False)
         if model.rowCount() > 0:
             combo.view().setCurrentIndex(model.index(0, 0))
+            # Typing in the field is the search: the matches have to be seen,
+            # not only after opening the menu by hand.
+            if line_edit.hasFocus() and combo.isVisible() and not combo.view().isVisible():
+                combo.showPopup()
+                combo.blockSignals(True)
+                combo.setEditText(text)
+                line_edit.setCursorPosition(min(cursor, len(text)))
+                combo.blockSignals(False)
+        elif combo.view().isVisible():
+            combo.hidePopup()
 
     def font_activated(_index: int) -> None:
         # Selecting a filtered result must leave the next drop-down opening
