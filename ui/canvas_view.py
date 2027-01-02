@@ -848,6 +848,7 @@ class CanvasView(QGraphicsView):
     zoom_changed = Signal(int)
     paths_dropped = Signal(list)
     peek_changed = Signal(bool)
+    FONT_MEASURES_LIMIT = 60000  # a few MB: a long drag over several fonts
     _peeking = False
     _peek_hidden: tuple = ()
 
@@ -1004,6 +1005,10 @@ class CanvasView(QGraphicsView):
         self._balloon_mask_cache_bytes = 0
         self._balloon_mask_cache_limit = 24 * 1024 * 1024
         self._text_layout_cache: OrderedDict[tuple, dict] = OrderedDict()
+        # Widths already measured, by font and size. Resizing a box composes
+        # the same words again and again: only the room they get changes.
+        self._font_measures: dict[str, dict[int, tuple[QFontMetricsF, dict[str, float]]]] = {}
+        self._font_measures_count = 0
         self._text_layout_cache_limit = 128
         self._sfx_glyph_cache: OrderedDict[tuple, tuple[list[tuple[str, float, QPainterPath]], str]] = OrderedDict()
         self._sfx_glyph_cache_limit = 64
@@ -1471,10 +1476,37 @@ class CanvasView(QGraphicsView):
         while len(self._sfx_glyph_cache) > self._sfx_glyph_cache_limit:
             self._sfx_glyph_cache.popitem(last=False)
 
+    def _measures_for(self, font: QFont):
+        """Return ``metrics(size)`` and ``advance(size, text)`` for one font."""
+        if self._font_measures_count > self.FONT_MEASURES_LIMIT:
+            self._font_measures.clear(); self._font_measures_count = 0
+        named = QFont(font)
+        named.setPointSize(10)
+        sizes = self._font_measures.setdefault(named.toString(), {})
+
+        def entry(size: int) -> tuple[QFontMetricsF, dict[str, float]]:
+            key = max(6, int(size))
+            found = sizes.get(key)
+            if found is None:
+                named.setPointSize(key)
+                found = sizes[key] = (QFontMetricsF(named), {})
+            return found
+
+        def advance(size: int, value: str) -> float:
+            measured, widths = entry(size)
+            width = widths.get(value)
+            if width is None:
+                width = widths[value] = measured.horizontalAdvance(value)
+                self._font_measures_count += 1
+            return width
+
+        return (lambda size: entry(size)[0]), advance
+
     def _clear_typesetting_caches(self) -> None:
         self._balloon_mask_cache.clear(); self._balloon_mask_cache_bytes = 0
         self._text_layout_cache.clear()
         self._sfx_glyph_cache.clear()
+        self._font_measures.clear(); self._font_measures_count = 0
 
     def trim_memory(self) -> None:
         """Release recomputable masks/layouts without touching visible artwork."""
@@ -2708,10 +2740,10 @@ class CanvasView(QGraphicsView):
             self.scene.removeItem(old_item)
             self._text_items[index] = self._make_text_item(str(text), region)
             region_item.overflowing = bool(region.get("text_overflow"))
-            # Only a slow composition is spaced out: the interface then gets at
-            # least as long as it took. A quick one follows every step.
+            # Only a slow composition is spaced out, the more the slower it is:
+            # the box never waits for it. A quick one follows every step.
             spent = perf_counter() - now
-            self._resize_fit_due = perf_counter() + min(.25, spent * 1.5) if spent > .04 else 0.0
+            self._resize_fit_due = perf_counter() + min(.25, spent * 1.5 - .06) if spent > .04 else 0.0
             return
         self._position_text_item(old_item, region)
 
@@ -3824,17 +3856,7 @@ class CanvasView(QGraphicsView):
         width, height = layout_rect[2], layout_rect[3]
         spacing = int(style.get("line_spacing", 4))
 
-        metrics_cache: dict[int, QFontMetricsF] = {}
-
-        def metrics(size: int) -> QFontMetricsF:
-            key = max(6, int(size))
-            cached = metrics_cache.get(key)
-            if cached is None:
-                measured_font = QFont(font)
-                measured_font.setPointSize(key)
-                cached = QFontMetricsF(measured_font)
-                metrics_cache[key] = cached
-            return cached
+        metrics, advance = self._measures_for(font)
 
         layout_key = (
             mask_key, text, font.family(), int(font.pointSize()), int(font.weight()),
@@ -3852,7 +3874,7 @@ class CanvasView(QGraphicsView):
                 text, mask, int(font.pointSize()), 6,
                 bool(style.get("auto_fit", False) or style.get("fit_once", False)),
                 lambda size: metrics(size).height() + spacing,
-                lambda size, value: metrics(size).horizontalAdvance(value),
+                advance,
                 language=str(style.get("language", "auto")),
                 hyphenate=bool(style.get("hyphenation", True)),
                 orphan_control=bool(style.get("orphan_control", True)),
