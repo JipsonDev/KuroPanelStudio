@@ -1,5 +1,13 @@
 # Historial de cambios
 
+## 0.3.13 — Panel sin cortes y buscador de fuentes
+
+- **Capas ya no se corta.** Sus filas, hasta «Imagen original», quedan a la vista en ventanas pequeñas y grandes; la lista de cajas se desplaza por dentro.
+- **El buscador de fuentes enseña las coincidencias al escribir**, y Enter o un clic aplican la elegida. Volver a la fuente que la caja ya tenía, después de mirar otras, ahora la deja puesta.
+- **El clic en una fila de Capas centra su caja en la página**, también en modo Tira.
+- **El primer texto chino tras abrir el programa ya no lo para varios segundos**: con muchas fuentes instaladas, sus datos se cargan en los primeros segundos.
+- El desplegable del rol de fuente termina en «…» cuando no cabe, en vez de cortar una letra.
+
 ## 0.3.12 — Recalcular el tamaño sin esperar
 
 - **Al estirar una caja, el texto se recalcula mucho más rápido**, sobre todo con chino y japonés, que en la 0.3.10 habían quedado igual de lentos: el texto ya no va por detrás de la caja. Da las mismas líneas y tamaños.

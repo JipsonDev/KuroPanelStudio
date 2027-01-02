@@ -4,7 +4,7 @@ from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPointF, QRectF, QSize
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import (
     QAbstractSpinBox, QCheckBox, QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton,
-    QSizePolicy, QSlider, QStyle, QStyleOptionSlider, QToolButton, QVBoxLayout, QWidget,
+    QSizePolicy, QSlider, QStyle, QStyleOptionComboBox, QStyleOptionSlider, QStylePainter, QToolButton, QVBoxLayout, QWidget,
 )
 from ui.motion import animate, motion_enabled, reveal, spring
 from ui.theme import color
@@ -376,6 +376,19 @@ class ElidedText(QLabel):
         painter = QPainter(self)
         painter.setPen(self.palette().color(self.foregroundRole()))
         painter.drawText(area, int(self.alignment() | Qt.TextSingleLine), shown)
+
+
+class ElidedComboBox(QComboBox):
+    """A choice that ends in «…» when it does not fit, never half a letter."""
+
+    def paintEvent(self, _event) -> None:
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        room = self.style().subControlRect(QStyle.CC_ComboBox, option, QStyle.SC_ComboBoxEditField, self)
+        option.currentText = option.fontMetrics.elidedText(option.currentText, Qt.ElideRight, room.width() - 4)
+        painter = QStylePainter(self)
+        painter.drawComplexControl(QStyle.CC_ComboBox, option)
+        painter.drawControl(QStyle.CE_ComboBoxLabel, option)
 
 
 class PanelHeading(QLabel):

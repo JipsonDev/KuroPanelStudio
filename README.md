@@ -11,9 +11,9 @@
 Editor de escritorio para OCR, traducción, limpieza y typpeo de manhua, manhwa
 y manga. Está construido con Python, PySide6, OpenCV y ONNX Runtime.
 
-**Versión 0.3.12** estrena una interfaz oscura con Texto, Efectos y Capas a la vista, cajas que no se desordenan al estirarlas y aprendizaje de tus correcciones de traducción, typeo y borrado.
+**Versión 0.3.13** estrena una interfaz oscura con Texto, Efectos y Capas a la vista, cajas que no se desordenan al estirarlas y aprendizaje de tus correcciones de traducción, typeo y borrado.
 
-[Descargar instalador para Windows x64](https://github.com/JipsonDev/KuroPanelStudio/releases/download/v0.3.12/KuroPanelStudio-Setup-0.3.12-Windows-x64.exe)
+[Descargar instalador para Windows x64](https://github.com/JipsonDev/KuroPanelStudio/releases/download/v0.3.13/KuroPanelStudio-Setup-0.3.13-Windows-x64.exe)
 · [Última versión](https://github.com/JipsonDev/KuroPanelStudio/releases/latest)
 · [Historial de cambios](CHANGELOG.md)
 
@@ -302,7 +302,7 @@ que puedas compartir legalmente.
 La aplicación instalable se construye con:
 
 ```powershell
-.\build_windows.ps1 -Version 0.3.12
+.\build_windows.ps1 -Version 0.3.13
 ```
 
 La edición compacta CPU-first se construye con:
@@ -314,12 +314,12 @@ La edición compacta CPU-first se construye con:
 Para crear el instalador x64 con Inno Setup 6:
 
 ```powershell
-.\build_installer.ps1 -Version 0.3.12
+.\build_installer.ps1 -Version 0.3.13
 ```
 
-El instalador para GitHub se genera en `github-release/KuroPanelStudio-v0.3.12/`.
+El instalador para GitHub se genera en `github-release/KuroPanelStudio-v0.3.13/`.
 Usa `-LocalOnly` en ambos comandos para generar un instalador local registrado en
-`local-builds/KuroPanelStudio-v0.3.12/`.
+`local-builds/KuroPanelStudio-v0.3.13/`.
 En GitHub, una etiqueta `vX.Y.Z` inicia el flujo de Windows que compila,
 prueba y adjunta el instalador y las notas de cambios a la Release sin subirlos manualmente.
 Consulta [la guía de publicación](docs/actualizaciones.md).
