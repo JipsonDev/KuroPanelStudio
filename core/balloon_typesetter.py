@@ -404,7 +404,12 @@ def fit_balanced_text(
     flattened = separator.join(tokens)
     token_count = max(1, len(tokens), len(str(text).replace("\r\n", "\n").split("\n")))
 
-    def attempt_size(size: int) -> dict | None:
+    def layouts(size: int):
+        """Yield the lines that fit at this size, each better than the last.
+
+        The first one already says that the size fits; going on to the end
+        gives the best, without starting over.
+        """
         compressions = [1.0]
         if auto_scale:
             minimum = max(0.80, 1.0 - max(0, min(20, int(max_horizontal_compression))) / 100.0)
@@ -483,30 +488,34 @@ def fit_balanced_text(
                 }
                 if best_transform is None or score < best_transform["balance_score"]:
                     best_transform = attempt
+                    yield attempt
             if best_transform is not None:
-                return best_transform
-        return None
+                return
 
     if auto_fit:
         # Fitting is monotonic for a fixed mask: once a size fits, smaller
         # sizes fit as well. A binary search replaces the previous exhaustive
         # walk through every point size (often 40+ full linguistic layouts).
+        # The sizes tried on the way only have to answer whether they fit: the
+        # best lines are looked for at the size that stays.
         low, high = int(minimum_size), start
-        best_layout = None
+        best_layout, better = None, iter(())
         while low <= high:
             size = (low + high) // 2
-            candidate = attempt_size(size)
-            if candidate is not None:
-                best_layout = candidate
+            found = layouts(size)
+            first = next(found, None)
+            if first is not None:
+                best_layout, better = first, found
                 low = size + 1
             else:
                 high = size - 1
-        if best_layout is not None:
-            return best_layout
     else:
-        fixed_layout = attempt_size(start)
-        if fixed_layout is not None:
-            return fixed_layout
+        better = layouts(start)
+        best_layout = next(better, None)
+    if best_layout is not None:
+        for best_layout in better:
+            pass
+        return best_layout
     return {
         "text": text, "lines": str(text).splitlines() or [str(text)], "intervals": [],
         "font_size": start, "line_height": line_height_for_size(start),

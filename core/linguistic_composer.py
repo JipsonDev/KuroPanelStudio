@@ -91,32 +91,58 @@ def _cjk_wrap(
     orphan_control: bool, hanging: bool,
 ) -> list[str] | None:
     chars = [char for char in str(text) if not char.isspace()]
-    count = len(widths)
+    count, total = len(widths), len(chars)
+    joined = "".join(chars)
+    allowed = [_break_allowed_cjk(joined, end) for end in range(total + 1)]
+    # What is left can never fit in the lines that are left: say so before
+    # trying every break (most of the time of a size that does not fit).
+    single: dict[str, float] = {}
+    rest = [0.0] * (total + 1)
+    for index in range(total - 1, -1, -1):
+        char = chars[index]
+        if char not in single:
+            single[char] = float(measure(char))
+        rest[index] = rest[index + 1] + single[char]
+    hung = max((single[char] for char in single if char in HANGING_PUNCTUATION), default=0.0) if hanging else 0.0
+    room = [0.0] * (count + 1)
+    for line in range(count - 1, -1, -1):
+        room[line] = room[line + 1] + widths[line] + hung * 0.42
+    slack = 1.0 + rest[0] * 0.03  # kerning lost or won at a cut
+    spans: dict[tuple[int, int], float] = {}
 
     @lru_cache(maxsize=None)
     def solve(position: int, line: int):
-        if position == len(chars):
+        if position == total:
             return (0.0, ()) if line == count else None
-        if line >= count or len(chars) - position < count - line:
+        if line >= count or total - position < count - line:
             return None
+        if rest[position] > room[line] + slack:
+            return None
+        width = widths[line]
         best = None
-        for end in range(position + 1, len(chars) + 1):
-            candidate = "".join(chars[position:end])
-            used = _visible_width(candidate, measure, hanging)
-            if used > widths[line]:
-                break
-            if not _break_allowed_cjk("".join(chars), end):
+        after = room[line + 1] + slack
+        for end in range(position + 1, total + 1):
+            if rest[end] > after or not allowed[end]:
+                # Too much left for the lines below, or no break here: the
+                # width only matters to know when to stop, checked below.
+                if rest[position] - rest[end] > width + slack + hung:
+                    break
                 continue
+            used = spans.get((position, end))
+            if used is None:
+                used = spans[position, end] = _visible_width(joined[position:end], measure, hanging)
+            if used > width:
+                break
             tail = solve(end, line + 1)
             if tail is None:
                 continue
-            empty = (widths[line] - used) / max(1.0, widths[line])
+            candidate = joined[position:end]
+            empty = (width - used) / max(1.0, width)
             cost = tail[0] + empty * empty
             if orphan_control and line == count - 1 and len(candidate) <= 2:
                 cost += 1.8
-            result = (cost, (candidate, *tail[1]))
-            if best is None or result[0] < best[0]:
-                best = result
+            if best is None or cost < best[0]:
+                best = (cost, (candidate, *tail[1]))
         return best
 
     result = solve(0, 0)
@@ -281,6 +307,9 @@ def linguistic_wrap(
             return None
         paragraph = paragraphs[paragraph_index]
         counts = (1,) if not paragraph else range(1, maximum + 1)
+        if not remaining_paragraphs:
+            # The last paragraph takes every line that is left, or nothing fits.
+            counts = (maximum,) if paragraph or maximum == 1 else ()
         best = None
         for count in counts:
             selected_widths = list(widths[width_index:width_index + count])
