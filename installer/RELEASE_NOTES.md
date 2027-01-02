@@ -1,5 +1,7 @@
 # KuroPanel Studio @VERSION@
 
+**Recalcular sin esperar**: al estirar una caja, el texto se recalcula mucho más rápido, también con chino y japonés.
+
 **Varias cajas a la vez**: cambiar la fuente o el tamaño de muchas cajas ya no congela la ventana.
 
 **Editar sin tirones**: estirar una caja, previsualizar fuentes y cambiar el tamaño ya no congelan la ventana. Dos globos pegados ya no salen como una sola caja.

@@ -1,5 +1,9 @@
 # Historial de cambios
 
+## 0.3.12 — Recalcular el tamaño sin esperar
+
+- **Al estirar una caja, el texto se recalcula mucho más rápido**, sobre todo con chino y japonés, que en la 0.3.10 habían quedado igual de lentos: el texto ya no va por detrás de la caja. Da las mismas líneas y tamaños.
+
 ## 0.3.11 — Cambiar la fuente de varias cajas sin parón
 
 - **Cambiar la fuente o el tamaño de varias cajas a la vez ya no congela la ventana.** La caja activa cambia al momento y las demás una tras otra.
