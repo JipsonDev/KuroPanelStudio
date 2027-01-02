@@ -1,5 +1,7 @@
 # KuroPanel Studio @VERSION@
 
+**Panel sin cortes**: Capas se ve entera en cualquier tamaño de ventana, el buscador de fuentes enseña las coincidencias al escribir y el clic en una capa centra su caja.
+
 **Recalcular sin esperar**: al estirar una caja, el texto se recalcula mucho más rápido, también con chino y japonés.
 
 **Varias cajas a la vez**: cambiar la fuente o el tamaño de muchas cajas ya no congela la ventana.

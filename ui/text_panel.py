@@ -9,11 +9,12 @@ from PySide6.QtWidgets import (QApplication, QColorDialog, QComboBox, QFrame,
 from core.font_profile_manager import role_of_alias
 from core.typography_manager import TypographyManager, QUICK_TYPOGRAPHY_PRESETS
 from ui.font_utils import (
+    best_font_match,
     FontFamilyModel, commit_font_combo_text, configure_searchable_font_combo,
     select_font_family,
 )
 from ui.i18n import translate_text
-from ui.widgets.controls import CollapsibleSection, ModernButton, PanelHeading, SegmentedChoice, Switch, field_row
+from ui.widgets.controls import CollapsibleSection, ElidedComboBox, ModernButton, PanelHeading, SegmentedChoice, Switch, field_row
 from ui.widgets.icons import swatch_icon
 
 
@@ -46,6 +47,7 @@ class TextOptionsPanel(QScrollArea):
         self._fonts_loaded = False
         # What the controls showed before the user's last change.
         self._shown_style: dict = {}
+        self._font_looked_at = False
         self._mixed: set[str] = set()  # left blank: they differ between the chosen boxes
         self._preset_applied = False
         self.previewing = False  # a font under the pointer, not chosen yet
@@ -95,7 +97,7 @@ class TextOptionsPanel(QScrollArea):
         quick_grid = QVBoxLayout(quick_card)
         quick_grid.setContentsMargins(0, 0, 0, 0)
         quick_grid.setSpacing(8)
-        self.font_role = QComboBox()
+        self.font_role = ElidedComboBox()
         self.font_role.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.font_role.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon); self.font_role.setMinimumContentsLength(8)
         self.font_role.setToolTip("Fuente del proyecto: diálogo, grito, narración… Cada rol trae su fuente, tamaño y color.")
@@ -631,6 +633,7 @@ class TextOptionsPanel(QScrollArea):
         self._loading = False
         self._sync_control_state()
         self._shown_style = self.values()
+        self._font_looked_at = False
         self._preset_applied = False
 
     def take_changes(self, style: dict) -> dict:
@@ -642,8 +645,12 @@ class TextOptionsPanel(QScrollArea):
         """
         whole, self._preset_applied = self._preset_applied, False
         blank = self._still_mixed()
+        # The boxes may carry a font that was only looked at: going back to the
+        # one they had is a change too.
+        looked_at = {"font_family", "font_file"} if self._font_looked_at else set()
         changes = {name: value for name, value in style.items()
-                   if name not in blank and (whole or self._shown_style.get(name) != value)}
+                   if name not in blank and (whole or name in looked_at or self._shown_style.get(name) != value)}
+        self._font_looked_at = self.previewing
         if not self.previewing:
             if self._mixed != blank - {"font_file"}:
                 self._mixed = blank - {"font_file"}
@@ -824,13 +831,7 @@ class TextOptionsPanel(QScrollArea):
     def _preview_search_result(self, text: str) -> None:
         model = self.family.model()
         if isinstance(model, FontFamilyModel) and model.all_families:
-            exact = next(
-                (family for family in model.all_families if family.casefold() == text.casefold()), "",
-            )
-            matches = [
-                family for family in model.all_families if text.casefold() in family.casefold()
-            ]
-            family = exact or (matches[0] if matches else model.selected)
+            family = best_font_match(model, text)
             self._update_font_preview(family)
             self._emit_live_font_preview(family)
 

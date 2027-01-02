@@ -8,7 +8,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 
 from ui.canvas_view import CanvasView
-from ui.font_utils import FontFamilyLoader, load_font_families_when_idle
+from ui.font_utils import MANY_FAMILIES, FontFamilyLoader, load_font_families_when_idle
 
 
 def _canvas(count=5):
@@ -88,4 +88,17 @@ def test_font_families_load_in_slices_only_where_a_name_needs_it(monkeypatch):
     assert isinstance(loader, FontFamilyLoader) and not asked
     QTest.qWait(120)
     assert sorted(asked) == ["Arial", "Impact"] and loader.finished
+    owner.deleteLater()
+
+
+def test_many_fonts_load_beforehand_even_without_a_bracketed_name(monkeypatch):
+    """A missing letter, like the first Chinese one, goes through all of them."""
+    app = QApplication.instance() or QApplication([])
+    owner, asked = QWidget(), []
+    names = [f"Fuente {number}" for number in range(MANY_FAMILIES)]
+    monkeypatch.setattr(QFontDatabase, "families", staticmethod(lambda *a: names))
+    monkeypatch.setattr(QFontDatabase, "styles", staticmethod(lambda family: asked.append(family) or []))
+    loader = load_font_families_when_idle(owner, 0)
+    QTest.qWait(200)
+    assert loader.finished and sorted(asked) == sorted(names)
     owner.deleteLater()

@@ -565,7 +565,7 @@ class LayersPanel(QFrame):
 
         self.layers = QListWidget()
         self.layers.setObjectName("LayersList")
-        self.layers.setMinimumHeight(110)
+        self.layers.setMinimumHeight(76)  # two rows; the rest scrolls inside the list
         self.layers.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.layers.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.layers.setSelectionMode(QAbstractItemView.ExtendedSelection)

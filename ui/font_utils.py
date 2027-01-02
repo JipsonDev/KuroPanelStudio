@@ -7,7 +7,7 @@ from time import perf_counter
 
 from PySide6.QtCore import QAbstractListModel, QEvent, QModelIndex, QObject, QTimer, Qt
 from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
-from PySide6.QtWidgets import QComboBox
+from PySide6.QtWidgets import QComboBox, QCompleter
 
 from ui.theme import UI_FONT
 
@@ -218,27 +218,33 @@ def select_font_family(combo: QComboBox, family: str, *, emit: bool = False) -> 
         combo.setCurrentIndex(index)
     else:
         combo.setEditText(exact)
+    if combo.lineEdit() is not None:
+        combo.lineEdit().setCursorPosition(0)  # a long name shows its beginning
     combo.blockSignals(previous)
     return exact
 
 
+def best_font_match(model: FontFamilyModel, text: str) -> str:
+    """The family that Enter would choose: the first one of the list of matches."""
+    query = text.strip().casefold()
+    starts = contains = ""
+    for family in model.all_families if query else ():
+        key = family.casefold()
+        if key == query:
+            return family
+        if not starts and key.startswith(query):
+            starts = family
+        elif not contains and query in key:
+            contains = family
+    return starts or contains or model.selected or "Segoe UI"
+
+
 def commit_font_combo_text(combo: QComboBox) -> str:
     """Resolve typed search text to an installed family instead of a fake name."""
-    query = combo.currentText().strip()
     model = combo.model()
     if not isinstance(model, FontFamilyModel):
-        return query
-    query_key = query.casefold()
-    exact = next(
-        (family for family in model.all_families if family.casefold() == query_key), "",
-    )
-    if exact:
-        chosen = exact
-    else:
-        starts = [family for family in model.all_families if family.casefold().startswith(query_key)]
-        contains = [family for family in model.all_families if query_key in family.casefold()]
-        chosen = (starts or contains or [model.selected or "Segoe UI"])[0]
-    return select_font_family(combo, chosen)
+        return combo.currentText().strip()
+    return select_font_family(combo, best_font_match(model, combo.currentText()))
 
 
 class SearchableComboFilter(QObject):
@@ -310,8 +316,22 @@ def configure_searchable_font_combo(combo: QComboBox, selected: str = "") -> Non
     combo.view().setUniformItemSizes(True)
     combo.view().setMinimumWidth(260)
     combo.view().setMaximumWidth(340)
-    combo.setCompleter(None)
     model = combo.model()
+    # What is being looked for shows below the field as it is typed. The list
+    # of the drop-down could not do it: opening it takes the cursor away.
+    # With a list of its own: Enter makes the one of the combo whole again
+    # before Qt reads which row was chosen.
+    found = FontFamilyModel(model.all_families, combo, selected=selected)
+    matches = QCompleter(found, combo)
+    matches.setCompletionMode(QCompleter.UnfilteredPopupCompletion)  # the model filters
+    matches.setMaxVisibleItems(12)
+    # Of the field and not of the combo, which would pick that row of its own.
+    combo.setCompleter(None)
+    combo.lineEdit().setCompleter(matches)
+    matches.popup().setMinimumWidth(260)
+    found_bar = matches.popup().verticalScrollBar()
+    found_bar.valueChanged.connect(
+        lambda value: found.load_next_batch() if value >= found_bar.maximum() - 2 else None)
     line_edit = combo.lineEdit()
     scroll_bar = combo.view().verticalScrollBar()
     previous_scroll_handler = getattr(combo, "_font_scroll_handler", None)
@@ -337,6 +357,7 @@ def configure_searchable_font_combo(combo: QComboBox, selected: str = "") -> Non
     def filter_fonts(text: str) -> None:
         cursor = line_edit.cursorPosition()
         model.set_filter(text)
+        found.set_filter(text)
         combo.blockSignals(True)
         combo.setCurrentIndex(-1)
         combo.setEditText(text)
@@ -360,6 +381,12 @@ def configure_searchable_font_combo(combo: QComboBox, selected: str = "") -> Non
             pass
     combo._font_activated_handler = font_activated
     combo.activated.connect(font_activated)
+
+    def match_chosen(family: str) -> None:
+        select_font_family(combo, family)
+        combo.activated.emit(combo.currentIndex())
+
+    matches.activated[str].connect(match_chosen)
 
     filter_obj = SearchableComboFilter(combo, model, filter_fonts, combo)
     combo._font_event_filter = filter_obj
@@ -389,19 +416,22 @@ def register_profile_fonts(manager) -> None:
 class FontFamilyLoader(QObject):
     """Load what Qt knows of each installed font a little at a time.
 
-    Qt reads "[x] Name" as a foundry without a family, and looks for it in
-    every installed font. With two thousand fonts the first text drawn with
-    one of those froze the window for four seconds. Loaded beforehand, that
-    search takes a few milliseconds.
+    Qt goes through every installed font the first time a letter is missing in
+    the one in use (the first Chinese text, a symbol), and the first time a
+    name starts with "[", which it reads as a foundry without a family. With
+    two thousand fonts that froze the window for three to seven seconds.
+    Loaded beforehand, it takes a few milliseconds.
 
-    It runs on the interface thread, in short slices: the font database is
-    locked while it loads, so a worker would hold the window all the same.
+    It runs on the interface thread, in short slices: PySide keeps Python
+    waiting during those calls, so a worker would hold the window all the same.
+    A slice and its rest add up to one frame at 60 Hz: done in some five
+    seconds, before the first chapter is usually open.
     """
 
-    INTERVAL_MS = 15
-    SLICE_SECONDS = .004
+    INTERVAL_MS = 4
+    SLICE_SECONDS = .012
 
-    def __init__(self, parent: QObject, families: list[str], delay_ms: int = 2500) -> None:
+    def __init__(self, parent: QObject, families: list[str], delay_ms: int = 200) -> None:
         super().__init__(parent)
         self._pending = list(families)
         self._timer = QTimer(self)
@@ -423,9 +453,13 @@ class FontFamilyLoader(QObject):
         return not self._pending
 
 
-def load_font_families_when_idle(parent: QObject, delay_ms: int = 2500) -> FontFamilyLoader | None:
-    """Only computers with a font named "[…" need it."""
+# Fewer fonts than this are gone through in less than half a second.
+MANY_FAMILIES = 300
+
+
+def load_font_families_when_idle(parent: QObject, delay_ms: int = 200) -> FontFamilyLoader | None:
+    """Only computers with many fonts, or with one named "[…", need it."""
     families = QFontDatabase.families()
-    if not any(family.startswith("[") for family in families):
+    if len(families) < MANY_FAMILIES and not any(family.startswith("[") for family in families):
         return None
     return FontFamilyLoader(parent, [family for family in families if "[" not in family], delay_ms)

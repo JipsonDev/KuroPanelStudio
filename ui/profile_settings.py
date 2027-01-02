@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 from core.translation_manager import DEFAULT_TRANSLATION_PROMPT, glossary_to_text, normalize_glossary
 
 from ui.font_utils import (
+    best_font_match,
     FontFamilyModel, commit_font_combo_text, configure_searchable_font_combo,
     font_families, invalidate_font_cache, select_font_family,
 )
@@ -942,13 +943,7 @@ class ProfileSettingsWidget(QWidget):
     def _preview_search_result(self, text: str) -> None:
         model = self.family.model()
         if isinstance(model, FontFamilyModel) and model.all_families:
-            exact = next(
-                (family for family in model.all_families if family.casefold() == text.casefold()), "",
-            )
-            matches = [
-                family for family in model.all_families if text.casefold() in family.casefold()
-            ]
-            self._update_preview(exact or (matches[0] if matches else model.selected))
+            self._update_preview(best_font_match(model, text))
 
     def _preview_font_index(self, index) -> None:
         model = self.family.model()
